@@ -1,0 +1,16 @@
+{
+  "name": "@dendrogeny/domain",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Family tree data shapes and rules, shared by the web app and the API. No AWS code.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

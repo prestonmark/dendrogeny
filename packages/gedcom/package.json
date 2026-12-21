@@ -1,0 +1,13 @@
+{
+  "name": "@dendrogeny/gedcom",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reading and writing GEDCOM 5.5.1 and 7.0 files. No AWS code.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

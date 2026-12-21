@@ -1,0 +1,39 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Environment and local settings
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+*.local
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+*.tfvars
+!*.tfvars.example
+backend.hcl
+backend.tf.off
+
+# Family data never belongs in this public repository.
+# Only synthetic test files under a fixtures/synthetic/ folder are allowed.
+# scripts/check-family-data.ts enforces the same rule in CI.
+*.ged
+*.GED
+*.gedcom
+*.GEDCOM
+*.gdz
+*.gramps
+*.gpkg
+!**/fixtures/synthetic/**/*.ged
+!**/fixtures/synthetic/**/*.gedcom

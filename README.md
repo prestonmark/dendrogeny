@@ -1,0 +1,57 @@
+# Dendrogeny
+
+A private, invitation-only family tree website, inspired by [Gramps Web](https://www.grampsweb.org/) and built on AWS serverless services to keep hosting costs to a few dollars a month.
+
+It is also a learning project for building, testing and deploying a small SaaS-style product with AI assistance.
+
+**Status:** early development. See the [roadmap](docs/roadmap.md).
+
+## What it will do
+
+- Import a GEDCOM file, or start a tree from scratch.
+- Browse the tree, people's life events and sources on a phone or computer.
+- Let invited relatives sign in with an emailed code, a passkey or Google.
+- Export the tree back to GEDCOM at any time.
+
+## How it is built
+
+| Part           | Technology                                                         |
+| -------------- | ------------------------------------------------------------------ |
+| Web app        | React, TypeScript, Vite, Tailwind CSS                              |
+| API            | Hono on AWS Lambda (Node.js 24), behind API Gateway HTTP API       |
+| Data           | DynamoDB, with S3 for files                                        |
+| Sign-in        | Amazon Cognito                                                     |
+| Hosting        | CloudFront and S3                                                  |
+| Infrastructure | Terraform                                                          |
+| CI/CD          | GitHub Actions, deploying to AWS with short-lived OIDC credentials |
+
+The reasoning behind each choice is in [docs/adr](docs/adr/).
+
+## Repository layout
+
+```
+apps/web            Web app
+apps/api            API and background Lambda functions
+packages/domain     Family tree data shapes and rules, shared by web and API
+packages/gedcom     GEDCOM reading and writing
+infra/bootstrap     One-time AWS setup: state bucket, deploy roles, budget alerts
+docs/               Roadmap and architecture decision records
+scripts/            Repository checks
+```
+
+## Getting started
+
+You need Node.js 24 and pnpm. On Node.js 24, `corepack enable` installs the pnpm version pinned in `package.json`.
+
+```sh
+pnpm install
+pnpm check        # everything CI runs: family-data guard, format, lint, types, tests, build
+pnpm test:watch   # tests in watch mode
+pnpm --filter @dendrogeny/web dev   # web app on http://localhost:5173
+```
+
+Terraform 1.11 or later is needed for the infrastructure. Setting up AWS is described in [infra/bootstrap/README.md](infra/bootstrap/README.md).
+
+## Family data stays out of this repository
+
+This repository is public. Real family tree files must never be committed, because they hold personal details of living people. Git ignores GEDCOM and Gramps files, and CI fails if one is committed anyway. The only exception is made-up test data in a `fixtures/synthetic/` folder.
