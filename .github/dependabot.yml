@@ -12,6 +12,10 @@ updates:
       # Remove this once it does.
       - dependency-name: typescript
         versions: ['>=6.1']
+      # Node.js type definitions must match the Lambda runtime (Node.js 24).
+      # Raise this together with .nvmrc and the Lambda runtime.
+      - dependency-name: '@types/node'
+        versions: ['>=25']
 
   - package-ecosystem: github-actions
     directory: /
