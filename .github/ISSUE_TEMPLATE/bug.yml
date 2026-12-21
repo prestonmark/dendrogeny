@@ -1,0 +1,60 @@
+name: Bug
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public. Describe the problem with made-up names and details, never real family data.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If it needs a GEDCOM file, describe or attach a small synthetic one that shows the problem.
+      placeholder: |
+        1. Import a file where one person has two sets of parents
+        2. Open that person's page
+        3. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where
+      options:
+        - Local
+        - Dev
+        - Prod
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Error messages or logs
+      description: Remove any names, emails or other personal details first.
+      render: text
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This issue contains no real family data, personal details or secrets.
+          required: true
