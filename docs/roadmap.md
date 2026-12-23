@@ -20,7 +20,8 @@ Each milestone ends with something working and is delivered as small pull reques
 - [x] CI: family-data guard, format, lint, type check, tests, build, Terraform validate, secret scan
 - [x] Family-data guard in `.gitignore` and CI
 - [x] `infra/bootstrap`: state bucket, GitHub deploy roles, permissions boundaries, budget alerts
-- [ ] Push to GitHub, set up `dev` and `prod` environments, apply bootstrap
+- [x] Public GitHub repository with protected `main`, issue forms and pull request template
+- [ ] Apply `infra/bootstrap` and create the `dev` and `prod` GitHub environments
 
 ### 1. Walking skeleton
 

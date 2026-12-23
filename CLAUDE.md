@@ -20,6 +20,7 @@ Invitation-only family tree web app on AWS serverless. Public repository. Read [
 - Prettier formatting: no semicolons, single quotes, 100 columns.
 - AWS resources are named `<project>-<env>-<name>`. Application IAM roles must use the environment's permissions boundary (see `infra/bootstrap`).
 - Record significant decisions as a new ADR in `docs/adr`.
+- `main` is protected: work on a branch and open a pull request using the template; CI must pass. Issues use the forms in `.github/ISSUE_TEMPLATE`.
 
 ## Rules
 

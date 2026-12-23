@@ -1,0 +1,63 @@
+name: Bug
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public. Describe the problem with made-up names and details, never real family data.
+        To report a security problem, use the private [vulnerability report](https://github.com/prestonmark/dendrogeny/security/advisories/new) instead.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: >-
+        If it needs GEDCOM data, paste a minimal made-up snippet in a code block.
+        Don't attach files: attachments are public and stay reachable even after the issue is edited or deleted.
+      placeholder: |
+        1. Import a file where one person has two sets of parents
+        2. Open that person's page
+        3. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where
+      options:
+        - Local
+        - Dev
+        - Prod
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Error messages or logs
+      description: Remove any names, emails or other personal details first.
+      render: text
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This issue contains no real family data, personal details or secrets.
+          required: true
