@@ -6,6 +6,7 @@ body:
     attributes:
       value: |
         This repository is public. Describe the problem with made-up names and details, never real family data.
+        To report a security problem, use the private [vulnerability report](https://github.com/prestonmark/dendrogeny/security/advisories/new) instead.
 
   - type: textarea
     id: what-happened
@@ -25,7 +26,9 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      description: If it needs a GEDCOM file, describe or attach a small synthetic one that shows the problem.
+      description: >-
+        If it needs GEDCOM data, paste a minimal made-up snippet in a code block.
+        Don't attach files: attachments are public and stay reachable even after the issue is edited or deleted.
       placeholder: |
         1. Import a file where one person has two sets of parents
         2. Open that person's page

@@ -19,4 +19,4 @@ Closes #
 - [ ] No real family data, personal details or secrets, including in test fixtures and logs
 - [ ] Every new or changed API route checks tree membership and role
 - [ ] Docs, roadmap or a decision record updated if behaviour or architecture changed
-- [ ] Infrastructure changes reviewed with `terraform plan`
+- [ ] Infrastructure changes reviewed with `terraform plan` (don't paste plan output here: it shows AWS account details)

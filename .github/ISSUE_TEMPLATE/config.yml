@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/prestonmark/dendrogeny/security/advisories/new
+    about: Report privately. Please don't describe security problems in a public issue.
