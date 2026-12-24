@@ -21,7 +21,7 @@ Each milestone ends with something working and is delivered as small pull reques
 - [x] Family-data guard in `.gitignore` and CI
 - [x] `infra/bootstrap`: state bucket, GitHub deploy roles, permissions boundaries, budget alerts
 - [x] Public GitHub repository with protected `main`, issue forms and pull request template
-- [ ] Apply `infra/bootstrap` and create the `dev` and `prod` GitHub environments
+- [x] Apply `infra/bootstrap` and create the `dev` and `prod` GitHub environments
 
 ### 1. Walking skeleton
 

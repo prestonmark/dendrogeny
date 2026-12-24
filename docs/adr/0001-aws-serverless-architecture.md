@@ -18,6 +18,6 @@ The site serves a few dozen relatives with occasional visits. Hosting must cost 
 
 ## Consequences
 
-- Expected cost is about $1–3 a month plus the domain. The only fixed charge is the $0.50 Route 53 hosted zone.
+- Expected cost is about $1–3 a month plus the domain, with no fixed monthly charge. (This first counted a $0.50 Route 53 hosted zone; DNS moved to Cloudflare in ADR 0006.)
 - One Lambda for the API means fewer cold starts, and the same Hono app runs as a local server for development and end-to-end tests.
 - The API Gateway default endpoint stays reachable directly, but every route requires a valid token.
