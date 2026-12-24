@@ -25,3 +25,10 @@ module "certificate" {
   subject_alternative_names = [local.auth_address]
   zone_id                   = data.cloudflare_zone.this.id
 }
+
+module "data" {
+  source = "../data"
+
+  name_prefix         = local.name_prefix
+  deletion_protection = var.deletion_protection
+}

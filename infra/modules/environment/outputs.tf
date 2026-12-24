@@ -12,3 +12,13 @@ output "certificate_arn" {
   description = "ACM certificate covering the site and sign-in addresses."
   value       = module.certificate.arn
 }
+
+output "table_name" {
+  description = "Name of the main DynamoDB table."
+  value       = module.data.table_name
+}
+
+output "table_arn" {
+  description = "ARN of the main DynamoDB table."
+  value       = module.data.table_arn
+}
