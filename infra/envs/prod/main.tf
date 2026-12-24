@@ -3,4 +3,6 @@ module "environment" {
 
   environment = "prod"
   domain      = var.domain
+
+  deletion_protection = true
 }

@@ -23,3 +23,8 @@ variable "domain" {
     error_message = "Use a lowercase domain name without a scheme or trailing dot, such as example.com."
   }
 }
+
+variable "deletion_protection" {
+  description = "Protect stateful resources (the table, later the user pool) from deletion. On in prod."
+  type        = bool
+}
