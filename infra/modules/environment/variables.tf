@@ -1,0 +1,25 @@
+variable "project" {
+  description = "Short name used as a prefix for every resource. Must match the bootstrap stack."
+  type        = string
+  default     = "dendrogeny"
+}
+
+variable "environment" {
+  description = "Environment name: dev or prod."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "prod"], var.environment)
+    error_message = "Use dev or prod."
+  }
+}
+
+variable "domain" {
+  description = "Registered domain, such as example.com. Prod uses it directly; dev uses dev.<domain>."
+  type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.domain))
+    error_message = "Use a lowercase domain name without a scheme or trailing dot, such as example.com."
+  }
+}

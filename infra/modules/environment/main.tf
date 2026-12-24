@@ -1,0 +1,27 @@
+# Everything one environment deploys. The dev and prod roots call this module with
+# different variables, so the two environments can't drift apart.
+
+locals {
+  name_prefix = "${var.project}-${var.environment}"
+
+  # Prod lives on the domain itself; other environments on a subdomain named after them.
+  site_address = var.environment == "prod" ? var.domain : "${var.environment}.${var.domain}"
+  auth_address = "auth.${local.site_address}"
+}
+
+# DNS is hosted by Cloudflare, which the registrar requires (ADR 0006). The zone itself
+# is managed in Cloudflare's dashboard; Terraform only manages records in it.
+data "cloudflare_zone" "this" {
+  filter = {
+    name = var.domain
+  }
+}
+
+module "certificate" {
+  source = "../certificate"
+
+  name                      = "${local.name_prefix}-site"
+  domain_name               = local.site_address
+  subject_alternative_names = [local.auth_address]
+  zone_id                   = data.cloudflare_zone.this.id
+}

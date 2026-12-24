@@ -56,10 +56,12 @@ jobs:
 
       - run: terraform fmt -check -recursive -diff infra
 
+      # Root stacks are the folders with a backend.tf. Modules are validated through them,
+      # so they don't need lock files of their own.
       - name: Validate every stack
         run: |
           set -euo pipefail
-          for dir in $(find infra -name versions.tf -not -path '*/.terraform/*' -exec dirname {} \; | sort); do
+          for dir in $(find infra -name backend.tf -not -path '*/.terraform/*' -exec dirname {} \; | sort); do
             echo "::group::$dir"
             terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
             terraform -chdir="$dir" validate

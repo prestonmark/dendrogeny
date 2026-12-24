@@ -1,0 +1,2 @@
+# Copy to terraform.tfvars (git ignores it), or set TF_VAR_domain instead.
+domain = "example.com"
