@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+import { runSmokeTests } from './smoke-test.ts'
+
+const SITE = 'https://dev.example.com'
+const APP_PAGE = '<!doctype html><html><body><div id="root"></div></body></html>'
+const GOOD_HEADERS = {
+  'content-type': 'text/html',
+  'strict-transport-security': 'max-age=63072000; includeSubDomains',
+  'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+}
+
+type Route = () => Response
+
+/** A fake site: each URL maps to a response, as a correctly deployed environment would answer. */
+function fakeSite(overrides: Record<string, Route> = {}): typeof fetch {
+  const routes: Record<string, Route> = {
+    'https://dev.example.com/': () => new Response(APP_PAGE, { headers: GOOD_HEADERS }),
+    'https://dev.example.com/smoke-test/deep/link': () =>
+      new Response(APP_PAGE, { headers: GOOD_HEADERS }),
+    'http://dev.example.com/': () =>
+      new Response(null, { status: 301, headers: { location: 'https://dev.example.com/' } }),
+    ...overrides,
+  }
+  return (input) => {
+    const url = input instanceof URL ? input.href : typeof input === 'string' ? input : input.url
+    const route = routes[url]
+    return route ? Promise.resolve(route()) : Promise.reject(new Error(`unexpected request ${url}`))
+  }
+}
+
+async function failures(fetchFn: typeof fetch) {
+  const results = await runSmokeTests(SITE, fetchFn)
+  return results.filter((result) => !result.ok)
+}
+
+describe('runSmokeTests', () => {
+  it('passes for a correctly deployed site', async () => {
+    expect(await failures(fakeSite())).toEqual([])
+  })
+
+  it('fails when a security header is missing', async () => {
+    const headers: Record<string, string> = { ...GOOD_HEADERS }
+    delete headers['content-security-policy']
+    const failed = await failures(
+      fakeSite({ 'https://dev.example.com/': () => new Response(APP_PAGE, { headers }) }),
+    )
+    expect(failed).toEqual([
+      {
+        name: 'home page returns the app with security headers',
+        ok: false,
+        detail: 'missing or unexpected headers: content-security-policy',
+      },
+    ])
+  })
+
+  it('fails when a deep link is not the app page', async () => {
+    const failed = await failures(
+      fakeSite({
+        'https://dev.example.com/smoke-test/deep/link': () =>
+          new Response('<Error>AccessDenied</Error>', { status: 403 }),
+      }),
+    )
+    expect(failed.map((result) => result.detail)).toEqual(['expected status 200, got 403'])
+  })
+
+  it('fails when http is served instead of redirected', async () => {
+    const failed = await failures(
+      fakeSite({
+        'http://dev.example.com/': () => new Response(APP_PAGE, { headers: GOOD_HEADERS }),
+      }),
+    )
+    expect(failed.map((result) => result.detail)).toEqual(['expected status 301, got 200'])
+  })
+
+  it('fails when the redirect goes somewhere other than https on the same host', async () => {
+    const failed = await failures(
+      fakeSite({
+        'http://dev.example.com/': () =>
+          new Response(null, { status: 301, headers: { location: 'https://elsewhere.example/' } }),
+      }),
+    )
+    expect(failed.map((result) => result.detail)).toEqual(['redirect is not to https'])
+  })
+
+  it('reports a network error as a failure instead of throwing', async () => {
+    const failed = await failures(() => Promise.reject(new Error('getaddrinfo ENOTFOUND')))
+    expect(failed).toHaveLength(3)
+    expect(failed[0]?.detail).toBe('getaddrinfo ENOTFOUND')
+  })
+})

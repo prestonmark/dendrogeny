@@ -22,3 +22,13 @@ output "table_arn" {
   description = "ARN of the main DynamoDB table."
   value       = module.data.table_arn
 }
+
+output "web_bucket_name" {
+  description = "Bucket the deploy workflow uploads the web app to."
+  value       = module.web.bucket_name
+}
+
+output "distribution_id" {
+  description = "CloudFront distribution ID, for cache invalidations."
+  value       = module.web.distribution_id
+}

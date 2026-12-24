@@ -8,6 +8,7 @@ export default defineConfig({
       { test: { name: 'domain', root: 'packages/domain', environment: 'node' } },
       { test: { name: 'gedcom', root: 'packages/gedcom', environment: 'node' } },
       { test: { name: 'scripts', root: 'scripts', environment: 'node' } },
+      { test: { name: 'infra', root: 'infra', environment: 'node' } },
     ],
   },
 })

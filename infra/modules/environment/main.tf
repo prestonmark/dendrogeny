@@ -36,3 +36,13 @@ module "data" {
   name_prefix         = local.name_prefix
   deletion_protection = var.deletion_protection
 }
+
+module "web" {
+  source = "../web"
+
+  name_prefix     = local.name_prefix
+  site_address    = local.site_address
+  auth_address    = local.auth_address
+  certificate_arn = module.certificate.arn
+  zone_id         = data.cloudflare_zone.this.id
+}
