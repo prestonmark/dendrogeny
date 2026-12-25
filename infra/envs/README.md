@@ -28,13 +28,27 @@ You need Terraform 1.11 or later, the AWS CLI signed in to the project account, 
    security add-generic-password -a "$USER" -s dendrogeny-cloudflare-api-token -w
    ```
 
-3. In each terminal session, load it into the environment variable the Cloudflare provider reads:
+3. Store this environment's Google client secret the same way (from the Google Cloud console; the GitHub secret can't be read back):
+
+   ```sh
+   security add-generic-password -a "$USER" -s dendrogeny-google-client-secret-dev -w
+   ```
+
+4. In each terminal session, load the secrets and the Google client ID into the environment variables Terraform reads:
 
    ```sh
    export CLOUDFLARE_API_TOKEN="$(security find-generic-password -a "$USER" -s dendrogeny-cloudflare-api-token -w)"
+   export TF_VAR_google_client_secret="$(security find-generic-password -a "$USER" -s dendrogeny-google-client-secret-dev -w)"
+   export TF_VAR_google_client_id="$(gh variable get GOOGLE_CLIENT_ID --env dev)"
    ```
 
-4. Plan, review, then apply:
+5. Build the Lambda functions, which Terraform zips from `apps/api/dist`:
+
+   ```sh
+   pnpm build
+   ```
+
+6. Plan, review, then apply:
 
    ```sh
    terraform -chdir=dev init -backend-config=../backend.hcl
@@ -43,8 +57,10 @@ You need Terraform 1.11 or later, the AWS CLI signed in to the project account, 
    rm dev/tfplan
    ```
 
+   The plan records a hash of each function's zip, which the plan step writes into `apps/api/dist`. Don't run `pnpm build` or `pnpm check` between plan and apply: they rebuild `dist`, the zip disappears, and the apply fails.
+
 Plan output shows the AWS account ID and resource ARNs. Don't paste it into issues, pull requests or other public places.
 
 ## In GitHub Actions
 
-The deploy workflow passes the same settings without files: `-backend-config` values built from the `TF_STATE_BUCKET` repository variable, `TF_VAR_domain` from `DOMAIN`, and `CLOUDFLARE_API_TOKEN` from the environment secret.
+The deploy workflow passes the same settings without files: `-backend-config` values built from the `TF_STATE_BUCKET` repository variable, `TF_VAR_domain` and `TF_VAR_site_name` from `DOMAIN` and `SITE_NAME`, `TF_VAR_google_client_id` from the environment variable `GOOGLE_CLIENT_ID`, and `CLOUDFLARE_API_TOKEN` and `TF_VAR_google_client_secret` from the environment secrets. It runs `pnpm build` first.

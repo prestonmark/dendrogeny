@@ -47,3 +47,29 @@ variable "deletion_protection" {
   description = "Protect the user pool from deletion (prod)."
   type        = bool
 }
+
+variable "google_client_id" {
+  description = "This environment's Google OAuth client ID."
+  type        = string
+}
+
+variable "google_client_secret" {
+  description = "This environment's Google OAuth client secret. Kept in Terraform state, never printed."
+  type        = string
+  sensitive   = true
+}
+
+variable "lambda_dist_dir" {
+  description = "Folder holding the built Lambda functions (apps/api/dist)."
+  type        = string
+}
+
+variable "permissions_boundary_arn" {
+  description = "The environment's permissions boundary, for the trigger's role."
+  type        = string
+}
+
+variable "log_retention_days" {
+  description = "How long the trigger's logs are kept."
+  type        = number
+}

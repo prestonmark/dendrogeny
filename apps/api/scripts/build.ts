@@ -7,6 +7,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 
 const entryPoints = {
   'api/index': 'src/lambda.ts',
+  'pre-sign-up/index': 'src/triggers/pre-sign-up-lambda.ts',
 }
 
 await rm(new URL('../dist', import.meta.url), { recursive: true, force: true })
@@ -21,6 +22,7 @@ await build({
   target: 'node24',
   format: 'esm',
   minify: true,
+  keepNames: true,
   sourcemap: true,
   legalComments: 'none',
   // Some CommonJS dependencies call require(); give ESM bundles a working one.
