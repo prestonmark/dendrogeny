@@ -2,9 +2,11 @@ import { roleSchema, type TreeSummary } from '@dendrogeny/domain'
 import {
   BatchGetCommand,
   GetCommand,
+  PutCommand,
   QueryCommand,
   type BatchGetCommandOutput,
   type GetCommandOutput,
+  type PutCommandOutput,
   type QueryCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
@@ -14,8 +16,8 @@ import type { Membership, MembershipRepository } from './repository.ts'
  * Items in the main table (ADR 0002):
  *
  *   Member  PK TREE#<treeId>  SK MEMBER#<userId>  GSI1PK USER#<userId>  GSI1SK TREE#<treeId>
- *           treeId, userId, role
- *   Tree    PK TREE#<treeId>  SK META              treeId, name, ...
+ *           treeId, userId, role, createdAt
+ *   Tree    PK TREE#<treeId>  SK META              treeId, name, version, createdAt
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -23,6 +25,7 @@ export interface DocumentClient {
   send(command: GetCommand): Promise<GetCommandOutput>
   send(command: QueryCommand): Promise<QueryCommandOutput>
   send(command: BatchGetCommand): Promise<BatchGetCommandOutput>
+  send(command: PutCommand): Promise<PutCommandOutput>
 }
 
 export interface DynamoMembershipOptions {
@@ -30,6 +33,8 @@ export interface DynamoMembershipOptions {
   tableName: string
   /** Pause before retrying unprocessed keys; tests pass one that returns at once. */
   wait?: (attempt: number) => Promise<void>
+  /** The current time, for createdAt; tests pass a fixed one. */
+  now?: () => Date
 }
 
 const BATCH_GET_LIMIT = 100
@@ -48,6 +53,21 @@ const treeMetaSchema = z.object({
 
 type Key = Record<string, unknown>
 
+/** The stored form of a membership. The tree repository writes it too, for a tree's owner. */
+export function memberItem(membership: Membership, createdAt: Date) {
+  const { treeId, userId, role } = membership
+  return {
+    PK: `TREE#${treeId}`,
+    SK: `MEMBER#${userId}`,
+    GSI1PK: `USER#${userId}`,
+    GSI1SK: `TREE#${treeId}`,
+    treeId,
+    userId,
+    role,
+    createdAt: createdAt.toISOString(),
+  }
+}
+
 /** Exponential backoff with jitter, as DynamoDB recommends for unprocessed keys. */
 function backoff(attempt: number): Promise<void> {
   const delay = Math.random() * 50 * 2 ** attempt
@@ -58,6 +78,7 @@ export function createDynamoMembershipRepository({
   client,
   tableName,
   wait = backoff,
+  now = () => new Date(),
 }: DynamoMembershipOptions): MembershipRepository {
   async function queryMemberships(userId: string): Promise<Membership[]> {
     const memberships: Membership[] = []
@@ -134,6 +155,16 @@ export function createDynamoMembershipRepository({
           ? []
           : [{ treeId: membership.treeId, name, role: membership.role }]
       })
+    },
+
+    async addMembership(membership) {
+      await client.send(
+        new PutCommand({
+          TableName: tableName,
+          Item: memberItem(membership, now()),
+          ConditionExpression: 'attribute_not_exists(PK)',
+        }),
+      )
     },
   }
 }
