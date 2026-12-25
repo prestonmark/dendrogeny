@@ -14,7 +14,7 @@ Each milestone ends with something working and is delivered as small pull reques
 
 ## Milestones
 
-### 0. Foundation (in progress)
+### 0. Foundation (done)
 
 - [x] Workspace, TypeScript, linting, Vitest, `CLAUDE.md`, decision records
 - [x] CI: family-data guard, format, lint, type check, tests, build, Terraform validate, secret scan
@@ -23,11 +23,12 @@ Each milestone ends with something working and is delivered as small pull reques
 - [x] Public GitHub repository with protected `main`, issue forms and pull request template
 - [x] Apply `infra/bootstrap` and create the `dev` and `prod` GitHub environments
 
-### 1. Walking skeleton
+### 1. Walking skeleton (done)
 
-- Deploy a signed-in "hello" page through CloudFront, Cognito, API Gateway, Lambda and DynamoDB.
-- Prove email code, passkey and Google sign-in for an invited user, and rejection of an uninvited one.
-- Deploy workflow: merging to `main` deploys dev and runs smoke tests; prod waits for approval and gets the same build.
+- [x] Deploy a signed-in "hello" page through CloudFront, Cognito, API Gateway, Lambda and DynamoDB.
+- [x] Prove email code, passkey and Google sign-in for an invited user, and rejection of an uninvited one.
+- [x] Deploy workflow: merging to `main` deploys dev and runs smoke tests; prod waits for approval and gets the same build.
+- [x] Public home and privacy pages, so the Google consent screen can be published.
 
 ### 2. Family data core
 

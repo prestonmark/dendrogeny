@@ -19,7 +19,18 @@ Relatives span ages and technical comfort, and passwords lead to support request
 
 ## Consequences
 
-- Linking Google to an existing Cognito user has known rough edges (the first linked sign-in can fail, and attribute mapping can reset email verification). The walking skeleton milestone proves this flow before anything depends on it. In dev testing (#11), the first linked sign-in succeeded and email verification was kept.
+- Linking Google to an existing Cognito user has known rough edges (the first linked sign-in can fail, and attribute mapping can reset email verification). The walking skeleton milestone proved this flow before anything depends on it (#16): in dev and prod the first linked sign-in succeeded, email verification was kept, and Google and the emailed code gave the same user ID.
 - If the API ever needs the caller's email, it must look it up (or add it to the access token with a pre-token-generation trigger) rather than accept ID tokens.
 - SES starts in sandbox mode, where email only reaches verified addresses; production access must be requested early.
 - Passkeys are tied to the domain, so the final domain is needed before relatives register them.
+
+## Learned in the walking skeleton (2026-12-25, #16)
+
+Sign-in was checked by hand on a phone and a computer, in dev and prod: emailed code, passkey and Google for an invited user; uninvited email addresses and Google accounts turned away; and signing out.
+
+- Until member management arrives (Milestone 5), the `pnpm invite` script stands in for the API. It creates the Cognito user with `email_verified` set, no password and no Cognito invitation message, which leaves the user confirmed and ready to sign in with a code.
+- Cognito never offers a passkey to users created this way, so the web app links to managed login's "add a passkey" page. Passkeys are registered against the sign-in domain (`auth.<domain>`), so each environment needs its own.
+- Cognito requires the password factor to stay among the allowed sign-in factors, even though no user has a password.
+- For an address that wasn't invited, managed login behaves as if it sent a code, so it doesn't reveal who is a member.
+- When the pre-sign-up trigger turns away a Google account, Cognito redirects to the app's callback with `error` and `error_description`; the app maps these to the shared messages in `packages/domain`.
+- Google only lets accounts outside its test-user list sign in once the consent screen is published, which needs a public home page and privacy policy (#17).
