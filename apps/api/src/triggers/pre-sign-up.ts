@@ -2,6 +2,7 @@
 // A Google sign-in is linked to the invited user with the same email, so a relative who uses
 // both Google and emailed codes has one identity. Logs record only the outcome: never
 // emails, names or Google IDs.
+import { SIGN_IN_MESSAGES } from '@dendrogeny/domain'
 
 /** The parts of Cognito's pre-sign-up event this trigger reads. */
 export interface PreSignUpEvent {
@@ -48,12 +49,14 @@ interface Dependencies {
   log: (entry: LogEntry) => void
 }
 
-// Cognito shows these on its sign-in page, so they're written for the person signing in.
-const UNINVITED = "This email address hasn't been invited."
-const UNVERIFIED = "Google hasn't verified this email address."
-const DISABLED = 'This account has been turned off. Ask the person who invited you.'
-const INVITATION_ONLY = 'Sign-up is by invitation only.'
-const UNAVAILABLE = "Sign-in isn't available right now. Please try again later."
+// Shown to the person signing in, by Cognito or by the web app's callback page.
+const {
+  uninvited: UNINVITED,
+  unverified: UNVERIFIED,
+  disabled: DISABLED,
+  invitationOnly: INVITATION_ONLY,
+  unavailable: UNAVAILABLE,
+} = SIGN_IN_MESSAGES
 
 /** Cognito names Google users Google_<subject>; the prefix's case isn't guaranteed. */
 const GOOGLE_USER_NAME = /^google_(.+)$/i

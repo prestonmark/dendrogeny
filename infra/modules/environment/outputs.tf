@@ -1,3 +1,8 @@
+output "site_name" {
+  description = "Name the site shows to people, written into the web app's config.json."
+  value       = var.site_name
+}
+
 output "site_address" {
   description = "Host name of the web app and API."
   value       = local.site_address

@@ -6,6 +6,8 @@ coverage/
 .vite/
 
 # Environment and local settings
+# The web app's runtime config names the domain; scripts/web-config.ts writes it.
+apps/web/public/config.json
 .env
 .env.*
 !.env.example
