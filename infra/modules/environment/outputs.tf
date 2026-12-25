@@ -42,3 +42,23 @@ output "sender_address" {
   description = "Address that sign-in codes and invitations are sent from."
   value       = module.email.sender_address
 }
+
+output "user_pool_id" {
+  description = "ID of the Cognito user pool."
+  value       = module.auth.user_pool_id
+}
+
+output "user_pool_arn" {
+  description = "ARN of the Cognito user pool."
+  value       = module.auth.user_pool_arn
+}
+
+output "web_client_id" {
+  description = "Public Cognito client ID for the web app."
+  value       = module.auth.web_client_id
+}
+
+output "issuer" {
+  description = "Token issuer for the API's JWT authorizer."
+  value       = module.auth.issuer
+}

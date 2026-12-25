@@ -56,3 +56,21 @@ module "email" {
   zone_id       = data.cloudflare_zone.this.id
   manage_dmarc  = var.environment == "prod"
 }
+
+module "auth" {
+  source = "../auth"
+
+  name_prefix         = local.name_prefix
+  site_name           = var.site_name
+  site_address        = local.site_address
+  auth_address        = local.auth_address
+  certificate_arn     = module.certificate.arn
+  zone_id             = data.cloudflare_zone.this.id
+  email_identity_arn  = module.email.identity_arn
+  sender_address      = module.email.sender_address
+  allow_localhost     = var.environment == "dev"
+  deletion_protection = var.deletion_protection
+
+  # Cognito only accepts auth.<env address> once <env address> itself resolves.
+  depends_on = [module.web]
+}

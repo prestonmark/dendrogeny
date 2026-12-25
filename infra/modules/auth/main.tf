@@ -1,0 +1,154 @@
+# Invitation-only sign-in for one environment (ADR 0003): a Cognito user pool with emailed
+# codes and passkeys, managed sign-in pages on auth.<env address>, and a public client for
+# the web app. Google sign-in and the pre-sign-up trigger are added separately.
+
+data "aws_region" "current" {}
+
+locals {
+  pool_name = "${var.name_prefix}-users"
+
+  local_app_origin = "http://localhost:5173"
+  callback_urls = concat(
+    ["https://${var.site_address}/auth/callback"],
+    var.allow_localhost ? ["${local.local_app_origin}/auth/callback"] : [],
+  )
+  logout_urls = concat(
+    ["https://${var.site_address}/"],
+    var.allow_localhost ? ["${local.local_app_origin}/"] : [],
+  )
+}
+
+resource "aws_cognito_user_pool" "this" {
+  name                = local.pool_name
+  user_pool_tier      = "ESSENTIALS"
+  deletion_protection = var.deletion_protection ? "ACTIVE" : "INACTIVE"
+
+  username_attributes      = ["email"]
+  auto_verified_attributes = ["email"]
+
+  username_configuration {
+    case_sensitive = false
+  }
+
+  # Only administrators (the invite script) create users; nobody can sign up.
+  admin_create_user_config {
+    allow_admin_create_user_only = true
+  }
+
+  # Cognito requires PASSWORD among the first factors. Users never get a usable password:
+  # the invite script sets a random one it doesn't keep, and sends no password email.
+  sign_in_policy {
+    allowed_first_auth_factors = ["EMAIL_OTP", "WEB_AUTHN", "PASSWORD"]
+  }
+
+  # With a custom domain, the passkey relying party must be that domain.
+  web_authn_configuration {
+    relying_party_id  = var.auth_address
+    user_verification = "preferred"
+  }
+
+  password_policy {
+    minimum_length                   = 16
+    require_lowercase                = true
+    require_uppercase                = true
+    require_numbers                  = true
+    require_symbols                  = true
+    temporary_password_validity_days = 7
+  }
+
+  account_recovery_setting {
+    recovery_mechanism {
+      name     = "verified_email"
+      priority = 1
+    }
+  }
+
+  # A changed email address only takes effect once the new address is verified.
+  user_attribute_update_settings {
+    attributes_require_verification_before_update = ["email"]
+  }
+
+  email_configuration {
+    email_sending_account = "DEVELOPER"
+    source_arn            = var.email_identity_arn
+    from_email_address    = "${var.site_name} <${var.sender_address}>"
+  }
+
+  tags = {
+    Name = local.pool_name
+  }
+}
+
+# prevent_destroy can't depend on a variable, so prod adds this guard instead of a second
+# copy of the pool. Any plan that would destroy or replace the pool would replace the guard,
+# which prevent_destroy refuses. Cognito's own deletion protection backs it up.
+resource "terraform_data" "deletion_guard" {
+  count = var.deletion_protection ? 1 : 0
+
+  triggers_replace = aws_cognito_user_pool.this.id
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_cognito_user_pool_domain" "this" {
+  domain                = var.auth_address
+  user_pool_id          = aws_cognito_user_pool.this.id
+  certificate_arn       = var.certificate_arn
+  managed_login_version = 2
+}
+
+resource "cloudflare_dns_record" "auth" {
+  zone_id = var.zone_id
+  name    = var.auth_address
+  type    = "CNAME"
+  content = aws_cognito_user_pool_domain.this.cloudfront_distribution
+  ttl     = 1 # automatic
+  proxied = false
+  comment = "${var.name_prefix} Cognito sign-in pages (managed by Terraform)"
+}
+
+# The web app is a public client: authorization code flow with PKCE, no client secret.
+resource "aws_cognito_user_pool_client" "web" {
+  name         = "${var.name_prefix}-web"
+  user_pool_id = aws_cognito_user_pool.this.id
+
+  generate_secret                      = false
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "email", "profile"]
+  supported_identity_providers         = ["COGNITO"]
+  callback_urls                        = local.callback_urls
+  logout_urls                          = local.logout_urls
+
+  # With refresh token rotation, refreshes go through the token endpoint, and Cognito
+  # rejects ALLOW_REFRESH_TOKEN_AUTH.
+  explicit_auth_flows           = ["ALLOW_USER_AUTH"]
+  prevent_user_existence_errors = "ENABLED"
+  enable_token_revocation       = true
+  auth_session_validity         = 5 # minutes to finish signing in
+
+  access_token_validity  = 60
+  id_token_validity      = 60
+  refresh_token_validity = 30
+
+  token_validity_units {
+    access_token  = "minutes"
+    id_token      = "minutes"
+    refresh_token = "days"
+  }
+
+  # Each refresh returns a new refresh token, so a stolen one stops working once used.
+  refresh_token_rotation {
+    feature                    = "ENABLED"
+    retry_grace_period_seconds = 10
+  }
+}
+
+# Managed login (version 2) needs a style for each client; this uses Cognito's defaults.
+resource "aws_cognito_managed_login_branding" "web" {
+  user_pool_id                = aws_cognito_user_pool.this.id
+  client_id                   = aws_cognito_user_pool_client.web.id
+  use_cognito_provided_values = true
+}
