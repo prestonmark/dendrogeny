@@ -54,6 +54,7 @@ module "web" {
   site_address    = local.site_address
   auth_address    = local.auth_address
   certificate_arn = module.certificate.arn
+  api_domain_name = module.api.api_domain_name
   zone_id         = data.cloudflare_zone.this.id
 }
 
@@ -73,6 +74,7 @@ module "auth" {
   name_prefix         = local.name_prefix
   site_name           = var.site_name
   site_address        = local.site_address
+  site_record_id      = module.web.site_record_id
   auth_address        = local.auth_address
   certificate_arn     = module.certificate.arn
   zone_id             = data.cloudflare_zone.this.id
@@ -86,7 +88,20 @@ module "auth" {
   lambda_dist_dir          = local.lambda_dist_dir
   permissions_boundary_arn = local.permissions_boundary_arn
   log_retention_days       = local.log_retention_days
+}
 
-  # Cognito only accepts auth.<env address> once <env address> itself resolves.
-  depends_on = [module.web]
+module "api" {
+  source = "../api"
+
+  name_prefix              = local.name_prefix
+  lambda_dist_dir          = local.lambda_dist_dir
+  permissions_boundary_arn = local.permissions_boundary_arn
+  log_retention_days       = local.log_retention_days
+  # The deploy role may only manage log groups under /<project>/<env>/ (infra/bootstrap).
+  access_log_group_name = "/${var.project}/${var.environment}/api-access"
+
+  table_name = module.data.table_name
+  table_arn  = module.data.table_arn
+  issuer     = module.auth.issuer
+  audience   = [module.auth.web_client_id]
 }

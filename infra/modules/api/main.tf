@@ -1,0 +1,124 @@
+# The API: one Lambda function behind an API Gateway HTTP API. CloudFront sends /api/* here
+# (see the web module), so the browser calls the API on the site's own address.
+#
+# API Gateway checks the Cognito token on every route except the health check, so the
+# function only ever sees signed-in users. The API still checks tree membership and role
+# itself on every route (CLAUDE.md).
+
+module "function" {
+  source = "../function"
+
+  name                     = "${var.name_prefix}-api"
+  description              = "The family tree API"
+  source_dir               = "${var.lambda_dist_dir}/api"
+  permissions_boundary_arn = var.permissions_boundary_arn
+  log_retention_days       = var.log_retention_days
+  memory_size              = 512
+  timeout                  = 10
+
+  environment_variables = {
+    TABLE_NAME = var.table_name
+  }
+}
+
+# Item reads and writes on the main table and its indexes; no table management or scans.
+data "aws_iam_policy_document" "table" {
+  statement {
+    actions = [
+      "dynamodb:BatchGetItem",
+      "dynamodb:BatchWriteItem",
+      "dynamodb:ConditionCheckItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:Query",
+      "dynamodb:UpdateItem",
+    ]
+    resources = [var.table_arn, "${var.table_arn}/index/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "table" {
+  name   = "main-table"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.table.json
+}
+
+resource "aws_apigatewayv2_api" "this" {
+  name          = "${var.name_prefix}-api"
+  description   = "${var.name_prefix} API, served through CloudFront under /api"
+  protocol_type = "HTTP"
+
+  # No CORS: the browser reaches the API on the site's own address.
+}
+
+resource "aws_cloudwatch_log_group" "access" {
+  name              = var.access_log_group_name
+  retention_in_days = var.log_retention_days
+}
+
+resource "aws_apigatewayv2_stage" "default" {
+  api_id      = aws_apigatewayv2_api.this.id
+  name        = "$default"
+  auto_deploy = true
+
+  default_route_settings {
+    throttling_rate_limit  = var.throttling_rate_limit
+    throttling_burst_limit = var.throttling_burst_limit
+  }
+
+  # Only what's needed to trace a request: no IP addresses, query strings or user details.
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.access.arn
+    format = jsonencode({
+      requestId = "$context.requestId"
+      routeKey  = "$context.routeKey"
+      status    = "$context.status"
+      latencyMs = "$context.responseLatency"
+    })
+  }
+}
+
+resource "aws_apigatewayv2_integration" "function" {
+  api_id                 = aws_apigatewayv2_api.this.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = module.function.function_arn
+  payload_format_version = "2.0"
+  timeout_milliseconds   = 10000
+}
+
+resource "aws_apigatewayv2_authorizer" "cognito" {
+  api_id           = aws_apigatewayv2_api.this.id
+  name             = "cognito"
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+
+  # Cognito access tokens carry the app client in client_id rather than aud; API Gateway
+  # checks either against the audience list.
+  jwt_configuration {
+    issuer   = var.issuer
+    audience = var.audience
+  }
+}
+
+resource "aws_apigatewayv2_route" "health" {
+  api_id    = aws_apigatewayv2_api.this.id
+  route_key = "GET /api/health"
+  target    = "integrations/${aws_apigatewayv2_integration.function.id}"
+}
+
+resource "aws_apigatewayv2_route" "signed_in" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "ANY /api/{proxy+}"
+  target             = "integrations/${aws_apigatewayv2_integration.function.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.cognito.id
+}
+
+resource "aws_lambda_permission" "api_gateway" {
+  statement_id  = "AllowApiGateway"
+  action        = "lambda:InvokeFunction"
+  function_name = module.function.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.this.execution_arn}/*/*"
+}

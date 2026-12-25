@@ -13,6 +13,11 @@ variable "site_address" {
   type        = string
 }
 
+variable "site_record_id" {
+  description = "ID of the site address's DNS record. The sign-in domain is created after it."
+  type        = string
+}
+
 variable "auth_address" {
   description = "Host name of the managed sign-in pages, also the passkey relying party."
   type        = string

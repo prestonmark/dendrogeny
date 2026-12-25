@@ -24,6 +24,9 @@ const SECURITY_HEADERS: Record<string, RegExp> = {
 /** A path no file exists for: the app's router should get it. */
 const DEEP_LINK = '/smoke-test/deep/link'
 
+/** An API path that needs a token. API Gateway should refuse it before it reaches the API. */
+const PROTECTED_API_PATH = '/api/smoke-test'
+
 export async function runSmokeTests(
   siteUrl: string,
   fetchFn: Fetch = fetch,
@@ -33,6 +36,8 @@ export async function runSmokeTests(
     check('home page returns the app with security headers', () => checkHome(base, fetchFn)),
     check('deep links return the app', () => checkDeepLink(base, fetchFn)),
     check('http redirects to https', () => checkHttpsRedirect(base, fetchFn)),
+    check('API health check answers without signing in', () => checkApiHealth(base, fetchFn)),
+    check('API rejects requests without a token', () => checkApiNeedsToken(base, fetchFn)),
   ])
 }
 
@@ -70,6 +75,22 @@ async function checkHttpsRedirect(base: URL, fetchFn: Fetch): Promise<string | u
   const location = response.headers.get('location') ?? ''
   if (response.status !== 301) return `expected status 301, got ${response.status}`
   return location.startsWith(`https://${base.host}/`) ? undefined : 'redirect is not to https'
+}
+
+async function checkApiHealth(base: URL, fetchFn: Fetch): Promise<string | undefined> {
+  const response = await fetchFn(new URL('/api/health', base), { redirect: 'manual' })
+  if (response.status !== 200) return `expected status 200, got ${response.status}`
+  const type = response.headers.get('content-type') ?? ''
+  if (!type.startsWith('application/json')) return 'response is not the health check'
+  const body: unknown = await response.json()
+  const healthy =
+    typeof body === 'object' && body !== null && 'status' in body && body.status === 'ok'
+  return healthy ? undefined : 'response is not the health check'
+}
+
+async function checkApiNeedsToken(base: URL, fetchFn: Fetch): Promise<string | undefined> {
+  const response = await fetchFn(new URL(PROTECTED_API_PATH, base), { redirect: 'manual' })
+  return response.status === 401 ? undefined : `expected status 401, got ${response.status}`
 }
 
 function expectHtml(response: Response): string | undefined {

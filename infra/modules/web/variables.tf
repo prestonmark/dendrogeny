@@ -18,6 +18,11 @@ variable "certificate_arn" {
   type        = string
 }
 
+variable "api_domain_name" {
+  description = "Host name of the API Gateway endpoint that serves /api/*."
+  type        = string
+}
+
 variable "zone_id" {
   description = "Cloudflare zone for the site's DNS record."
   type        = string

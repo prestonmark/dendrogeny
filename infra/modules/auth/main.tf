@@ -164,6 +164,9 @@ resource "aws_cognito_user_pool_domain" "this" {
   user_pool_id          = aws_cognito_user_pool.this.id
   certificate_arn       = var.certificate_arn
   managed_login_version = 2
+
+  # Cognito only accepts auth.<site address> once <site address> itself resolves.
+  depends_on = [var.site_record_id]
 }
 
 resource "cloudflare_dns_record" "auth" {
