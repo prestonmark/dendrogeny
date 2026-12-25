@@ -62,3 +62,8 @@ output "issuer" {
   description = "Token issuer for the API's JWT authorizer."
   value       = module.auth.issuer
 }
+
+output "api_function_name" {
+  description = "Name of the API Lambda function."
+  value       = module.api.function_name
+}

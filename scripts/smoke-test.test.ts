@@ -22,6 +22,9 @@ function fakeSite(overrides: Record<string, Route> = {}): typeof fetch {
       new Response(APP_PAGE, { headers: GOOD_HEADERS }),
     'http://dev.example.com/': () =>
       new Response(null, { status: 301, headers: { location: 'https://dev.example.com/' } }),
+    'https://dev.example.com/api/health': () => Response.json({ status: 'ok' }),
+    'https://dev.example.com/api/smoke-test': () =>
+      Response.json({ message: 'Unauthorized' }, { status: 401 }),
     ...overrides,
   }
   return (input) => {
@@ -85,9 +88,51 @@ describe('runSmokeTests', () => {
     expect(failed.map((result) => result.detail)).toEqual(['redirect is not to https'])
   })
 
+  it('fails when /api is served by the web app instead of the API', async () => {
+    const failed = await failures(
+      fakeSite({
+        'https://dev.example.com/api/health': () =>
+          new Response(APP_PAGE, { headers: GOOD_HEADERS }),
+      }),
+    )
+    expect(failed).toEqual([
+      {
+        name: 'API health check answers without signing in',
+        ok: false,
+        detail: 'response is not the health check',
+      },
+    ])
+  })
+
+  it('fails when the API health check is down', async () => {
+    const failed = await failures(
+      fakeSite({
+        'https://dev.example.com/api/health': () =>
+          Response.json({ message: 'Internal Server Error' }, { status: 500 }),
+      }),
+    )
+    expect(failed.map((result) => result.detail)).toEqual(['expected status 200, got 500'])
+  })
+
+  it('fails when the API answers without a token', async () => {
+    const failed = await failures(
+      fakeSite({
+        'https://dev.example.com/api/smoke-test': () =>
+          Response.json({ error: 'not_found' }, { status: 404 }),
+      }),
+    )
+    expect(failed).toEqual([
+      {
+        name: 'API rejects requests without a token',
+        ok: false,
+        detail: 'expected status 401, got 404',
+      },
+    ])
+  })
+
   it('reports a network error as a failure instead of throwing', async () => {
     const failed = await failures(() => Promise.reject(new Error('getaddrinfo ENOTFOUND')))
-    expect(failed).toHaveLength(3)
+    expect(failed).toHaveLength(5)
     expect(failed[0]?.detail).toBe('getaddrinfo ENOTFOUND')
   })
 })

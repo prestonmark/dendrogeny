@@ -245,6 +245,22 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["*"]
   }
 
+  # API Gateway writes HTTP API access logs through CloudWatch Logs log delivery, which the
+  # caller sets up when it configures a stage. These actions don't support resource ARNs.
+  statement {
+    sid = "ApiAccessLogDelivery"
+    actions = [
+      "logs:CreateLogDelivery",
+      "logs:DeleteLogDelivery",
+      "logs:DescribeResourcePolicies",
+      "logs:GetLogDelivery",
+      "logs:ListLogDeliveries",
+      "logs:PutResourcePolicy",
+      "logs:UpdateLogDelivery",
+    ]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "CreateRolesOnlyWithBoundary"
     actions   = ["iam:CreateRole", "iam:PutRolePermissionsBoundary"]
