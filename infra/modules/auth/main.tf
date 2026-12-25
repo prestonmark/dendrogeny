@@ -36,8 +36,8 @@ resource "aws_cognito_user_pool" "this" {
     allow_admin_create_user_only = true
   }
 
-  # Cognito requires PASSWORD among the first factors. Users never get a usable password:
-  # the invite script sets a random one it doesn't keep, and sends no password email.
+  # Cognito requires PASSWORD among the first factors. Users never have a password: the
+  # invite script creates them without one and sends no Cognito invitation email.
   sign_in_policy {
     allowed_first_auth_factors = ["EMAIL_OTP", "WEB_AUTHN", "PASSWORD"]
   }
