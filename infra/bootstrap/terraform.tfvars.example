@@ -1,3 +1,6 @@
 # Copy to terraform.tfvars (git ignores it) and fill in.
 github_repository  = "your-github-user/dendrogeny"
 budget_alert_email = "you@example.com"
+# From `gh api repos/<owner>/<name>/actions/oidc/customization/sub` (sub_claim_prefix), when
+# the repository uses immutable OIDC subjects.
+# github_oidc_subject_prefix = "repo:example-owner@12345678/example-repo@123456789"

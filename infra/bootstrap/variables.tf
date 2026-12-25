@@ -31,6 +31,24 @@ variable "github_repository" {
   }
 }
 
+variable "github_oidc_subject_prefix" {
+  description = <<-EOT
+    Start of the OIDC sub claim GitHub sends for this repository, before ":environment:<env>".
+    Repositories using GitHub's immutable subject format send
+    "repo:<owner>@<owner ID>/<name>@<repository ID>", which survives renames and can't be
+    claimed by a recreated repository. Find it with
+    `gh api repos/<owner>/<name>/actions/oidc/customization/sub` (sub_claim_prefix).
+    Leave unset for the older "repo:<owner>/<name>" format.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.github_oidc_subject_prefix == null || can(regex("^repo:[^:]+$", var.github_oidc_subject_prefix))
+    error_message = "Use the sub_claim_prefix value, which starts with repo: and has no other colon."
+  }
+}
+
 variable "create_github_oidc_provider" {
   description = "Set to false if this AWS account already has the GitHub Actions OIDC provider."
   type        = bool
