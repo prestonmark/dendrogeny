@@ -14,8 +14,9 @@
 #   so they cannot change their own permissions.
 
 locals {
-  github_oidc_url          = "https://token.actions.githubusercontent.com"
-  github_oidc_provider_arn = var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+  github_oidc_subject_prefix = coalesce(var.github_oidc_subject_prefix, "repo:${var.github_repository}")
+  github_oidc_url            = "https://token.actions.githubusercontent.com"
+  github_oidc_provider_arn   = var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
 
   arn_prefix = {
     dynamodb = "arn:${local.partition}:dynamodb:${var.aws_region}:${local.account_id}"
@@ -164,7 +165,7 @@ data "aws_iam_policy_document" "deploy_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:environment:${each.key}"]
+      values   = ["${local.github_oidc_subject_prefix}:environment:${each.key}"]
     }
   }
 }
