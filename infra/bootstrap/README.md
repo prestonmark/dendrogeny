@@ -49,7 +49,7 @@ Run these from this folder.
 4. In GitHub, under **Settings → Environments**, create `dev` and `prod`:
    - **Deployment branches:** selected branches, `main` only.
    - **prod:** add yourself as a required reviewer.
-   - **Variables:** `AWS_DEPLOY_ROLE_ARN` set to that environment's value from the `deploy_role_arns` output.
+   - **Secrets:** `AWS_DEPLOY_ROLE_ARN` set to that environment's value from the `deploy_role_arns` output. It's a secret rather than a variable because it contains the account ID, and the workflow logs of this public repository are public.
 
 ## Later changes
 

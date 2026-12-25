@@ -63,4 +63,11 @@ Plan output shows the AWS account ID and resource ARNs. Don't paste it into issu
 
 ## In GitHub Actions
 
-The deploy workflow passes the same settings without files: `-backend-config` values built from the `TF_STATE_BUCKET` repository variable, `TF_VAR_domain` and `TF_VAR_site_name` from `DOMAIN` and `SITE_NAME`, `TF_VAR_google_client_id` from the environment variable `GOOGLE_CLIENT_ID`, and `CLOUDFLARE_API_TOKEN` and `TF_VAR_google_client_secret` from the environment secrets. It runs `pnpm build` first.
+The deploy workflow (`.github/workflows/deploy.yml`) passes the same settings without files:
+
+- `-backend-config` values built from the `TF_STATE_BUCKET` repository secret.
+- `TF_VAR_domain` and `TF_VAR_site_name` from the `DOMAIN` and `SITE_NAME` repository secrets.
+- `TF_VAR_google_client_id` from the environment variable `GOOGLE_CLIENT_ID`.
+- `CLOUDFLARE_API_TOKEN`, `TF_VAR_google_client_secret` and the deploy role from the environment secrets `CLOUDFLARE_API_TOKEN`, `GOOGLE_CLIENT_SECRET` and `AWS_DEPLOY_ROLE_ARN`.
+
+The domain, site name, state bucket and role are secrets even though they aren't passwords: workflow logs of this public repository are public, and GitHub hides only secrets. The workflow builds once, then plans and applies each environment in one job, because the plan records hashes of the function zips that Terraform writes during the plan. For prod it stops if the plan deletes or replaces anything, unless the workflow is started by hand with **allow-destroy**.

@@ -1,0 +1,119 @@
+# Deploys the build from the calling run to one environment: Terraform, then the web app,
+# then smoke tests. Called by deploy.yml; the environment's protection rules apply.
+name: Deploy environment
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: dev or prod
+        type: string
+        required: true
+      allow-destroy:
+        description: Apply even if the plan deletes or replaces resources
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TERRAFORM_VERSION: 1.17.3
+  AWS_REGION: us-east-2
+  TF_DIR: infra/envs/${{ inputs.environment }}
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    # A first deploy creates a CloudFront distribution and waits for certificates.
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: apps
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: dendrogeny-deploy-${{ inputs.environment }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      # Terraform's full output names resources and accounts, so each step keeps it in a file
+      # and prints only the summary, or the error if the step fails.
+      - name: Terraform init
+        env:
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        run: |
+          log="$RUNNER_TEMP/init.log"
+          if ! terraform -chdir="$TF_DIR" init -input=false -no-color -lockfile=readonly \
+            -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="region=$AWS_REGION" \
+            -backend-config=use_lockfile=true -backend-config=encrypt=true >"$log" 2>&1; then
+            sed -n '/Error/,$p' "$log" | grep . || tail -n 20 "$log"
+            exit 1
+          fi
+          echo "Terraform initialised"
+
+      - name: Terraform plan
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_domain: ${{ secrets.DOMAIN }}
+          TF_VAR_site_name: ${{ secrets.SITE_NAME }}
+          TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
+          TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          log="$RUNNER_TEMP/plan.log"
+          if ! terraform -chdir="$TF_DIR" plan -input=false -no-color -lock-timeout=5m \
+            -out=tfplan >"$log" 2>&1; then
+            sed -n '/Error/,$p' "$log" | grep . || tail -n 20 "$log"
+            exit 1
+          fi
+          grep -E '^(Plan:|No changes)' "$log"
+
+      - name: Check the plan deletes nothing
+        if: ${{ !inputs.allow-destroy }}
+        run: terraform -chdir="$TF_DIR" show -json tfplan | node scripts/check-plan.ts
+
+      - name: Terraform apply
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          log="$RUNNER_TEMP/apply.log"
+          if ! terraform -chdir="$TF_DIR" apply -input=false -no-color -lock-timeout=5m \
+            tfplan >"$log" 2>&1; then
+            sed -n '/Error/,$p' "$log" | grep . || tail -n 20 "$log"
+            exit 1
+          fi
+          grep -E '^Apply complete' "$log"
+
+      - name: Publish the web app
+        run: |
+          node scripts/web-config.ts "${{ inputs.environment }}" apps/web/dist/config.json
+          distribution=$(terraform -chdir="$TF_DIR" output -raw distribution_id)
+          invalidation=$(bash scripts/publish-web.sh \
+            "$(terraform -chdir="$TF_DIR" output -raw web_bucket_name)" "$distribution" | tail -n 1)
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "$distribution" --id "$invalidation"
+          echo "Published"
+
+      - name: Smoke tests
+        run: node scripts/smoke-test.ts "https://$(terraform -chdir="$TF_DIR" output -raw site_address)"

@@ -9,7 +9,7 @@ output "aws_region" {
 }
 
 output "deploy_role_arns" {
-  description = "Role ARN per environment. Store each as the AWS_DEPLOY_ROLE_ARN variable of the matching GitHub environment."
+  description = "Role ARN per environment. Store each as the AWS_DEPLOY_ROLE_ARN secret of the matching GitHub environment."
   value       = { for env, role in aws_iam_role.deploy : env => role.arn }
 }
 
