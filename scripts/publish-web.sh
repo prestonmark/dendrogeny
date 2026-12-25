@@ -10,7 +10,7 @@ set -euo pipefail
 bucket=${1:?usage: publish-web.sh <bucket> <distribution-id>}
 distribution=${2:?usage: publish-web.sh <bucket> <distribution-id>}
 dist=apps/web/dist
-region=${AWS_REGION:-us-east-1}
+region=${AWS_REGION:-us-east-2}
 
 if [[ ! -f "$dist/index.html" ]]; then
   echo "No build found in $dist. Run pnpm build first." >&2
