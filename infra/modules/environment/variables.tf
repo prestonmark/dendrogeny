@@ -34,6 +34,16 @@ variable "site_name" {
   type        = string
 }
 
+variable "contact_email" {
+  description = "Address the privacy policy gives for questions and removal requests."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.contact_email))
+    error_message = "Use an email address."
+  }
+}
+
 variable "google_client_id" {
   description = "This environment's Google OAuth client ID."
   type        = string

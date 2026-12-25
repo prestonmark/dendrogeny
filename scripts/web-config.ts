@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 /** The web app's runtime settings; apps/web/src/config.ts validates the same shape. */
 export interface WebConfig {
   siteName: string
+  contactEmail: string
   signInUrl: string
   clientId: string
   issuer: string
@@ -29,6 +30,7 @@ function stringOutput(outputs: TerraformOutputs, name: string): string {
 export function webConfigFromOutputs(outputs: TerraformOutputs): WebConfig {
   return {
     siteName: stringOutput(outputs, 'site_name'),
+    contactEmail: stringOutput(outputs, 'contact_email'),
     signInUrl: `https://${stringOutput(outputs, 'auth_address')}`,
     clientId: stringOutput(outputs, 'web_client_id'),
     issuer: stringOutput(outputs, 'issuer'),

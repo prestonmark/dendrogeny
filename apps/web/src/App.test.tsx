@@ -9,6 +9,7 @@ import type { AuthClient, SignedInUser } from './auth/auth-client.ts'
 afterEach(cleanup)
 
 const SITE = 'Example Family Tree'
+const CONTACT = 'privacy@example.com'
 const USER: SignedInUser = { email: 'person@example.com', accessToken: 'access-token-1' }
 const PASSKEY_URL = 'https://auth.example.com/passkeys/add?client_id=c&redirect_uri=r'
 const ME: Me = {
@@ -68,6 +69,7 @@ function renderApp({
   const app = (
     <App
       siteName={SITE}
+      contactEmail={CONTACT}
       auth={auth}
       api={api}
       url={new URL(path, 'https://site.example.com')}
@@ -92,7 +94,48 @@ describe('signed out', () => {
     const { auth } = renderApp()
     expect(screen.getByRole('heading', { level: 1, name: SITE })).toBeDefined()
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
+    expect(screen.getByText(/Only invited people can sign in/)).toBeDefined()
     expect(auth.signIn).toHaveBeenCalledTimes(1)
+  })
+
+  it('links to the privacy policy', async () => {
+    renderApp()
+    await screen.findByRole('button', { name: 'Sign in' })
+    expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
+  })
+})
+
+describe('the privacy policy', () => {
+  it('shows the site name and contact address without signing in or calling the API', () => {
+    const { auth, api } = renderApp({ path: '/privacy' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Privacy' })).toBeDefined()
+    expect(screen.getByText(/Last updated \d{1,2} \w+ \d{4}/)).toBeDefined()
+    expect(screen.getByText(new RegExp(`^${SITE} is a private family tree`))).toBeDefined()
+    expect(screen.getByRole('link', { name: CONTACT }).getAttribute('href')).toBe(
+      `mailto:${CONTACT}`,
+    )
+    expect(auth.getUser).not.toHaveBeenCalled()
+    expect(auth.completeSignIn).not.toHaveBeenCalled()
+    expect(api.fetchMe).not.toHaveBeenCalled()
+  })
+
+  it('covers what the Google consent screen and the issue require', () => {
+    renderApp({ path: '/privacy' })
+    for (const heading of [
+      'What we keep',
+      'Signing in with Google',
+      'Who can see it',
+      "Where it's kept",
+      'Changing or removing details',
+    ]) {
+      expect(screen.getByRole('heading', { level: 2, name: heading })).toBeDefined()
+    }
+    expect(screen.getByText(/no ads, no analytics and no tracking cookies/)).toBeDefined()
+  })
+
+  it('links back to the home page', () => {
+    renderApp({ path: '/privacy' })
+    expect(screen.getByRole('link', { name: `Back to ${SITE}` }).getAttribute('href')).toBe('/')
   })
 })
 
@@ -114,6 +157,12 @@ describe('signed in', () => {
     renderApp({ auth: fakeAuth(USER) })
     const link = await screen.findByRole('link', { name: 'Add a passkey' })
     expect(link.getAttribute('href')).toBe(PASSKEY_URL)
+  })
+
+  it('links to the privacy policy', async () => {
+    renderApp({ auth: fakeAuth(USER) })
+    await screen.findByRole('heading', { name: 'Hello, person@example.com' })
+    expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
   })
 
   it('signs out', async () => {

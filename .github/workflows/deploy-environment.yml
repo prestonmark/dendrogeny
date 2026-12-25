@@ -78,6 +78,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_VAR_domain: ${{ secrets.DOMAIN }}
           TF_VAR_site_name: ${{ secrets.SITE_NAME }}
+          TF_VAR_contact_email: ${{ secrets.CONTACT_EMAIL }}
           TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
           TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |

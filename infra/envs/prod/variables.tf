@@ -14,6 +14,11 @@ variable "site_name" {
   type        = string
 }
 
+variable "contact_email" {
+  description = "Contact address shown in the privacy policy. Comes from the CONTACT_EMAIL repository secret in GitHub Actions."
+  type        = string
+}
+
 variable "google_client_id" {
   description = "Google OAuth client ID. Comes from the environment's GOOGLE_CLIENT_ID variable in GitHub Actions."
   type        = string

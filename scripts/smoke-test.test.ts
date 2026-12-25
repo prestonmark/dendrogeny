@@ -20,6 +20,7 @@ function fakeSite(overrides: Record<string, Route> = {}): typeof fetch {
     'https://dev.example.com/': () => new Response(APP_PAGE, { headers: GOOD_HEADERS }),
     'https://dev.example.com/smoke-test/deep/link': () =>
       new Response(APP_PAGE, { headers: GOOD_HEADERS }),
+    'https://dev.example.com/privacy': () => new Response(APP_PAGE, { headers: GOOD_HEADERS }),
     'http://dev.example.com/': () =>
       new Response(null, { status: 301, headers: { location: 'https://dev.example.com/' } }),
     'https://dev.example.com/api/health': () => Response.json({ status: 'ok' }),
@@ -67,6 +68,22 @@ describe('runSmokeTests', () => {
       }),
     )
     expect(failed.map((result) => result.detail)).toEqual(['expected status 200, got 403'])
+  })
+
+  it('fails when the privacy policy page is missing', async () => {
+    const failed = await failures(
+      fakeSite({
+        'https://dev.example.com/privacy': () =>
+          new Response('<Error>AccessDenied</Error>', { status: 403 }),
+      }),
+    )
+    expect(failed).toEqual([
+      {
+        name: 'the privacy policy page returns the app',
+        ok: false,
+        detail: 'expected status 200, got 403',
+      },
+    ])
   })
 
   it('fails when http is served instead of redirected', async () => {
@@ -132,7 +149,7 @@ describe('runSmokeTests', () => {
 
   it('reports a network error as a failure instead of throwing', async () => {
     const failed = await failures(() => Promise.reject(new Error('getaddrinfo ENOTFOUND')))
-    expect(failed).toHaveLength(5)
+    expect(failed).toHaveLength(6)
     expect(failed[0]?.detail).toBe('getaddrinfo ENOTFOUND')
   })
 })

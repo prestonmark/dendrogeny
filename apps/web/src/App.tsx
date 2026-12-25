@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, type Api } from './api.ts'
 import type { AuthClient, SignedInUser } from './auth/auth-client.ts'
 import { GENERIC_SIGN_IN_ERROR, readCallback } from './auth/callback.ts'
+import { PrivacyPolicy } from './PrivacyPolicy.tsx'
 
 /** Set while the one automatic retry after Google's linking error is under way. */
 export const LINKING_RETRY_KEY = 'dendrogeny:linking-retry'
@@ -11,6 +12,8 @@ type RetryStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export interface AppProps {
   siteName: string
+  /** Shown in the privacy policy. */
+  contactEmail: string
   auth: AuthClient
   api: Api
   /** The address the app was opened at. Tests pass their own. */
@@ -36,7 +39,7 @@ async function start({
   url,
   replaceUrl,
   retryStore,
-}: Required<Omit<AppProps, 'siteName' | 'api'>>): Promise<State> {
+}: Required<Omit<AppProps, 'siteName' | 'contactEmail' | 'api'>>): Promise<State> {
   if (url.pathname === '/auth/callback') {
     const result = readCallback(url.search)
     replaceUrl('/')
@@ -69,14 +72,22 @@ async function start({
   return user ? { kind: 'signed-in', user } : { kind: 'signed-out' }
 }
 
-export function App({
+/** Public pages need no sign-in; everything else goes through it. */
+export function App({ url = new URL(window.location.href), ...props }: AppProps) {
+  if (url.pathname === '/privacy') {
+    return <PrivacyPolicy siteName={props.siteName} contactEmail={props.contactEmail} />
+  }
+  return <SignInApp url={url} {...props} />
+}
+
+function SignInApp({
   siteName,
   auth,
   api,
-  url = new URL(window.location.href),
+  url,
   replaceUrl = replaceBrowserUrl,
   retryStore = window.sessionStorage,
-}: AppProps) {
+}: Omit<AppProps, 'contactEmail' | 'url'> & { url: URL }) {
   const [state, setState] = useState<State>({ kind: 'loading' })
   // A sign-in code works once. React runs effects twice in development, so both runs share
   // one start-up instead of each exchanging the code.
@@ -120,6 +131,11 @@ export function App({
       {state.kind === 'signed-in' && (
         <SignedIn user={state.user} auth={auth} api={api} onSignIn={signIn} />
       )}
+      <footer className="mt-auto border-t border-stone-200 pt-4 text-sm text-stone-600 sm:mt-6">
+        <a href="/privacy" className="underline underline-offset-2 hover:text-stone-900">
+          Privacy
+        </a>
+      </footer>
     </main>
   )
 }
@@ -128,10 +144,12 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
   return (
     <>
       <p className="text-lg text-stone-600">
-        A private family tree for our relatives. Sign in with the email address your invitation was
-        sent to, or with Google if it uses the same address.
+        A private family tree for our relatives. Only invited people can sign in.
       </p>
       <Button onClick={onSignIn}>Sign in</Button>
+      <p className="text-stone-600">
+        Use the email address your invitation was sent to, or Google if it uses the same address.
+      </p>
     </>
   )
 }
