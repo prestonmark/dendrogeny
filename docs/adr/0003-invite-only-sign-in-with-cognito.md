@@ -15,9 +15,11 @@ Relatives span ages and technical comfort, and passwords lead to support request
 - A pre-sign-up Lambda trigger rejects Google sign-ins whose verified email was not invited, and links the Google identity to the invited user so both methods share one user ID.
 - The web app uses the authorization code flow with PKCE.
 - The API checks tree membership and role on every request in one shared middleware, on top of API Gateway's token check.
+- The API accepts only access tokens (added 2026-12-25, #12). API Gateway's audience check also lets Cognito ID tokens through, so the middleware rejects any token whose `token_use` isn't `access`. Access tokens carry the user ID (`sub`) but no email or name, so the API never receives personal details from the token; the web app reads them from its own ID token.
 
 ## Consequences
 
-- Linking Google to an existing Cognito user has known rough edges (the first linked sign-in can fail, and attribute mapping can reset email verification). The walking skeleton milestone proves this flow before anything depends on it.
+- Linking Google to an existing Cognito user has known rough edges (the first linked sign-in can fail, and attribute mapping can reset email verification). The walking skeleton milestone proves this flow before anything depends on it. In dev testing (#11), the first linked sign-in succeeded and email verification was kept.
+- If the API ever needs the caller's email, it must look it up (or add it to the access token with a pre-token-generation trigger) rather than accept ID tokens.
 - SES starts in sandbox mode, where email only reaches verified addresses; production access must be requested early.
 - Passkeys are tied to the domain, so the final domain is needed before relatives register them.
