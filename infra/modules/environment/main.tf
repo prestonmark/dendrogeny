@@ -46,3 +46,13 @@ module "web" {
   certificate_arn = module.certificate.arn
   zone_id         = data.cloudflare_zone.this.id
 }
+
+module "email" {
+  source = "../email"
+
+  name_prefix   = local.name_prefix
+  domain        = var.domain
+  sender_domain = local.site_address
+  zone_id       = data.cloudflare_zone.this.id
+  manage_dmarc  = var.environment == "prod"
+}
