@@ -8,6 +8,7 @@ module "environment" {
 
   environment = "prod"
   domain      = var.domain
+  site_name   = var.site_name
 
   deletion_protection = true
 }

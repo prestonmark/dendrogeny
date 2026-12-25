@@ -28,3 +28,8 @@ variable "deletion_protection" {
   description = "Protect stateful resources (the table, later the user pool) from deletion. On in prod."
   type        = bool
 }
+
+variable "site_name" {
+  description = "Site name shown to people, such as the sender name on sign-in emails."
+  type        = string
+}
