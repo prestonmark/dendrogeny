@@ -25,6 +25,12 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
+    // CloudFront Functions: plain JavaScript run by CloudFront, which calls the global handler.
+    files: ['infra/**/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    rules: { '@typescript-eslint/no-unused-vars': ['error', { varsIgnorePattern: '^handler$' }] },
+  },
+  {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser },

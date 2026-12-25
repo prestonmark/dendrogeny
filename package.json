@@ -15,6 +15,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:family-data": "node scripts/check-family-data.ts",
+    "smoke-test": "node scripts/smoke-test.ts",
     "check": "pnpm check:family-data && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {

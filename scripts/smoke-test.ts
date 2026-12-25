@@ -1,0 +1,94 @@
+// Checks a deployed environment from the outside. The deploy workflow runs it after each
+// deploy and stops before prod if anything fails. Logs only check names and status codes.
+// Run with: node scripts/smoke-test.ts https://dev.example.com
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export interface CheckResult {
+  name: string
+  ok: boolean
+  detail?: string
+}
+
+type Fetch = typeof fetch
+
+/** Headers set by the site's CloudFront response headers policy. */
+const SECURITY_HEADERS: Record<string, RegExp> = {
+  'strict-transport-security': /max-age=\d+/,
+  'content-security-policy': /frame-ancestors 'none'/,
+  'x-content-type-options': /^nosniff$/,
+  'x-frame-options': /^deny$/i,
+  'referrer-policy': /^strict-origin-when-cross-origin$/,
+}
+
+/** A path no file exists for: the app's router should get it. */
+const DEEP_LINK = '/smoke-test/deep/link'
+
+export async function runSmokeTests(
+  siteUrl: string,
+  fetchFn: Fetch = fetch,
+): Promise<CheckResult[]> {
+  const base = new URL(siteUrl)
+  return Promise.all([
+    check('home page returns the app with security headers', () => checkHome(base, fetchFn)),
+    check('deep links return the app', () => checkDeepLink(base, fetchFn)),
+    check('http redirects to https', () => checkHttpsRedirect(base, fetchFn)),
+  ])
+}
+
+async function check(name: string, run: () => Promise<string | undefined>): Promise<CheckResult> {
+  try {
+    const problem = await run()
+    return problem === undefined ? { name, ok: true } : { name, ok: false, detail: problem }
+  } catch (error) {
+    return { name, ok: false, detail: error instanceof Error ? error.message : 'request failed' }
+  }
+}
+
+async function checkHome(base: URL, fetchFn: Fetch): Promise<string | undefined> {
+  const response = await fetchFn(new URL('/', base), { redirect: 'manual' })
+  const problem = expectHtml(response)
+  if (problem) return problem
+  const missing = Object.entries(SECURITY_HEADERS)
+    .filter(([header, pattern]) => !pattern.test(response.headers.get(header) ?? ''))
+    .map(([header]) => header)
+  return missing.length > 0 ? `missing or unexpected headers: ${missing.join(', ')}` : undefined
+}
+
+async function checkDeepLink(base: URL, fetchFn: Fetch): Promise<string | undefined> {
+  const response = await fetchFn(new URL(DEEP_LINK, base), { redirect: 'manual' })
+  const problem = expectHtml(response)
+  if (problem) return problem
+  const body = await response.text()
+  return body.includes('<div id="root">') ? undefined : 'response is not the app page'
+}
+
+async function checkHttpsRedirect(base: URL, fetchFn: Fetch): Promise<string | undefined> {
+  const insecure = new URL('/', base)
+  insecure.protocol = 'http:'
+  const response = await fetchFn(insecure, { redirect: 'manual' })
+  const location = response.headers.get('location') ?? ''
+  if (response.status !== 301) return `expected status 301, got ${response.status}`
+  return location.startsWith(`https://${base.host}/`) ? undefined : 'redirect is not to https'
+}
+
+function expectHtml(response: Response): string | undefined {
+  if (response.status !== 200) return `expected status 200, got ${response.status}`
+  const type = response.headers.get('content-type') ?? ''
+  return type.startsWith('text/html') ? undefined : 'expected an HTML page'
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const siteUrl = process.argv[2]
+  if (!siteUrl) {
+    console.error('Usage: node scripts/smoke-test.ts <site URL>')
+    process.exit(2)
+  }
+  const results = await runSmokeTests(siteUrl)
+  for (const result of results) {
+    console.log(
+      `${result.ok ? 'pass' : 'FAIL'}  ${result.name}${result.detail ? `: ${result.detail}` : ''}`,
+    )
+  }
+  process.exit(results.every((result) => result.ok) ? 0 : 1)
+}

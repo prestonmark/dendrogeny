@@ -17,3 +17,13 @@ output "table_name" {
   description = "Name of the main DynamoDB table."
   value       = module.environment.table_name
 }
+
+output "web_bucket_name" {
+  description = "Bucket the deploy workflow uploads the web app to."
+  value       = module.environment.web_bucket_name
+}
+
+output "distribution_id" {
+  description = "CloudFront distribution ID, for cache invalidations."
+  value       = module.environment.distribution_id
+}
