@@ -1,9 +1,14 @@
 import type { APIGatewayProxyResult, LambdaContext, LambdaEvent } from '@hono/aws-lambda'
-import { describe, expect, it } from 'vitest'
-import { handler } from './lambda.ts'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.hoisted(() => {
+  process.env.TABLE_NAME = 'test-table'
+})
+
+const { claimsFromRequestContext, handler } = await import('./lambda.ts')
 
 /** A minimal API Gateway HTTP API (payload format 2.0) event. */
-function httpApiEvent(method: string, path: string): LambdaEvent {
+function httpApiEvent(method: string, path: string, authorizer: object = {}): LambdaEvent {
   return {
     version: '2.0',
     routeKey: '$default',
@@ -15,7 +20,7 @@ function httpApiEvent(method: string, path: string): LambdaEvent {
     requestContext: {
       accountId: '000000000000',
       authentication: null,
-      authorizer: {},
+      authorizer,
       apiId: 'test',
       domainName: 'example.test',
       domainPrefix: 'example',
@@ -37,5 +42,31 @@ describe('Lambda handler', () => {
     )) as APIGatewayProxyResult
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body)).toEqual({ status: 'ok' })
+  })
+
+  it('returns 401 when API Gateway passed no token claims', async () => {
+    const result = (await handler(
+      httpApiEvent('GET', '/api/me'),
+      {} as LambdaContext,
+    )) as APIGatewayProxyResult
+    expect(result.statusCode).toBe(401)
+  })
+})
+
+describe('claimsFromRequestContext', () => {
+  it("returns the JWT authorizer's claims", () => {
+    const claims = { sub: 'user-1', token_use: 'access' }
+    expect(claimsFromRequestContext({ authorizer: { jwt: { claims, scopes: null } } })).toEqual(
+      claims,
+    )
+  })
+
+  it.each([
+    ['no authorizer', {}],
+    ['an empty authorizer', { authorizer: {} }],
+    ['a Lambda authorizer', { authorizer: { lambda: { sub: 'user-1' } } }],
+    ['no request context', undefined],
+  ])('returns undefined for %s', (_case, requestContext) => {
+    expect(claimsFromRequestContext(requestContext)).toBeUndefined()
   })
 })

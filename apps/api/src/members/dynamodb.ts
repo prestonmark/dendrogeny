@@ -1,0 +1,139 @@
+import { roleSchema, type TreeSummary } from '@dendrogeny/domain'
+import {
+  BatchGetCommand,
+  GetCommand,
+  QueryCommand,
+  type BatchGetCommandOutput,
+  type GetCommandOutput,
+  type QueryCommandOutput,
+} from '@aws-sdk/lib-dynamodb'
+import { z } from 'zod'
+import type { Membership, MembershipRepository } from './repository.ts'
+
+/*
+ * Items in the main table (ADR 0002):
+ *
+ *   Member  PK TREE#<treeId>  SK MEMBER#<userId>  GSI1PK USER#<userId>  GSI1SK TREE#<treeId>
+ *           treeId, userId, role
+ *   Tree    PK TREE#<treeId>  SK META              treeId, name, ...
+ */
+
+/** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
+export interface DocumentClient {
+  send(command: GetCommand): Promise<GetCommandOutput>
+  send(command: QueryCommand): Promise<QueryCommandOutput>
+  send(command: BatchGetCommand): Promise<BatchGetCommandOutput>
+}
+
+export interface DynamoMembershipOptions {
+  client: DocumentClient
+  tableName: string
+  /** Pause before retrying unprocessed keys; tests pass one that returns at once. */
+  wait?: (attempt: number) => Promise<void>
+}
+
+const BATCH_GET_LIMIT = 100
+const MAX_BATCH_ATTEMPTS = 5
+
+const memberItemSchema = z.object({
+  treeId: z.string().min(1),
+  userId: z.string().min(1),
+  role: roleSchema,
+})
+
+const treeMetaSchema = z.object({
+  treeId: z.string().min(1),
+  name: z.string(),
+})
+
+type Key = Record<string, unknown>
+
+/** Exponential backoff with jitter, as DynamoDB recommends for unprocessed keys. */
+function backoff(attempt: number): Promise<void> {
+  const delay = Math.random() * 50 * 2 ** attempt
+  return new Promise((resolve) => setTimeout(resolve, delay))
+}
+
+export function createDynamoMembershipRepository({
+  client,
+  tableName,
+  wait = backoff,
+}: DynamoMembershipOptions): MembershipRepository {
+  async function queryMemberships(userId: string): Promise<Membership[]> {
+    const memberships: Membership[] = []
+    let startKey: Key | undefined
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          IndexName: 'GSI1',
+          KeyConditionExpression: 'GSI1PK = :user AND begins_with(GSI1SK, :tree)',
+          ExpressionAttributeValues: { ':user': `USER#${userId}`, ':tree': 'TREE#' },
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      for (const item of page.Items ?? []) memberships.push(memberItemSchema.parse(item))
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
+    return memberships
+  }
+
+  /** Reads tree META items in batches, retrying keys DynamoDB didn't get to. */
+  async function readTreeNames(treeIds: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>()
+    for (let start = 0; start < treeIds.length; start += BATCH_GET_LIMIT) {
+      let keys: Key[] = treeIds
+        .slice(start, start + BATCH_GET_LIMIT)
+        .map((treeId) => ({ PK: `TREE#${treeId}`, SK: 'META' }))
+
+      for (let attempt = 1; keys.length > 0; attempt += 1) {
+        if (attempt > MAX_BATCH_ATTEMPTS) {
+          throw new Error(`Tree names still unprocessed after ${String(MAX_BATCH_ATTEMPTS)} tries`)
+        }
+        if (attempt > 1) await wait(attempt - 1)
+        const result = await client.send(
+          new BatchGetCommand({
+            RequestItems: {
+              [tableName]: {
+                Keys: keys,
+                ProjectionExpression: 'treeId, #name',
+                ExpressionAttributeNames: { '#name': 'name' },
+              },
+            },
+          }),
+        )
+        for (const item of result.Responses?.[tableName] ?? []) {
+          const tree = treeMetaSchema.parse(item)
+          names.set(tree.treeId, tree.name)
+        }
+        keys = result.UnprocessedKeys?.[tableName]?.Keys ?? []
+      }
+    }
+    return names
+  }
+
+  return {
+    async getMembership(treeId, userId) {
+      const result = await client.send(
+        new GetCommand({
+          TableName: tableName,
+          Key: { PK: `TREE#${treeId}`, SK: `MEMBER#${userId}` },
+        }),
+      )
+      return result.Item ? memberItemSchema.parse(result.Item) : undefined
+    },
+
+    async listTreesForUser(userId) {
+      const memberships = await queryMemberships(userId)
+      if (memberships.length === 0) return []
+      const names = await readTreeNames(memberships.map((membership) => membership.treeId))
+      // A membership whose tree has gone is left out rather than shown without a name.
+      return memberships.flatMap((membership): TreeSummary[] => {
+        const name = names.get(membership.treeId)
+        return name === undefined
+          ? []
+          : [{ treeId: membership.treeId, name, role: membership.role }]
+      })
+    },
+  }
+}

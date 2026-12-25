@@ -1,26 +1,55 @@
-import { Hono } from 'hono'
+import type { Me } from '@dendrogeny/domain'
+import { Hono, type ErrorHandler } from 'hono'
+import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
+import type { MembershipRepository } from './members/repository.ts'
+
+export interface AppDependencies {
+  memberships: MembershipRepository
+  /** How to read the verified token claims; differs between Lambda and a local server. */
+  getClaims: ClaimsReader
+}
+
+/** Logs only the error type: messages can quote stored data or request values. */
+export const handleError: ErrorHandler = (error, c) => {
+  console.error(JSON.stringify({ level: 'error', errorType: error.name }))
+  return c.json({ error: 'internal_error' }, 500)
+}
 
 /** Routes served under /api. */
-function apiRoutes() {
-  return new Hono().get('/health', (c) => c.json({ status: 'ok' }))
+function apiRoutes({ memberships, getClaims }: AppDependencies) {
+  const auth = createAuth({ memberships, getClaims })
+  const api = new Hono<AuthEnv>()
+
+  // The only route open without signing in. Everything registered after the authenticate
+  // middleware needs a valid access token, including routes that don't exist (401, not 404).
+  api.get('/health', (c) => c.json({ status: 'ok' }))
+
+  api.use('*', auth.authenticate)
+
+  api.get('/me', async (c) => {
+    const userId = c.var.userId
+    const trees = await memberships.listTreesForUser(userId)
+    trees.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+    const me: Me = { userId, trees }
+    return c.json(me)
+  })
+
+  // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>).
+
+  return api
 }
 
 /**
  * Builds the API. The same app runs in Lambda (see lambda.ts) and, later, as a local server,
  * so it must not read AWS-specific request details directly.
  */
-export function createApp() {
+export function createApp(dependencies: AppDependencies) {
   const app = new Hono()
 
-  app.route('/api', apiRoutes())
+  app.route('/api', apiRoutes(dependencies))
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404))
-
-  app.onError((error, c) => {
-    // Log only the error type and message: never request bodies, names or emails.
-    console.error(JSON.stringify({ level: 'error', name: error.name, message: error.message }))
-    return c.json({ error: 'internal_error' }, 500)
-  })
+  app.onError(handleError)
 
   return app
 }
