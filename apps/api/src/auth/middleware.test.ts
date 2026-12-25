@@ -137,6 +137,7 @@ describe('requireRole', () => {
     const failing: MembershipRepository = {
       getMembership: () => Promise.reject(new Error('Table unavailable: person@example.com')),
       listTreesForUser: () => Promise.resolve([]),
+      addMembership: () => Promise.resolve(),
     }
     const response = await get(buildApp(failing), `/api/trees/${TREE}/needs-viewer`, accessClaims())
     expect(response.status).toBe(500)
@@ -157,6 +158,7 @@ describe('logging', () => {
     const failing: MembershipRepository = {
       getMembership: () => Promise.reject(new Error('Lookup failed for person@example.com')),
       listTreesForUser: () => Promise.resolve([]),
+      addMembership: () => Promise.resolve(),
     }
     const claimsWithDetails = accessClaims({
       email: 'person@example.com',

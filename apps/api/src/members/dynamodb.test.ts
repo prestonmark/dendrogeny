@@ -1,10 +1,10 @@
-import { BatchGetCommand, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
+import { BatchGetCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { describe, expect, it, vi } from 'vitest'
 import { createDynamoMembershipRepository, type DocumentClient } from './dynamodb.ts'
 
 const TABLE = 'test-table'
 
-type Command = GetCommand | QueryCommand | BatchGetCommand
+type Command = GetCommand | QueryCommand | BatchGetCommand | PutCommand
 type Responder = (command: Command) => unknown
 
 /** A fake document client that records commands and answers them with `respond`. */
@@ -15,8 +15,10 @@ function fakeClient(respond: Responder) {
   return { client, send }
 }
 
+const NOW = new Date('2026-12-25T12:00:00.000Z')
+
 function repository(client: DocumentClient, wait = vi.fn(() => Promise.resolve())) {
-  return createDynamoMembershipRepository({ client, tableName: TABLE, wait })
+  return createDynamoMembershipRepository({ client, tableName: TABLE, wait, now: () => NOW })
 }
 
 function memberItem(treeId: string, userId: string, role: string) {
@@ -253,5 +255,20 @@ describe('listTreesForUser', () => {
     })
 
     await expect(repository(client).listTreesForUser('user-1')).rejects.toThrow()
+  })
+})
+
+describe('addMembership', () => {
+  it('writes the member item with its GSI1 keys, only if it does not exist', async () => {
+    const { client, send } = fakeClient(() => ({}))
+    await repository(client).addMembership({ treeId: 'tree-a', userId: 'user-1', role: 'viewer' })
+
+    const command = send.mock.calls[0]?.[0]
+    expect(command).toBeInstanceOf(PutCommand)
+    expect(command?.input).toEqual({
+      TableName: TABLE,
+      Item: { ...memberItem('tree-a', 'user-1', 'viewer'), createdAt: NOW.toISOString() },
+      ConditionExpression: 'attribute_not_exists(PK)',
+    })
   })
 })

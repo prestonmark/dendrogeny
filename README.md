@@ -52,6 +52,14 @@ pnpm --filter @dendrogeny/web dev   # web app on http://localhost:5173
 
 Terraform 1.11 or later is needed for the infrastructure. Setting up AWS is described in [infra/bootstrap/README.md](infra/bootstrap/README.md).
 
+Until the invitation screens exist, add people to a tree with your own AWS credentials:
+
+```sh
+pnpm invite --env dev --email <address> --role <owner|editor|viewer> [--tree <id>] [--name <tree name>]
+```
+
+The first run in an environment needs `--name` and `--role owner`, and creates the tree. Running it again for the same person changes nothing. For prod it asks you to type `prod` first.
+
 ## Family data stays out of this repository
 
 This repository is public. Real family tree files must never be committed, because they hold personal details of living people. Git ignores GEDCOM and Gramps files, and CI fails if one is committed anyway. The only exception is made-up test data in a `fixtures/synthetic/` folder.

@@ -28,5 +28,15 @@ export function createMemoryMembershipRepository(
       })
       return Promise.resolve(trees)
     },
+
+    addMembership(membership) {
+      const exists = data.memberships.some(
+        (candidate) =>
+          candidate.treeId === membership.treeId && candidate.userId === membership.userId,
+      )
+      if (exists) return Promise.reject(new Error('Already a member of this tree'))
+      data.memberships.push({ ...membership })
+      return Promise.resolve()
+    },
   }
 }

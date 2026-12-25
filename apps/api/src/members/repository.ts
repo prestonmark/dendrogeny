@@ -17,4 +17,7 @@ export interface MembershipRepository {
 
   /** Every tree the user belongs to, with its name and their role, in no particular order. */
   listTreesForUser(userId: string): Promise<TreeSummary[]>
+
+  /** Adds a membership. Fails if the user is already a member of the tree. */
+  addMembership(membership: Membership): Promise<void>
 }
