@@ -27,3 +27,8 @@ output "distribution_id" {
   description = "CloudFront distribution ID, for cache invalidations."
   value       = module.environment.distribution_id
 }
+
+output "sender_address" {
+  description = "Address that sign-in codes and invitations are sent from."
+  value       = module.environment.sender_address
+}

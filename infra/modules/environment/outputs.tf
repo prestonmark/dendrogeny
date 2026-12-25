@@ -32,3 +32,13 @@ output "distribution_id" {
   description = "CloudFront distribution ID, for cache invalidations."
   value       = module.web.distribution_id
 }
+
+output "email_identity_arn" {
+  description = "ARN of the SES domain identity."
+  value       = module.email.identity_arn
+}
+
+output "sender_address" {
+  description = "Address that sign-in codes and invitations are sent from."
+  value       = module.email.sender_address
+}
