@@ -1,8 +1,12 @@
 # The web app: a private S3 bucket served through CloudFront on the environment's address.
 # The deploy workflow uploads the files and sets their cache headers (scripts/publish-web.sh).
 
+data "aws_caller_identity" "current" {}
+
 resource "aws_s3_bucket" "web" {
-  bucket = "${var.name_prefix}-web"
+  # Bucket names are global and this repository is public, so the account ID keeps the name
+  # from being taken by anyone else, or held up after a bucket is deleted elsewhere.
+  bucket = "${var.name_prefix}-web-${data.aws_caller_identity.current.account_id}"
 
   # Only build output lives here, and every deploy uploads it again.
   force_destroy = true
