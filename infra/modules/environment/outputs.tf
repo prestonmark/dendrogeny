@@ -3,6 +3,11 @@ output "site_name" {
   value       = var.site_name
 }
 
+output "contact_email" {
+  description = "Contact address for the privacy policy, written into the web app's config.json."
+  value       = var.contact_email
+}
+
 output "site_address" {
   description = "Host name of the web app and API."
   value       = local.site_address

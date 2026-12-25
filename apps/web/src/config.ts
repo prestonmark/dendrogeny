@@ -7,6 +7,8 @@ import { z } from 'zod'
  */
 export const appConfigSchema = z.object({
   siteName: z.string().min(1),
+  /** Where the privacy policy sends questions and removal requests. */
+  contactEmail: z.email(),
   /** Cognito's managed sign-in pages, such as https://auth.example.com. */
   signInUrl: z.url({ protocol: /^https$/ }),
   clientId: z.string().min(1),

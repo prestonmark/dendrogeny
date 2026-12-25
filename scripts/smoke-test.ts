@@ -35,6 +35,7 @@ export async function runSmokeTests(
   return Promise.all([
     check('home page returns the app with security headers', () => checkHome(base, fetchFn)),
     check('deep links return the app', () => checkDeepLink(base, fetchFn)),
+    check('the privacy policy page returns the app', () => checkPage(base, '/privacy', fetchFn)),
     check('http redirects to https', () => checkHttpsRedirect(base, fetchFn)),
     check('API health check answers without signing in', () => checkApiHealth(base, fetchFn)),
     check('API rejects requests without a token', () => checkApiNeedsToken(base, fetchFn)),
@@ -61,7 +62,11 @@ async function checkHome(base: URL, fetchFn: Fetch): Promise<string | undefined>
 }
 
 async function checkDeepLink(base: URL, fetchFn: Fetch): Promise<string | undefined> {
-  const response = await fetchFn(new URL(DEEP_LINK, base), { redirect: 'manual' })
+  return checkPage(base, DEEP_LINK, fetchFn)
+}
+
+async function checkPage(base: URL, path: string, fetchFn: Fetch): Promise<string | undefined> {
+  const response = await fetchFn(new URL(path, base), { redirect: 'manual' })
   const problem = expectHtml(response)
   if (problem) return problem
   const body = await response.text()

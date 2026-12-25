@@ -15,7 +15,12 @@ try {
   document.title = config.siteName
   root.render(
     <StrictMode>
-      <App siteName={config.siteName} auth={createCognitoAuthClient(config)} api={createApi()} />
+      <App
+        siteName={config.siteName}
+        contactEmail={config.contactEmail}
+        auth={createCognitoAuthClient(config)}
+        api={createApi()}
+      />
     </StrictMode>,
   )
 } catch (error) {
