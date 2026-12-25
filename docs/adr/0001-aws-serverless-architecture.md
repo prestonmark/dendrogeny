@@ -12,7 +12,7 @@ The site serves a few dozen relatives with occasional visits. Hosting must cost 
 - **Web:** a React single-page app, served from a private S3 bucket through CloudFront.
 - **API:** API Gateway **HTTP API** (not the "REST API" product), with its built-in JWT authorizer, in front of one Node.js 24 Lambda function using Hono. Background work (GEDCOM import) and Cognito triggers are separate functions.
 - **Same address:** CloudFront serves the web app at `/` and forwards `/api/*` to API Gateway, so there is no cross-origin setup.
-- **Region:** us-east-1, where CloudFront certificates must live anyway.
+- **Region:** us-east-1, where CloudFront certificates must live anyway. (Changed to us-east-2, with certificates still in us-east-1, by [ADR 0007](0007-region-us-east-2.md).)
 - **Not used:** VPCs, NAT gateways, WAF and Secrets Manager. Each has a fixed monthly cost that this project doesn't need. Configuration lives in SSM Parameter Store.
 - **Cost guard:** AWS Budgets alerts at $5 and $10 a month.
 

@@ -20,6 +20,10 @@ data "cloudflare_zone" "this" {
 module "certificate" {
   source = "../certificate"
 
+  providers = {
+    aws = aws.us_east_1
+  }
+
   name                      = "${local.name_prefix}-site"
   domain_name               = local.site_address
   subject_alternative_names = [local.auth_address]

@@ -1,6 +1,6 @@
 # Copy to backend.hcl (git ignores it) and set bucket to the bootstrap state_bucket output.
 # Shared by both environments; each stack's backend.tf sets its own key.
 bucket       = "dendrogeny-tfstate-123456789012"
-region       = "us-east-1"
+region       = "us-east-2"
 use_lockfile = true
 encrypt      = true

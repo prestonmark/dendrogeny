@@ -7,7 +7,7 @@
 | dev         | `dev.<domain>` | `auth.dev.<domain>` | `dev/terraform.tfstate`  |
 | prod        | `<domain>`     | `auth.<domain>`     | `prod/terraform.tfstate` |
 
-DNS records live in Cloudflare and AWS resources in us-east-1 ([ADR 0006](../../docs/adr/0006-domain-layout-and-cloudflare-dns.md)).
+DNS records live in Cloudflare ([ADR 0006](../../docs/adr/0006-domain-layout-and-cloudflare-dns.md)). AWS resources are in us-east-2, except the certificates, which CloudFront and Cognito need in us-east-1 ([ADR 0007](../../docs/adr/0007-region-us-east-2.md)).
 
 **Prod is deployed only by the GitHub deploy workflow**, never from a workstation or an AI session. Dev can be applied locally, as below.
 
