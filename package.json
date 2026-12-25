@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "check:family-data": "node scripts/check-family-data.ts",
     "smoke-test": "node scripts/smoke-test.ts",
+    "web-config": "node scripts/web-config.ts",
     "invite": "node apps/api/scripts/invite.ts",
     "check": "pnpm check:family-data && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
