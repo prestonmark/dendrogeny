@@ -1,6 +1,7 @@
 # Invitation-only sign-in for one environment (ADR 0003): a Cognito user pool with emailed
-# codes and passkeys, managed sign-in pages on auth.<env address>, and a public client for
-# the web app. Google sign-in and the pre-sign-up trigger are added separately.
+# codes, passkeys and Google, managed sign-in pages on auth.<env address>, and a public client
+# for the web app. A pre-sign-up trigger only lets invited people in, and links a Google
+# account to the invited user with the same email.
 
 data "aws_region" "current" {}
 
@@ -74,6 +75,10 @@ resource "aws_cognito_user_pool" "this" {
     from_email_address    = "${var.site_name} <${var.sender_address}>"
   }
 
+  lambda_config {
+    pre_sign_up = module.pre_sign_up.function_arn
+  }
+
   tags = {
     Name = local.pool_name
   }
@@ -89,6 +94,68 @@ resource "terraform_data" "deletion_guard" {
 
   lifecycle {
     prevent_destroy = true
+  }
+}
+
+module "pre_sign_up" {
+  source = "../function"
+
+  name                     = "${var.name_prefix}-pre-sign-up"
+  description              = "Lets only invited people sign in, and links Google accounts to them"
+  source_dir               = "${var.lambda_dist_dir}/pre-sign-up"
+  permissions_boundary_arn = var.permissions_boundary_arn
+  log_retention_days       = var.log_retention_days
+  timeout                  = 5 # Cognito waits at most 5 seconds for a trigger
+}
+
+# The trigger only reads users and links identities, in this pool.
+data "aws_iam_policy_document" "pre_sign_up" {
+  statement {
+    actions   = ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"]
+    resources = [aws_cognito_user_pool.this.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "pre_sign_up" {
+  name   = "link-invited-users"
+  role   = module.pre_sign_up.role_name
+  policy = data.aws_iam_policy_document.pre_sign_up.json
+}
+
+resource "aws_lambda_permission" "pre_sign_up" {
+  statement_id  = "CognitoPreSignUp"
+  action        = "lambda:InvokeFunction"
+  function_name = module.pre_sign_up.function_name
+  principal     = "cognito-idp.amazonaws.com"
+  source_arn    = aws_cognito_user_pool.this.arn
+}
+
+# Google sign-in. email_verified is mapped so linking doesn't mark the invited user's email
+# unverified, which would stop emailed codes working for them.
+resource "aws_cognito_identity_provider" "google" {
+  user_pool_id  = aws_cognito_user_pool.this.id
+  provider_name = "Google"
+  provider_type = "Google"
+
+  provider_details = {
+    client_id        = var.google_client_id
+    client_secret    = var.google_client_secret
+    authorize_scopes = "openid email profile"
+
+    # Cognito fills these in for Google; declaring them keeps plans free of false changes.
+    attributes_url                = "https://people.googleapis.com/v1/people/me?personFields="
+    attributes_url_add_attributes = "true"
+    authorize_url                 = "https://accounts.google.com/o/oauth2/v2/auth"
+    oidc_issuer                   = "https://accounts.google.com"
+    token_request_method          = "POST"
+    token_url                     = "https://www.googleapis.com/oauth2/v4/token"
+  }
+
+  attribute_mapping = {
+    username       = "sub"
+    email          = "email"
+    email_verified = "email_verified"
+    name           = "name"
   }
 }
 
@@ -118,7 +185,7 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid", "email", "profile"]
-  supported_identity_providers         = ["COGNITO"]
+  supported_identity_providers         = ["COGNITO", aws_cognito_identity_provider.google.provider_name]
   callback_urls                        = local.callback_urls
   logout_urls                          = local.logout_urls
 

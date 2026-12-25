@@ -33,3 +33,14 @@ variable "site_name" {
   description = "Site name shown to people, such as the sender name on sign-in emails."
   type        = string
 }
+
+variable "google_client_id" {
+  description = "This environment's Google OAuth client ID."
+  type        = string
+}
+
+variable "google_client_secret" {
+  description = "This environment's Google OAuth client secret."
+  type        = string
+  sensitive   = true
+}

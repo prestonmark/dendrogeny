@@ -1,8 +1,18 @@
 # Everything one environment deploys. The dev and prod roots call this module with
 # different variables, so the two environments can't drift apart.
 
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
 locals {
   name_prefix = "${var.project}-${var.environment}"
+
+  # Created by infra/bootstrap; every application role must carry it.
+  permissions_boundary_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/${var.project}-boundary-${var.environment}"
+
+  # Built by `pnpm build`. Relative, so plans match on every machine.
+  lambda_dist_dir    = "${path.root}/../../../apps/api/dist"
+  log_retention_days = var.environment == "prod" ? 30 : 14
 
   # Prod lives on the domain itself; other environments on a subdomain named after them.
   site_address = var.environment == "prod" ? var.domain : "${var.environment}.${var.domain}"
@@ -70,6 +80,12 @@ module "auth" {
   sender_address      = module.email.sender_address
   allow_localhost     = var.environment == "dev"
   deletion_protection = var.deletion_protection
+
+  google_client_id         = var.google_client_id
+  google_client_secret     = var.google_client_secret
+  lambda_dist_dir          = local.lambda_dist_dir
+  permissions_boundary_arn = local.permissions_boundary_arn
+  log_retention_days       = local.log_retention_days
 
   # Cognito only accepts auth.<env address> once <env address> itself resolves.
   depends_on = [module.web]

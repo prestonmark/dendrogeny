@@ -10,5 +10,8 @@ module "environment" {
   domain      = var.domain
   site_name   = var.site_name
 
+  google_client_id     = var.google_client_id
+  google_client_secret = var.google_client_secret
+
   deletion_protection = true
 }
