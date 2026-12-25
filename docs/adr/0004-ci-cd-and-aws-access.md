@@ -14,7 +14,8 @@ The repository is public. GitHub Actions needs to deploy to AWS without stored k
 - **AWS access** through GitHub's OIDC provider. Each environment has a deploy role that only a job running in the matching GitHub environment of this repository can assume. The GitHub environments only allow the `main` branch, and prod requires approval.
 - **One AWS account** for dev and prod, separated by resource names (`<project>-<env>-*`), Terraform state prefixes and roles.
 - **Least privilege where AWS allows it:** deploy roles are limited to their environment's resource names for S3, DynamoDB, Lambda, logs, SSM, SNS and SQS. Any IAM role they create must carry the environment's permissions boundary, and they cannot remove or edit boundaries or change their own role.
-- **Terraform plan output is not posted to pull requests**, because it can reveal account details in a public repository.
+- **Terraform plan output is not posted to pull requests**, because it can reveal account details in a public repository. The deploy workflow prints only Terraform's summary line, or the error if a step fails, and settings that identify the family or the account (domain, site name, state bucket, deploy role) are GitHub secrets so the public logs hide them (added 2026-12-25, #15).
+- **Prod applies stop on deletions or replacements** unless the owner starts the workflow by hand with allow-destroy, because approval happens before the plan is made (added 2026-12-25, #15).
 - **Actions are pinned to commit SHAs**, kept current by Dependabot.
 - **Bootstrap** (state bucket, OIDC provider, deploy roles, budget) is applied once by hand from `infra/bootstrap`.
 

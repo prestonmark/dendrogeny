@@ -15,7 +15,7 @@ Both environments need public addresses for the site and for Cognito's sign-in p
 - **One API token for both environments,** limited to DNS edit on this one zone. It is a GitHub environment secret in `dev` and `prod`, and kept in the macOS Keychain for local dev applies.
 - **Each environment has its own SES identity** (`dev.<domain>` or `<domain>`) and **its own Google OAuth client**, so the environments share no AWS resource. The Google clients share one consent screen in one Google Cloud project.
 - **Terraform leaves mail records on the domain itself alone.** Cloudflare Email Routing owns its MX and SPF records, for forwarding addresses such as the privacy contact. SES uses its own `mail.` subdomains.
-- **The domain name isn't committed.** It comes from the `DOMAIN` repository variable (or a git-ignored `terraform.tfvars` locally), so the public repository doesn't link to the family site.
+- **The domain name isn't committed.** It comes from the `DOMAIN` repository secret (or a git-ignored `terraform.tfvars` locally), so the public repository doesn't link to the family site.
 
 ## Consequences
 
