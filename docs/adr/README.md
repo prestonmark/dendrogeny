@@ -10,6 +10,7 @@ Short records of significant decisions: the context, what was decided, and the c
 | [0004](0004-ci-cd-and-aws-access.md)                    | CI/CD and AWS access from GitHub                      | Accepted |
 | [0005](0005-family-data-stays-out-of-the-repository.md) | Family data stays out of the repository               | Accepted |
 | [0006](0006-domain-layout-and-cloudflare-dns.md)        | Domain layout, with DNS at Cloudflare                 | Accepted |
+| [0007](0007-region-us-east-2.md)                        | Region us-east-2, with certificates in us-east-1      | Accepted |
 
 ## Template
 

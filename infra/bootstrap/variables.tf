@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "Region for the state bucket and all project resources."
+  description = "Region for the state bucket and all regional project resources (ADR 0007)."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "project" {

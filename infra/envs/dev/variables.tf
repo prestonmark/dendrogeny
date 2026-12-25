@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "Region for all resources. CloudFront and Cognito custom domains need certificates here."
+  description = "Region for all regional resources (ADR 0007). Certificates use the us_east_1 provider."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "domain" {

@@ -1,4 +1,5 @@
-# An ACM certificate validated through DNS records in Cloudflare.
+# An ACM certificate validated through DNS records in Cloudflare. Callers pass an AWS
+# provider for us-east-1, the only region CloudFront and Cognito custom domains accept.
 # The validation records stay in place: ACM uses them again for automatic renewal.
 
 resource "aws_acm_certificate" "this" {
