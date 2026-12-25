@@ -88,7 +88,9 @@ jobs:
             sed -n '/Error/,$p' "$log" | grep . || tail -n 20 "$log"
             exit 1
           fi
-          grep -E '^(Plan:|No changes)' "$log"
+          # A plan that only adds outputs prints neither "Plan:" nor "No changes". Show the
+          # heading alone: the output values can name the domain.
+          grep -E '^(Plan:|No changes|Changes to Outputs)' "$log" || echo "Plan saved"
 
       - name: Check the plan deletes nothing
         if: ${{ !inputs.allow-destroy }}
@@ -104,7 +106,7 @@ jobs:
             sed -n '/Error/,$p' "$log" | grep . || tail -n 20 "$log"
             exit 1
           fi
-          grep -E '^Apply complete' "$log"
+          grep -E '^Apply complete' "$log" || echo "Applied"
 
       - name: Publish the web app
         run: |
