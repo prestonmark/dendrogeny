@@ -61,6 +61,8 @@ You need Terraform 1.11 or later, the AWS CLI signed in to the project account, 
 
 Plan output shows the AWS account ID and resource ARNs. Don't paste it into issues, pull requests or other public places.
 
+**The first apply of a new environment can stop at the user pool** with "Email address is not verified". The same apply creates the SES identity, and SES takes a few minutes to verify it through its DKIM records, but Cognito checks straight away. Check with `aws sesv2 get-email-identity --email-identity <sender domain>` until `VerifiedForSendingStatus` is true, then apply again (in GitHub, re-run the failed job): Terraform carries on from where it stopped.
+
 ## In GitHub Actions
 
 The deploy workflow (`.github/workflows/deploy.yml`) passes the same settings without files:
