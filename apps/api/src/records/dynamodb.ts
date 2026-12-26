@@ -1,0 +1,441 @@
+import {
+  BatchWriteCommand,
+  GetCommand,
+  QueryCommand,
+  TransactWriteCommand,
+  type BatchWriteCommandOutput,
+  type GetCommandOutput,
+  type QueryCommandOutput,
+  type TransactWriteCommandInput,
+  type TransactWriteCommandOutput,
+} from '@aws-sdk/lib-dynamodb'
+import { familySchema, personSchema, sourceSchema, type RecordType } from '@dendrogeny/domain'
+import { z } from 'zod'
+import {
+  ChangeTooLargeError,
+  ConflictError,
+  DuplicateWriteError,
+  InvalidRecordError,
+  InvalidStoredRecordError,
+  MAX_RECORD_BYTES,
+  RecordTooLargeError,
+  TreeNotFoundError,
+  type Conflict,
+  type RecordKey,
+  type RecordRepository,
+  type RecordWrite,
+  type RecordsByType,
+  type WriteResult,
+} from './repository.ts'
+
+/*
+ * Items in the main table (ADR 0002):
+ *
+ *   Person  PK TREE#<treeId>  SK PERSON#<id>   type, id, version, data, createdAt, updatedAt
+ *   Family  PK TREE#<treeId>  SK FAMILY#<id>   (the same)
+ *   Source  PK TREE#<treeId>  SK SOURCE#<id>   (the same)
+ *
+ * `data` is the record without its version, as JSON. A string rather than DynamoDB maps,
+ * because raw GEDCOM can nest deeper than the 32 levels DynamoDB allows, and so the size
+ * limit measures exactly what is stored. Every write increases `version` on the tree's META
+ * item in the same transaction.
+ */
+
+/** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
+export interface RecordDocumentClient {
+  send(command: GetCommand): Promise<GetCommandOutput>
+  send(command: QueryCommand): Promise<QueryCommandOutput>
+  send(command: TransactWriteCommand): Promise<TransactWriteCommandOutput>
+  send(command: BatchWriteCommand): Promise<BatchWriteCommandOutput>
+}
+
+export interface DynamoRecordOptions {
+  client: RecordDocumentClient
+  tableName: string
+  /** Pause before a retry; tests pass one that returns at once. */
+  wait?: (attempt: number) => Promise<void>
+  /** The current time, for createdAt and updatedAt; tests pass a fixed one. */
+  now?: () => Date
+}
+
+const PREFIXES: Record<RecordType, string> = {
+  person: 'PERSON#',
+  family: 'FAMILY#',
+  source: 'SOURCE#',
+}
+
+const SCHEMAS = { person: personSchema, family: familySchema, source: sourceSchema }
+
+const MAX_TRANSACTION_ITEMS = 100
+/** DynamoDB allows 4 MB in a transaction; this leaves room for keys and attribute names. */
+const MAX_TRANSACTION_BYTES = 3_500_000
+const BATCH_WRITE_LIMIT = 25
+const MAX_BATCH_ATTEMPTS = 5
+/** Attempts at a write that keeps losing the race for the tree version to other writes. */
+const MAX_WRITE_ATTEMPTS = 5
+
+const storedItemSchema = z.object({ version: z.number().int().min(1), data: z.string() })
+const metaVersionSchema = z.object({ version: z.number().int().min(0) })
+
+type Item = Record<string, unknown>
+type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number]
+
+/** Exponential backoff with jitter, as DynamoDB recommends. */
+function backoff(attempt: number): Promise<void> {
+  const delay = Math.random() * 50 * 2 ** attempt
+  return new Promise((resolve) => setTimeout(resolve, delay))
+}
+
+function treeKey(treeId: string) {
+  return `TREE#${treeId}`
+}
+
+function recordKey(treeId: string, { type, id }: RecordKey) {
+  return { PK: treeKey(treeId), SK: `${PREFIXES[type]}${id}` }
+}
+
+function keyText({ type, id }: RecordKey): string {
+  return `${type}#${id}`
+}
+
+/** Validates a record at the version it will be stored with, and serialises it. */
+function encode(type: RecordType, record: { id: string }, version: number) {
+  const key = { type, id: record.id }
+  const parsed = SCHEMAS[type].safeParse({ ...record, version })
+  if (!parsed.success) {
+    throw new InvalidRecordError(
+      key,
+      parsed.error.issues.map((issue) => ({
+        path: issue.path.filter((part) => typeof part !== 'symbol'),
+        code: issue.code,
+      })),
+    )
+  }
+  // The version is stored beside the data, where conditions can check it.
+  const stored: Record<string, unknown> = { ...parsed.data }
+  delete stored.version
+  const data = JSON.stringify(stored)
+  const bytes = Buffer.byteLength(data, 'utf8')
+  if (bytes > MAX_RECORD_BYTES) throw new RecordTooLargeError(key, bytes)
+  return { key, data, bytes }
+}
+
+/** Reads a stored item back into its record, reporting a bad one by type and ID only. */
+function decode<T extends RecordType>(type: T, id: string, item: Item): RecordsByType[T] {
+  try {
+    const { version, data } = storedItemSchema.parse(item)
+    const parsed = SCHEMAS[type].parse({ ...(JSON.parse(data) as object), version })
+    return parsed as RecordsByType[T]
+  } catch {
+    throw new InvalidStoredRecordError({ type, id })
+  }
+}
+
+/** The `version` of an item DynamoDB returned with a failed condition, in either form. */
+function versionOf(item: unknown): number | undefined {
+  if (typeof item !== 'object' || item === null || !('version' in item)) return undefined
+  const { version } = item
+  if (typeof version === 'number') return version
+  if (typeof version === 'object' && version !== null && 'N' in version) {
+    return Number(version.N)
+  }
+  return undefined
+}
+
+interface CancellationReason {
+  Code?: string
+  Item?: unknown
+}
+
+function cancellationReasons(error: unknown): CancellationReason[] | undefined {
+  if (!(error instanceof Error) || error.name !== 'TransactionCanceledException') return undefined
+  const reasons = (error as { CancellationReasons?: CancellationReason[] }).CancellationReasons
+  return reasons ?? []
+}
+
+/** What each transaction item is, so a cancellation reason can be turned into a conflict. */
+type ItemRole =
+  | { kind: 'create' | 'update' | 'delete'; key: RecordKey }
+  | { kind: 'check'; key: RecordKey }
+  | { kind: 'tree' }
+
+export function createDynamoRecordRepository({
+  client,
+  tableName,
+  wait = backoff,
+  now = () => new Date(),
+}: DynamoRecordOptions): RecordRepository {
+  async function getTreeVersion(treeId: string): Promise<number | undefined> {
+    const result = await client.send(
+      new GetCommand({
+        TableName: tableName,
+        Key: { PK: treeKey(treeId), SK: 'META' },
+        ProjectionExpression: '#version',
+        ExpressionAttributeNames: { '#version': 'version' },
+        ConsistentRead: true,
+      }),
+    )
+    return result.Item ? metaVersionSchema.parse(result.Item).version : undefined
+  }
+
+  /** Builds the transaction items for the writes, and what each one is. */
+  function transactionFor(treeId: string, writes: RecordWrite[], requireExisting: RecordKey[]) {
+    const written = new Set<string>()
+    for (const write of writes) {
+      const key = { type: write.type, id: write.action === 'delete' ? write.id : write.record.id }
+      if (written.has(keyText(key))) throw new DuplicateWriteError(key)
+      written.add(keyText(key))
+    }
+    const checks = requireExisting.filter((key, index, all) => {
+      const text = keyText(key)
+      return !written.has(text) && all.findIndex((other) => keyText(other) === text) === index
+    })
+    if (writes.length + checks.length + 1 > MAX_TRANSACTION_ITEMS) {
+      throw new ChangeTooLargeError(
+        `A write of ${String(writes.length)} record(s) and ${String(checks.length)} check(s) needs more than ${String(MAX_TRANSACTION_ITEMS)} transaction items`,
+      )
+    }
+
+    const timestamp = now().toISOString()
+    let bytes = 0
+    const items: TransactItem[] = []
+    const roles: ItemRole[] = []
+
+    for (const write of writes) {
+      if (write.action === 'delete') {
+        const key = { type: write.type, id: write.id }
+        items.push({
+          Delete: {
+            TableName: tableName,
+            Key: recordKey(treeId, key),
+            ConditionExpression: '#version = :expected',
+            ExpressionAttributeNames: { '#version': 'version' },
+            ExpressionAttributeValues: { ':expected': write.version },
+            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          },
+        })
+        roles.push({ kind: 'delete', key })
+      } else if (write.action === 'create') {
+        const encoded = encode(write.type, write.record, 1)
+        bytes += encoded.bytes
+        items.push({
+          Put: {
+            TableName: tableName,
+            Item: {
+              ...recordKey(treeId, encoded.key),
+              type: write.type,
+              id: write.record.id,
+              version: 1,
+              data: encoded.data,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+            ConditionExpression: 'attribute_not_exists(PK)',
+            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          },
+        })
+        roles.push({ kind: 'create', key: encoded.key })
+      } else {
+        const encoded = encode(write.type, write.record, write.version + 1)
+        bytes += encoded.bytes
+        items.push({
+          Update: {
+            TableName: tableName,
+            Key: recordKey(treeId, encoded.key),
+            UpdateExpression: 'SET #data = :data, #version = :next, updatedAt = :now',
+            ConditionExpression: '#version = :expected',
+            ExpressionAttributeNames: { '#data': 'data', '#version': 'version' },
+            ExpressionAttributeValues: {
+              ':data': encoded.data,
+              ':next': write.version + 1,
+              ':expected': write.version,
+              ':now': timestamp,
+            },
+            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          },
+        })
+        roles.push({ kind: 'update', key: encoded.key })
+      }
+    }
+    if (bytes > MAX_TRANSACTION_BYTES) {
+      throw new ChangeTooLargeError(
+        `A write of ${String(writes.length)} record(s) holds ${String(bytes)} bytes, more than one transaction takes`,
+      )
+    }
+
+    for (const key of checks) {
+      items.push({
+        ConditionCheck: {
+          TableName: tableName,
+          Key: recordKey(treeId, key),
+          ConditionExpression: 'attribute_exists(PK)',
+        },
+      })
+      roles.push({ kind: 'check', key })
+    }
+
+    const results: WriteResult['records'] = writes.map((write) =>
+      write.action === 'delete'
+        ? { type: write.type, id: write.id, deleted: true as const }
+        : {
+            type: write.type,
+            id: write.record.id,
+            version: write.action === 'create' ? 1 : write.version + 1,
+          },
+    )
+
+    /** The full transaction, with the tree version increase from `read` last. */
+    function withTreeVersion(read: number): TransactItem[] {
+      return [
+        ...items,
+        {
+          Update: {
+            TableName: tableName,
+            Key: { PK: treeKey(treeId), SK: 'META' },
+            UpdateExpression: 'SET #version = :next, updatedAt = :now',
+            ConditionExpression: '#version = :read',
+            ExpressionAttributeNames: { '#version': 'version' },
+            ExpressionAttributeValues: { ':read': read, ':next': read + 1, ':now': timestamp },
+          },
+        },
+      ]
+    }
+
+    return { withTreeVersion, roles: [...roles, { kind: 'tree' } as const], results }
+  }
+
+  function conflictsFrom(reasons: CancellationReason[], roles: ItemRole[]): Conflict[] {
+    return roles.flatMap((role, index): Conflict[] => {
+      const reason = reasons[index]
+      if (role.kind === 'tree' || reason?.Code !== 'ConditionalCheckFailed') return []
+      const currentVersion = versionOf(reason.Item)
+      const withVersion = currentVersion === undefined ? {} : { currentVersion }
+      switch (role.kind) {
+        case 'check':
+          return [{ ...role.key, reason: 'missing' }]
+        case 'create':
+          return [{ ...role.key, reason: 'exists', ...withVersion }]
+        default:
+          return currentVersion === undefined
+            ? [{ ...role.key, reason: 'deleted' }]
+            : [{ ...role.key, reason: 'changed', currentVersion }]
+      }
+    })
+  }
+
+  async function batchWrite(requests: Item[]): Promise<void> {
+    for (let start = 0; start < requests.length; start += BATCH_WRITE_LIMIT) {
+      let pending = requests.slice(start, start + BATCH_WRITE_LIMIT)
+      for (let attempt = 1; pending.length > 0; attempt += 1) {
+        if (attempt > MAX_BATCH_ATTEMPTS) {
+          throw new Error(
+            `Batch write left ${String(pending.length)} item(s) unprocessed after ${String(MAX_BATCH_ATTEMPTS)} tries`,
+          )
+        }
+        if (attempt > 1) await wait(attempt - 1)
+        const result = await client.send(
+          new BatchWriteCommand({ RequestItems: { [tableName]: pending } }),
+        )
+        pending = result.UnprocessedItems?.[tableName] ?? []
+      }
+    }
+  }
+
+  return {
+    getTreeVersion,
+
+    async get(treeId, type, id) {
+      const result = await client.send(
+        new GetCommand({
+          TableName: tableName,
+          Key: recordKey(treeId, { type, id }),
+          ConsistentRead: true,
+        }),
+      )
+      return result.Item ? decode(type, id, result.Item) : undefined
+    },
+
+    async list(treeId, type) {
+      const prefix = PREFIXES[type]
+      const found: RecordsByType[typeof type][] = []
+      let startKey: Item | undefined
+      do {
+        const page = await client.send(
+          new QueryCommand({
+            TableName: tableName,
+            KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+            ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': prefix },
+            ConsistentRead: true,
+            ...(startKey && { ExclusiveStartKey: startKey }),
+          }),
+        )
+        for (const item of page.Items ?? []) {
+          const id = String(item.SK).slice(prefix.length)
+          found.push(decode(type, id, item))
+        }
+        startKey = page.LastEvaluatedKey
+      } while (startKey)
+      return found
+    },
+
+    async write(treeId, writes, options = {}) {
+      if (writes.length === 0) throw new RangeError('A write needs at least one record')
+      const { withTreeVersion, roles, results } = transactionFor(
+        treeId,
+        writes,
+        options.requireExisting ?? [],
+      )
+
+      for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt += 1) {
+        if (attempt > 1) await wait(attempt - 1)
+        const read = options.treeVersion ?? (await getTreeVersion(treeId))
+        if (read === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
+        try {
+          await client.send(new TransactWriteCommand({ TransactItems: withTreeVersion(read) }))
+          return { treeVersion: read + 1, records: results }
+        } catch (error) {
+          const reasons = cancellationReasons(error)
+          if (!reasons) throw error
+          const conflicts = conflictsFrom(reasons, roles)
+          const treeFailed = reasons[roles.length - 1]?.Code === 'ConditionalCheckFailed'
+          if (conflicts.length > 0) throw new ConflictError(conflicts, treeFailed)
+          if (treeFailed && options.treeVersion !== undefined) {
+            if ((await getTreeVersion(treeId)) === undefined) {
+              throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
+            }
+            throw new ConflictError([], true)
+          }
+          const raced =
+            treeFailed || reasons.some((reason) => reason.Code === 'TransactionConflict')
+          if (!raced) throw error
+        }
+      }
+      throw new ConflictError([], true)
+    },
+
+    async putMany(treeId, records) {
+      const timestamp = now().toISOString()
+      const requests = records.map(({ type, record }) => {
+        const encoded = encode(type, record, 1)
+        return {
+          PutRequest: {
+            Item: {
+              ...recordKey(treeId, encoded.key),
+              type,
+              id: record.id,
+              version: 1,
+              data: encoded.data,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+          },
+        }
+      })
+      await batchWrite(requests)
+    },
+
+    async deleteMany(treeId, keys) {
+      await batchWrite(keys.map((key) => ({ DeleteRequest: { Key: recordKey(treeId, key) } })))
+    },
+  }
+}

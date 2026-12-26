@@ -19,6 +19,11 @@ const longText = z.string().max(LONG_TEXT)
 
 export const recordIdSchema = z.uuid()
 
+/** The kinds of record a tree holds, as the API names them (ADR 0009). */
+export const RECORD_TYPES = ['person', 'family', 'source'] as const
+
+export type RecordType = (typeof RECORD_TYPES)[number]
+
 /** The record's ID in the GEDCOM file it came from, such as `I23`, without the `@` signs. */
 const gedcomIdSchema = z.string().min(1).max(64)
 

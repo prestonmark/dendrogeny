@@ -23,6 +23,7 @@ export {
   MEDIUM_TEXT,
   NAME_TYPES,
   PERSON_EVENT_TYPES,
+  RECORD_TYPES,
   SEXES,
   SHORT_TEXT,
   attributeSchema,
@@ -48,6 +49,7 @@ export {
   type PersonEvent,
   type Place,
   type RawGedcom,
+  type RecordType,
   type Source,
 } from './records.ts'
 export {

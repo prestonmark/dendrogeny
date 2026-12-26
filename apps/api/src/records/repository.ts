@@ -1,0 +1,178 @@
+import type { Family, Person, RecordType, Source } from '@dendrogeny/domain'
+
+/*
+ * Storage for a tree's people, families and sources (ADR 0002, ADR 0009). Route handlers and
+ * the import job see only this interface; AWS SDK code stays in the DynamoDB implementation.
+ */
+
+export interface RecordsByType {
+  person: Person
+  family: Family
+  source: Source
+}
+
+/** A record as written: the repository sets the version. */
+export type Unversioned<T> = Omit<T, 'version'>
+
+/** One record to create, update or delete. Updates replace the whole record. */
+export type RecordWrite = {
+  [T in RecordType]:
+    | { action: 'create'; type: T; record: Unversioned<RecordsByType[T]> }
+    /** `version` is the one the editor started from; the stored record gets the next. */
+    | { action: 'update'; type: T; version: number; record: Unversioned<RecordsByType[T]> }
+    | { action: 'delete'; type: T; id: string; version: number }
+}[RecordType]
+
+export interface RecordKey {
+  type: RecordType
+  id: string
+}
+
+export interface WriteOptions {
+  /** Records that must exist when the write commits, such as a family's partners. */
+  requireExisting?: RecordKey[]
+  /**
+   * The tree version the caller read before working out the writes, as a cascading delete
+   * does (ADR 0009). The write fails if anything has changed the tree since. Without it, a
+   * write that only loses a race with another write to the same tree is retried.
+   */
+  treeVersion?: number
+}
+
+/** What a successful write did: the new tree version, and each record's new version. */
+export interface WriteResult {
+  treeVersion: number
+  records: (RecordKey & ({ version: number } | { deleted: true }))[]
+}
+
+export interface RecordRepository {
+  /** The tree's version, or undefined when the tree doesn't exist. */
+  getTreeVersion(treeId: string): Promise<number | undefined>
+
+  /** One record, or undefined when the tree has none with that ID. */
+  get<T extends RecordType>(
+    treeId: string,
+    type: T,
+    id: string,
+  ): Promise<RecordsByType[T] | undefined>
+
+  /** Every record of one type in the tree, in no particular order. */
+  list<T extends RecordType>(treeId: string, type: T): Promise<RecordsByType[T][]>
+
+  /**
+   * Applies the writes all together or not at all, checking each version, and increases the
+   * tree version by one. Throws ConflictError, TreeNotFoundError, InvalidRecordError,
+   * RecordTooLargeError or ChangeTooLargeError, and changes nothing when it does.
+   */
+  write(treeId: string, writes: RecordWrite[], options?: WriteOptions): Promise<WriteResult>
+
+  /**
+   * For import: stores new records at version 1 in batches, retrying what DynamoDB doesn't
+   * get to. Not atomic, and doesn't change the tree version; the import job does that once
+   * at the end.
+   */
+  putMany(
+    treeId: string,
+    records: {
+      [T in RecordType]: { type: T; record: Unversioned<RecordsByType[T]> }
+    }[RecordType][],
+  ): Promise<void>
+
+  /** For import clean-up and clearing a tree: deletes in batches. Not atomic. */
+  deleteMany(treeId: string, keys: RecordKey[]): Promise<void>
+}
+
+/** The largest record stored, as UTF-8 JSON: well under DynamoDB's 400 KB item limit. */
+export const MAX_RECORD_BYTES = 300_000
+
+// --- Errors. Messages hold types, IDs and counts only, never record contents. ---
+
+export interface Conflict extends RecordKey {
+  /**
+   * changed: the stored version differs from the one given. deleted: the record to update or
+   * delete has gone. exists: a record to create already exists. missing: a required record
+   * doesn't exist.
+   */
+  reason: 'changed' | 'deleted' | 'exists' | 'missing'
+  /** The stored version, when there is a stored record. */
+  currentVersion?: number
+}
+
+/** Nothing was written, because records or the tree changed since the caller read them. */
+export class ConflictError extends Error {
+  override name = 'ConflictError'
+  readonly conflicts: Conflict[]
+  /** The tree changed since the `treeVersion` given in the write options. */
+  readonly treeChanged: boolean
+
+  constructor(conflicts: Conflict[], treeChanged = false) {
+    super(
+      `Write conflicts: ${String(conflicts.length)} record(s)${treeChanged ? ', tree changed' : ''}`,
+    )
+    this.conflicts = conflicts
+    this.treeChanged = treeChanged
+  }
+}
+
+export class TreeNotFoundError extends Error {
+  override name = 'TreeNotFoundError'
+}
+
+/** A path into the record and the Zod issue code: never the value. */
+export interface RecordIssue {
+  path: (string | number)[]
+  code: string
+}
+
+/** A record to write fails its schema. */
+export class InvalidRecordError extends Error {
+  override name = 'InvalidRecordError'
+  readonly key: RecordKey
+  readonly issues: RecordIssue[]
+
+  constructor(key: RecordKey, issues: RecordIssue[]) {
+    super(`Invalid ${key.type} ${key.id}: ${String(issues.length)} issue(s)`)
+    this.key = key
+    this.issues = issues
+  }
+}
+
+/** A stored record fails its schema when read. */
+export class InvalidStoredRecordError extends Error {
+  override name = 'InvalidStoredRecordError'
+  readonly key: RecordKey
+
+  constructor(key: RecordKey) {
+    super(`Stored ${key.type} ${key.id} is invalid`)
+    this.key = key
+  }
+}
+
+/** A record is too large to store safely (ADR 0009: 300 KB as JSON). */
+export class RecordTooLargeError extends Error {
+  override name = 'RecordTooLargeError'
+  readonly key: RecordKey
+  readonly bytes: number
+
+  constructor(key: RecordKey, bytes: number) {
+    super(`${key.type} ${key.id} is ${String(bytes)} bytes as JSON`)
+    this.key = key
+    this.bytes = bytes
+  }
+}
+
+/** A write is too big for one DynamoDB transaction: 100 items or about 4 MB. */
+export class ChangeTooLargeError extends Error {
+  override name = 'ChangeTooLargeError'
+}
+
+/** A write names the same record twice, which one transaction can't do. */
+export class DuplicateWriteError extends Error {
+  override name = 'DuplicateWriteError'
+  readonly key: RecordKey
+
+  constructor(key: RecordKey) {
+    super(`${key.type} ${key.id} appears twice in one write`)
+    this.key = key
+  }
+}
