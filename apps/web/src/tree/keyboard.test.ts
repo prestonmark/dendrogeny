@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { treeBuilder } from '../testing/trees.ts'
+import { nextBox } from './keyboard.ts'
+import { indexTree, layoutTree, type TreeLayout } from './layout.ts'
+
+// Arrow keys in the tree view (ADR 0010): up to a parent, down to a child, left and right to
+// the next person in the row, which is a partner, sibling or cousin. Placeholders are skipped.
+
+const builder = treeBuilder()
+for (const id of ['gran', 'grandad', 'mum', 'dad', 'kid', 'sib']) builder.person(id)
+builder.family(['gran', 'grandad'], ['mum'])
+builder.family(['mum', 'dad'], ['kid', 'sib'])
+const result = layoutTree(indexTree(builder.graph()), 'mum', { up: 2, down: 1 }) as TreeLayout
+
+/** The key of a person's only box. */
+function keyOf(personId: string): string {
+  const box = result.boxes.find((each) => each.kind === 'person' && each.personId === personId)
+  if (!box) throw new Error(`${personId} isn't shown`)
+  return box.key
+}
+
+const personAt = (key: string | undefined) => {
+  const box = result.boxes.find((each) => each.key === key)
+  return box?.kind === 'person' ? box.personId : box?.kind
+}
+
+describe('nextBox', () => {
+  it('goes up to the first parent', () => {
+    expect(personAt(nextBox(result, keyOf('mum'), 'up'))).toBe('gran')
+  })
+
+  it('goes down to the first child', () => {
+    expect(personAt(nextBox(result, keyOf('mum'), 'down'))).toBe('kid')
+    expect(personAt(nextBox(result, keyOf('grandad'), 'down'))).toBe('mum')
+  })
+
+  it('goes left and right to the next person in the row', () => {
+    expect(personAt(nextBox(result, keyOf('mum'), 'right'))).toBe('dad')
+    expect(personAt(nextBox(result, keyOf('dad'), 'left'))).toBe('mum')
+    expect(personAt(nextBox(result, keyOf('kid'), 'right'))).toBe('sib')
+    expect(personAt(nextBox(result, keyOf('gran'), 'right'))).toBe('grandad')
+  })
+
+  it('goes from a partner down to their child', () => {
+    expect(personAt(nextBox(result, keyOf('dad'), 'down'))).toBe('kid')
+  })
+
+  it('stays put at an edge, or when only placeholders lie that way', () => {
+    // Gran's parents aren't recorded: up from her are placeholders only.
+    expect(nextBox(result, keyOf('gran'), 'up')).toBeUndefined()
+    expect(nextBox(result, keyOf('kid'), 'down')).toBeUndefined()
+    expect(nextBox(result, keyOf('mum'), 'left')).toBeUndefined()
+    expect(nextBox(result, keyOf('sib'), 'right')).toBeUndefined()
+  })
+})

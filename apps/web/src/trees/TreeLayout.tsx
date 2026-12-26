@@ -1,4 +1,5 @@
 import { getRouteApi, Link, Outlet } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { ApiError } from '../api.ts'
 import { Header, Main, SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
@@ -6,6 +7,7 @@ import { useGraph, useMe } from '../shell/queries.ts'
 import { Footer } from '../shell/SignInGate.tsx'
 import { Status } from '../ui.tsx'
 import { TreeContext } from './tree-context.tsx'
+import { preloadTreeView } from './TreePage.tsx'
 
 const route = getRouteApi('/_app/trees/$treeId')
 
@@ -18,6 +20,7 @@ export function TreeLayout() {
   const me = useMe()
   const tree = me.data?.trees.find((candidate) => candidate.treeId === treeId)
   const graph = useGraph(treeId, tree !== undefined)
+  useEffect(preloadTreeView, [])
 
   if (me.isPending) {
     return (

@@ -14,6 +14,8 @@ export const DEFAULT_UP = 3
 export const DEFAULT_DOWN = 2
 /** The most generations either way, so a mistaken option can't build millions of boxes. */
 export const MAX_GENERATIONS = 10
+/** The key of the focus person's box in every layout. */
+export const FOCUS_KEY = 'focus'
 
 export interface LayoutOptions {
   /** Generations of ancestors; 3 by default. */
@@ -383,12 +385,11 @@ export function layoutTree(
     return x
   }
 
-  const focusKey = 'focus'
-  const upTree = buildUp(focusId, focusKey, 0)
+  const upTree = buildUp(focusId, FOCUS_KEY, 0)
   placeUp(upTree, 0)
   emitUp(upTree, 0, upTree.x)
 
-  const downTree = buildDown(focusId, focusKey, 0)
+  const downTree = buildDown(focusId, FOCUS_KEY, 0)
   const ancestorCount = people.length
   const focusX = placeDown(downTree, 0, 0, 'focus')
   for (let position = ancestorCount; position < people.length; position += 1) {

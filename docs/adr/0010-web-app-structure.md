@@ -68,6 +68,9 @@ What shapes it:
 - **[d3-zoom](https://d3js.org/d3-zoom) handles gestures only**: pinch, drag, wheel and double-tap, which are fiddly to get right on touch screens. It reports a transform; React applies it. On-screen buttons zoom and recentre too.
 - **Keyboard:** the focused person's box is the one tab stop in the tree. Arrow keys move to a parent, child or partner, and Enter opens the person page. A visually hidden outline of the people shown, as nested lists, gives screen readers the same information.
 - Boxes show the display name and life years from the graph. Adopted, step and foster links are drawn with dashed or dotted lines **and** labelled, not told apart by colour alone.
+- **It opens on** the person in the address, then the member's own person ("This is me"), then the tree's home person, then the first person in the graph (#85). It opens, and the Centre button returns, at the usual size with that person in the middle, so boxes stay readable on a phone; dragging, pinching and the zoom buttons show more. Tapping someone pushes a new address, so Back undoes it, and they glide to the middle unless the device asks for reduced motion. "More generations" replaces the address instead, up to 10 each way.
+- **Names and life years wrap** onto up to two lines each, and only what doesn't fit is cut with "…". A box's visible text then matches its accessible name (WCAG 2.5.3, which axe checks in the end-to-end tests).
+- **The drawing and d3 are their own chunk** (about 22 KB gzipped), fetched while the graph loads, so other pages don't download them.
 - **Saving as an image** (#93) writes the SVG with presentation attributes and a system font stack instead of CSS classes, so the file looks the same on its own. **Printing** uses a print style sheet.
 
 ### Forms
