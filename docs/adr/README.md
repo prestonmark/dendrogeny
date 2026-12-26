@@ -12,6 +12,7 @@ Short records of significant decisions: the context, what was decided, and the c
 | [0006](0006-domain-layout-and-cloudflare-dns.md)        | Domain layout, with DNS at Cloudflare                 | Accepted |
 | [0007](0007-region-us-east-2.md)                        | Region us-east-2, with certificates in us-east-1      | Accepted |
 | [0008](0008-family-data-model.md)                       | Family data model                                     | Accepted |
+| [0009](0009-family-data-api.md)                         | Family data API                                       | Accepted |
 
 ## Template
 

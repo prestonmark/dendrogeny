@@ -30,28 +30,40 @@ Each milestone ends with something working and is delivered as small pull reques
 - [x] Deploy workflow: merging to `main` deploys dev and runs smoke tests; prod waits for approval and gets the same build.
 - [x] Public home and privacy pages, so the Google consent screen can be published.
 
-### 2. Family data core
+### 2. Family data core (done)
 
 Pure TypeScript, test-first, with no AWS code or UI. Done when the owner's real file parses locally with an understood report, and the synthetic files survive export and re-import.
 
-- [ ] Synthetic sample family in `fixtures/synthetic/`, covering half-siblings, remarriage, adoption, step-children, cousins who married and every date form (#35)
-- [ ] Read a GEDCOM 5.5.1 or 7.0 file into records: encodings, line endings, continuation lines, problems with line numbers (#36)
-- [ ] `pnpm gedcom-report`: check a real file locally, printing counts and problem codes but never its contents (#37)
-- [ ] Genealogical dates: read, sort, display and write (#38)
-- [ ] Data model for people, families and sources, and ADR 0008 (#39)
-- [ ] Import people and families from GEDCOM (#40)
-- [ ] Import sources, notes and everything else, with an import report (#41)
-- [ ] Export as GEDCOM 5.5.1, with a round-trip test (#42)
-- [ ] Family graph: relatives, ancestors and descendants (#43)
-- [ ] Relationship finder in plain English (#44)
+- [x] Synthetic sample family in `fixtures/synthetic/`, covering half-siblings, remarriage, adoption, step-children, cousins who married and every date form (#35)
+- [x] Read a GEDCOM 5.5.1 or 7.0 file into records: encodings, line endings, continuation lines, problems with line numbers (#36)
+- [x] `pnpm gedcom-report`: check a real file locally, printing counts and problem codes but never its contents (#37)
+- [x] Genealogical dates: read, sort, display and write (#38)
+- [x] Data model for people, families and sources, and ADR 0008 (#39)
+- [x] Import people and families from GEDCOM (#40)
+- [x] Import sources, notes and everything else, with an import report (#41)
+- [x] Export as GEDCOM 5.5.1, with a round-trip test (#42)
+- [x] Family graph: relatives, ancestors and descendants (#43)
+- [x] Relationship finder in plain English (#44)
 
 Not supported: files in the old ANSEL encoding, which are refused with a clear error.
 
 ### 3. API and import
 
-- Endpoints for the tree graph, people, families, sources, members and imports.
-- Background GEDCOM import into an empty tree, with counts and warnings; owner-only "clear tree".
-- GEDCOM export, which doubles as a long-term backup.
+Done when the synthetic sample can be imported into dev, browsed through the API, edited with conflicts detected, exported and cleared. The design is in ADR 0009.
+
+- [ ] API design: routes, errors, versions and the import flow, ADR 0009 (#55)
+- [ ] Local API server and DynamoDB Local integration tests (#56)
+- [ ] Store people, families and sources in DynamoDB (#57)
+- [ ] Tree graph endpoint, with the tree version as ETag (#58)
+- [ ] Read a person, family or source (#59)
+- [ ] Edit people, families and sources, with conflict checks (#60)
+- [ ] Upload bucket and import jobs (#61)
+- [ ] Background GEDCOM import into an empty tree, with counts and warnings (#62)
+- [ ] Clear a tree, for the owner only (#63)
+- [ ] Download the tree as GEDCOM, which doubles as a long-term backup (#64)
+- [ ] Owner page to import, export and clear the tree (#65)
+
+Member management moves to Milestone 5, with the invitation screens.
 
 ### 4. Browsing and editing
 
