@@ -87,3 +87,13 @@ export {
   type RelationshipKind,
   type RelationshipOptions,
 } from './relationships.ts'
+export {
+  apiErrorSchema,
+  sourceListSchema,
+  sourceSummarySchema,
+  validationIssueSchema,
+  type ApiError,
+  type SourceList,
+  type SourceSummary,
+  type ValidationIssue,
+} from './api.ts'
