@@ -153,6 +153,13 @@ const PROBLEM_MEANINGS: Record<GedcomProblemCode, string> = {
   'content-after-trailer': 'lines after the end of the file (TRLR), which were skipped',
 }
 
+/** What a reader's problem code means, as for warnings (importWarningMeaning). */
+export function gedcomProblemMeaning(code: string): string | undefined {
+  return Object.hasOwn(PROBLEM_MEANINGS, code)
+    ? PROBLEM_MEANINGS[code as GedcomProblemCode]
+    : undefined
+}
+
 export function formatGedcomReport(summary: GedcomSummary): string {
   const lines = ['GEDCOM report', '']
   if (!summary.readable) {

@@ -1,32 +1,132 @@
-import { meSchema, type Me } from '@dendrogeny/domain'
+import {
+  clearJobSchema,
+  exportResponseSchema,
+  importJobSchema,
+  meSchema,
+  startImportResponseSchema,
+  type ClearJob,
+  type ExportResponse,
+  type ImportJob,
+  type ImportUpload,
+  type Me,
+  type StartImportResponse,
+} from '@dendrogeny/domain'
+import { z } from 'zod'
 
-/** A failed API call. status is 0 when the response wasn't what the API should send. */
+/**
+ * A failed API call. status is 0 when the response wasn't what the API should send. code is
+ * the API's error code, such as tree_not_empty, when it gave one.
+ */
 export class ApiError extends Error {
   override name = 'ApiError'
   readonly status: number
+  readonly code: string | undefined
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
 export interface Api {
   fetchMe(accessToken: string): Promise<Me>
+  /** Starts an import with the file's size, for an upload link. */
+  startImport(accessToken: string, treeId: string, size: number): Promise<StartImportResponse>
+  /** Uploads the file straight to storage with the link startImport gave. */
+  uploadImport(upload: ImportUpload, file: Blob): Promise<void>
+  fetchImport(accessToken: string, treeId: string, importId: string): Promise<ImportJob>
+  /** Writes an export and returns its download link. */
+  startExport(accessToken: string, treeId: string): Promise<ExportResponse>
+  /** Starts clearing the tree, confirmed with its exact name. */
+  startClear(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
+  fetchClear(accessToken: string, treeId: string, clearId: string): Promise<ClearJob>
+}
+
+const errorBodySchema = z.object({ error: z.string() })
+
+/** The API's error code from a failed response, if it sent one. */
+async function errorCode(response: Response): Promise<string | undefined> {
+  try {
+    const parsed = errorBodySchema.safeParse(await response.json())
+    return parsed.success ? parsed.data.error : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function treePath(treeId: string, rest: string) {
+  return `/api/trees/${encodeURIComponent(treeId)}/${rest}`
 }
 
 export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): Api {
+  /** Calls the API and checks the answer against the schema. Never logs bodies. */
+  async function call<T>(
+    path: string,
+    accessToken: string,
+    schema: z.ZodType<T>,
+    options: { method?: 'POST'; body?: unknown } = {},
+  ): Promise<T> {
+    const method = options.method ?? 'GET'
+    const label = `${method} ${path}`
+    const init: RequestInit =
+      options.body === undefined
+        ? { headers: { Authorization: `Bearer ${accessToken}` } }
+        : {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(options.body),
+          }
+    const response = await fetchFn(path, options.method ? { method, ...init } : init)
+    if (!response.ok) {
+      const code = await errorCode(response)
+      throw new ApiError(response.status, `${label}: ${String(response.status)}`, code)
+    }
+    const body: unknown = await response.json()
+    const parsed = schema.safeParse(body)
+    if (!parsed.success) throw new ApiError(0, `${label}: unexpected response`)
+    return parsed.data
+  }
+
   return {
-    async fetchMe(accessToken) {
-      const response = await fetchFn('/api/me', {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      })
-      if (!response.ok)
-        throw new ApiError(response.status, `GET /api/me: ${String(response.status)}`)
-      const body: unknown = await response.json()
-      const me = meSchema.safeParse(body)
-      if (!me.success) throw new ApiError(0, 'GET /api/me: unexpected response')
-      return me.data
+    fetchMe: (accessToken) => call('/api/me', accessToken, meSchema),
+
+    startImport: (accessToken, treeId, size) =>
+      call(treePath(treeId, 'imports'), accessToken, startImportResponseSchema, {
+        method: 'POST',
+        body: { size },
+      }),
+
+    async uploadImport(upload, file) {
+      // A presigned POST: the policy's fields first, the file last. Never the access token.
+      const form = new FormData()
+      for (const [name, value] of Object.entries(upload.fields)) form.append(name, value)
+      form.append('file', file)
+      const response = await fetchFn(upload.url, { method: 'POST', body: form })
+      if (!response.ok) {
+        throw new ApiError(response.status, `Upload: ${String(response.status)}`)
+      }
     },
+
+    fetchImport: (accessToken, treeId, importId) =>
+      call(
+        treePath(treeId, `imports/${encodeURIComponent(importId)}`),
+        accessToken,
+        importJobSchema,
+      ),
+
+    startExport: (accessToken, treeId) =>
+      call(treePath(treeId, 'exports'), accessToken, exportResponseSchema, { method: 'POST' }),
+
+    startClear: (accessToken, treeId, confirm) =>
+      call(treePath(treeId, 'clears'), accessToken, clearJobSchema, {
+        method: 'POST',
+        body: { confirm },
+      }),
+
+    fetchClear: (accessToken, treeId, clearId) =>
+      call(treePath(treeId, `clears/${encodeURIComponent(clearId)}`), accessToken, clearJobSchema),
   }
 }

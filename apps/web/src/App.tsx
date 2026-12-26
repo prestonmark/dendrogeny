@@ -1,9 +1,11 @@
 import type { Me, Role } from '@dendrogeny/domain'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, type Api } from './api.ts'
 import type { AuthClient, SignedInUser } from './auth/auth-client.ts'
 import { GENERIC_SIGN_IN_ERROR, readCallback } from './auth/callback.ts'
+import { ManageTree, managePath, NotOwner, treeIdFromManagePath } from './manage/ManageTree.tsx'
 import { PrivacyPolicy } from './PrivacyPolicy.tsx'
+import { Button, Status } from './ui.tsx'
 
 /** Set while the one automatic retry after Google's linking error is under way. */
 export const LINKING_RETRY_KEY = 'dendrogeny:linking-retry'
@@ -129,7 +131,13 @@ function SignInApp({
         </>
       )}
       {state.kind === 'signed-in' && (
-        <SignedIn user={state.user} auth={auth} api={api} onSignIn={signIn} />
+        <SignedIn
+          user={state.user}
+          auth={auth}
+          api={api}
+          onSignIn={signIn}
+          manageTreeId={treeIdFromManagePath(url.pathname)}
+        />
       )}
       <footer className="mt-auto border-t border-stone-200 pt-4 text-sm text-stone-600 sm:mt-6">
         <a href="/privacy" className="underline underline-offset-2 hover:text-stone-900">
@@ -162,11 +170,14 @@ function SignedIn({
   auth,
   api,
   onSignIn,
+  manageTreeId,
 }: {
   user: SignedInUser
   auth: AuthClient
   api: Api
   onSignIn: () => void
+  /** Set on a tree's manage page. */
+  manageTreeId: string | undefined
 }) {
   const [me, setMe] = useState<MeState>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -187,6 +198,26 @@ function SignedIn({
       current = false
     }
   }, [api, user.accessToken, attempt])
+
+  const signOut = (
+    <Button variant="secondary" onClick={() => void auth.signOut()}>
+      Sign out
+    </Button>
+  )
+
+  if (manageTreeId !== undefined && me.kind === 'loaded') {
+    const tree = me.me.trees.find((candidate) => candidate.treeId === manageTreeId)
+    return (
+      <>
+        {tree?.role === 'owner' ? (
+          <ManageTree api={api} accessToken={user.accessToken} tree={tree} />
+        ) : (
+          <NotOwner />
+        )}
+        {signOut}
+      </>
+    )
+  }
 
   return (
     <>
@@ -241,9 +272,7 @@ function SignedIn({
         </a>
       </section>
 
-      <Button variant="secondary" onClick={() => void auth.signOut()}>
-        Sign out
-      </Button>
+      {signOut}
     </>
   )
 }
@@ -267,41 +296,20 @@ function TreeList({ me }: { me: Me }) {
       {me.trees.map((tree) => (
         <li key={tree.treeId} className="flex items-center justify-between gap-4 px-4 py-3">
           <span className="font-medium text-stone-900">{tree.name}</span>
-          <span className="text-sm text-stone-600">{ROLE_LABELS[tree.role]}</span>
+          <span className="flex items-center gap-4">
+            <span className="text-sm text-stone-600">{ROLE_LABELS[tree.role]}</span>
+            {tree.role === 'owner' && (
+              <a
+                href={managePath(tree.treeId)}
+                aria-label={`Manage ${tree.name}`}
+                className="rounded px-2 py-1 text-sm font-medium text-stone-900 underline underline-offset-2 hover:bg-stone-100"
+              >
+                Manage
+              </a>
+            )}
+          </span>
         </li>
       ))}
     </ul>
-  )
-}
-
-function Status({ children }: { children: ReactNode }) {
-  return (
-    <p role="status" className="text-stone-600">
-      {children}
-    </p>
-  )
-}
-
-function Button({
-  children,
-  onClick,
-  variant = 'primary',
-}: {
-  children: ReactNode
-  onClick: () => void
-  variant?: 'primary' | 'secondary'
-}) {
-  const look =
-    variant === 'primary'
-      ? 'bg-stone-900 text-white hover:bg-stone-700'
-      : 'border border-stone-300 text-stone-900 hover:bg-stone-100'
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`w-full rounded-lg px-4 py-3 font-medium sm:w-auto sm:self-start ${look}`}
-    >
-      {children}
-    </button>
   )
 }

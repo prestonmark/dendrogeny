@@ -17,6 +17,7 @@ export {
   type ExtensionTagCount,
   type GedcomProgram,
   type GedcomSummary,
+  gedcomProblemMeaning,
   type ProblemCount,
 } from './report.ts'
 export {
@@ -27,5 +28,10 @@ export {
   type ImportWarning,
   type ImportWarningCode,
 } from './import.ts'
-export { formatImportReport, type CodeCount, type ImportReport } from './import-report.ts'
+export {
+  formatImportReport,
+  importWarningMeaning,
+  type CodeCount,
+  type ImportReport,
+} from './import-report.ts'
 export { writeGedcom, type TreeToWrite } from './write.ts'
