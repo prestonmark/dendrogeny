@@ -1,0 +1,266 @@
+import { z } from 'zod'
+import { genealogicalDateSchema } from './dates.ts'
+
+/**
+ * The records a tree holds: people, families and sources (ADR 0008). Shared by the web app,
+ * the API and GEDCOM import, so data is validated the same way everywhere.
+ */
+
+/** Names, places, titles and labels. */
+export const SHORT_TEXT = 500
+/** Citation page details, descriptions and attribute values. */
+export const MEDIUM_TEXT = 2_000
+/** Notes and transcriptions: about ten pages. */
+export const LONG_TEXT = 20_000
+
+const shortText = z.string().max(SHORT_TEXT)
+const mediumText = z.string().max(MEDIUM_TEXT)
+const longText = z.string().max(LONG_TEXT)
+
+export const recordIdSchema = z.uuid()
+
+/** The record's ID in the GEDCOM file it came from, such as `I23`, without the `@` signs. */
+const gedcomIdSchema = z.string().min(1).max(64)
+
+const versionSchema = z.number().int().min(1)
+
+// --- Kept raw GEDCOM ---
+
+/** A GEDCOM structure the importer didn't map, kept so export can write it back. */
+export interface RawGedcom {
+  tag: string
+  xref?: string
+  pointer?: string
+  value?: string
+  children: RawGedcom[]
+}
+
+export const rawGedcomSchema = z.object({
+  tag: z
+    .string()
+    .max(64)
+    .regex(/^[A-Za-z0-9_]+$/),
+  xref: gedcomIdSchema.optional(),
+  pointer: gedcomIdSchema.optional(),
+  value: longText.optional(),
+  get children(): z.ZodArray<typeof rawGedcomSchema> {
+    return z.array(rawGedcomSchema)
+  },
+})
+
+// --- Shared parts ---
+
+export const placeSchema = z.object({
+  name: shortText.min(1),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+})
+
+export const citationSchema = z.object({
+  sourceId: recordIdSchema,
+  /** Where in the source: a page, entry or URL. Often holds most of the detail. */
+  page: mediumText.optional(),
+  /** GEDCOM's QUAY: 0 unreliable, 1 questionable, 2 secondary, 3 direct and primary. */
+  quality: z.number().int().min(0).max(3).optional(),
+  date: genealogicalDateSchema.optional(),
+  text: longText.optional(),
+  notes: z.array(longText).optional(),
+})
+
+const annotations = {
+  notes: z.array(longText).optional(),
+  citations: z.array(citationSchema).optional(),
+  raw: z.array(rawGedcomSchema).optional(),
+}
+
+// --- Names ---
+
+export const NAME_TYPES = ['birth', 'married', 'aka', 'other'] as const
+
+export const nameSchema = z
+  .object({
+    type: z.enum(NAME_TYPES).optional(),
+    prefix: shortText.optional(),
+    given: shortText.optional(),
+    surnamePrefix: shortText.optional(),
+    surname: shortText.optional(),
+    suffix: shortText.optional(),
+    nickname: shortText.optional(),
+    notes: annotations.notes,
+    citations: annotations.citations,
+  })
+  .refine((name) => Boolean(name.given || name.surname || name.nickname), {
+    error: 'A name needs a given name, surname or nickname',
+  })
+
+// --- Events and attributes ---
+
+export const PERSON_EVENT_TYPES = [
+  'birth',
+  'christening',
+  'baptism',
+  'adoption',
+  'death',
+  'burial',
+  'cremation',
+  'census',
+  'residence',
+  'emigration',
+  'immigration',
+  'naturalisation',
+  'graduation',
+  'retirement',
+  'probate',
+  'will',
+  'custom',
+] as const
+
+export const FAMILY_EVENT_TYPES = [
+  'engagement',
+  'marriage',
+  'divorce',
+  'annulment',
+  'custom',
+] as const
+
+export const ATTRIBUTE_TYPES = [
+  'occupation',
+  'education',
+  'religion',
+  'nationality',
+  'title',
+  'physical-description',
+  'custom',
+] as const
+
+/** What events and attributes share. */
+const eventFields = {
+  /** The name of a custom type, such as "Apprenticeship". */
+  label: shortText.min(1).optional(),
+  date: genealogicalDateSchema.optional(),
+  place: placeSchema.optional(),
+  description: mediumText.optional(),
+  cause: mediumText.optional(),
+  /** Age at the time, kept as written, such as `74y` or `CHILD`. */
+  age: z.string().max(50).optional(),
+  ...annotations,
+}
+
+const customNeedsLabel = {
+  check: (event: { type: string; label?: string | undefined }) =>
+    event.type !== 'custom' || event.label !== undefined,
+  error: 'A custom type needs a label',
+}
+
+export const personEventSchema = z
+  .object({ type: z.enum(PERSON_EVENT_TYPES), ...eventFields })
+  .refine(customNeedsLabel.check, { error: customNeedsLabel.error })
+
+export const familyEventSchema = z
+  .object({ type: z.enum(FAMILY_EVENT_TYPES), ...eventFields })
+  .refine(customNeedsLabel.check, { error: customNeedsLabel.error })
+
+export const attributeSchema = z
+  .object({ type: z.enum(ATTRIBUTE_TYPES), value: mediumText.min(1), ...eventFields })
+  .refine(customNeedsLabel.check, { error: customNeedsLabel.error })
+
+// --- People ---
+
+export const SEXES = ['male', 'female', 'other', 'unknown'] as const
+
+export const personSchema = z.object({
+  id: recordIdSchema,
+  gedcomId: gedcomIdSchema.optional(),
+  sex: z.enum(SEXES),
+  /** The first is the primary name. Empty when no name was recorded. */
+  names: z.array(nameSchema),
+  events: z.array(personEventSchema).optional(),
+  attributes: z.array(attributeSchema).optional(),
+  ...annotations,
+  version: versionSchema,
+})
+
+// --- Families ---
+
+/** How a child relates to one partner. A partner with no entry is a birth parent. */
+export const CHILD_RELATIONSHIPS = [
+  'birth',
+  'adopted',
+  'step',
+  'foster',
+  'other',
+  'unknown',
+] as const
+
+export const familyChildSchema = z.object({
+  personId: recordIdSchema,
+  /** Keyed by the partner's person ID. */
+  relationships: z.record(recordIdSchema, z.enum(CHILD_RELATIONSHIPS)).optional(),
+})
+
+export const familySchema = z
+  .object({
+    id: recordIdSchema,
+    gedcomId: gedcomIdSchema.optional(),
+    /** At most two, of any sex. Empty or one when parents are unknown. */
+    partners: z.array(recordIdSchema).max(2),
+    events: z.array(familyEventSchema).optional(),
+    /** In birth order, as the tree shows them. */
+    children: z.array(familyChildSchema),
+    ...annotations,
+    version: versionSchema,
+  })
+  .superRefine((family, context) => {
+    const fail = (message: string, path: (string | number)[]) => {
+      context.addIssue({ code: 'custom', message, path })
+    }
+    if (new Set(family.partners).size !== family.partners.length) {
+      fail('The same person is both partners', ['partners'])
+    }
+    const seen = new Set<string>()
+    family.children.forEach((child, index) => {
+      if (family.partners.includes(child.personId)) {
+        fail('A child cannot also be a partner', ['children', index, 'personId'])
+      }
+      if (seen.has(child.personId)) fail('A child is listed twice', ['children', index, 'personId'])
+      seen.add(child.personId)
+      for (const partnerId of Object.keys(child.relationships ?? {})) {
+        if (!family.partners.includes(partnerId)) {
+          fail('A relationship names someone who is not a partner', [
+            'children',
+            index,
+            'relationships',
+            partnerId,
+          ])
+        }
+      }
+    })
+  })
+
+// --- Sources ---
+
+export const sourceSchema = z.object({
+  id: recordIdSchema,
+  gedcomId: gedcomIdSchema.optional(),
+  title: shortText.min(1),
+  author: shortText.optional(),
+  publication: mediumText.optional(),
+  abbreviation: shortText.optional(),
+  text: longText.optional(),
+  repository: z.object({ name: shortText.min(1), callNumber: shortText.optional() }).optional(),
+  notes: annotations.notes,
+  raw: annotations.raw,
+  version: versionSchema,
+})
+
+export type Place = z.infer<typeof placeSchema>
+export type Citation = z.infer<typeof citationSchema>
+export type Name = z.infer<typeof nameSchema>
+export type PersonEvent = z.infer<typeof personEventSchema>
+export type FamilyEvent = z.infer<typeof familyEventSchema>
+export type Attribute = z.infer<typeof attributeSchema>
+export type Person = z.infer<typeof personSchema>
+export type FamilyChild = z.infer<typeof familyChildSchema>
+export type ChildRelationship = (typeof CHILD_RELATIONSHIPS)[number]
+export type Family = z.infer<typeof familySchema>
+export type Source = z.infer<typeof sourceSchema>

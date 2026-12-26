@@ -11,6 +11,7 @@ Short records of significant decisions: the context, what was decided, and the c
 | [0005](0005-family-data-stays-out-of-the-repository.md) | Family data stays out of the repository               | Accepted |
 | [0006](0006-domain-layout-and-cloudflare-dns.md)        | Domain layout, with DNS at Cloudflare                 | Accepted |
 | [0007](0007-region-us-east-2.md)                        | Region us-east-2, with certificates in us-east-1      | Accepted |
+| [0008](0008-family-data-model.md)                       | Family data model                                     | Accepted |
 
 ## Template
 
