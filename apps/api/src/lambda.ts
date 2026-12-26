@@ -1,8 +1,11 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
+import { S3Client } from '@aws-sdk/client-s3'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { handle } from '@hono/aws-lambda'
 import { z } from 'zod'
 import { createApp } from './app.ts'
+import { createDynamoImportRepository } from './imports/dynamodb.ts'
+import { createS3UploadSigner } from './imports/uploads.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
 import { createDynamoRecordRepository } from './records/dynamodb.ts'
 
@@ -21,12 +24,16 @@ export function claimsFromRequestContext(requestContext: unknown): unknown {
 
 const tableName = process.env.TABLE_NAME
 if (!tableName) throw new Error('TABLE_NAME is not set')
+const transfersBucket = process.env.TRANSFERS_BUCKET
+if (!transfersBucket) throw new Error('TRANSFERS_BUCKET is not set')
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 
 const app = createApp({
   memberships: createDynamoMembershipRepository({ client, tableName }),
   records: createDynamoRecordRepository({ client, tableName }),
+  imports: createDynamoImportRepository({ client, tableName }),
+  uploads: createS3UploadSigner({ client: new S3Client({}), bucket: transfersBucket }),
   getClaims: (c) =>
     claimsFromRequestContext((c.env as { requestContext?: unknown } | undefined)?.requestContext),
 })

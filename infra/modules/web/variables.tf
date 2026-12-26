@@ -23,6 +23,11 @@ variable "api_domain_name" {
   type        = string
 }
 
+variable "upload_origin" {
+  description = "Address of the transfers bucket, where the browser posts uploads, allowed by the CSP."
+  type        = string
+}
+
 variable "zone_id" {
   description = "Cloudflare zone for the site's DNS record."
   type        = string

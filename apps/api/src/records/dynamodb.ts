@@ -378,6 +378,25 @@ export function createDynamoRecordRepository({
       return found
     },
 
+    async hasRecords(treeId) {
+      const found = await Promise.all(
+        Object.values(PREFIXES).map(async (prefix) => {
+          const page = await client.send(
+            new QueryCommand({
+              TableName: tableName,
+              KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+              ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': prefix },
+              ProjectionExpression: 'PK',
+              ConsistentRead: true,
+              Limit: 1,
+            }),
+          )
+          return (page.Items ?? []).length > 0
+        }),
+      )
+      return found.some(Boolean)
+    },
+
     async write(treeId, writes, options = {}) {
       if (writes.length === 0) throw new RangeError('A write needs at least one record')
       const { withTreeVersion, roles, results } = transactionFor(

@@ -33,6 +33,11 @@ output "table_arn" {
   value       = module.data.table_arn
 }
 
+output "transfers_bucket_name" {
+  description = "Bucket for import uploads and exports."
+  value       = module.transfers.bucket_name
+}
+
 output "web_bucket_name" {
   description = "Bucket the deploy workflow uploads the web app to."
   value       = module.web.bucket_name

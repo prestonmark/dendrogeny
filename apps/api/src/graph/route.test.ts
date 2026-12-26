@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from '../app.ts'
 import { createMemoryMembershipRepository } from '../members/memory.ts'
 import type { RecordRepository } from '../records/repository.ts'
+import { unusedImports } from '../testing/records.ts'
 
 // What the integration tests can't show: how a compressed graph leaves Lambda, and a tree
 // whose META item has gone.
@@ -30,6 +31,7 @@ function fakeRecords(
     list: (_treeId, type) =>
       Promise.resolve((type === 'person' ? people : type === 'family' ? families : []) as never),
     get: unused,
+    hasRecords: unused,
     write: unused,
     putMany: unused,
     deleteMany: unused,
@@ -43,6 +45,7 @@ function appWith(records: RecordRepository) {
       memberships: [{ treeId: TREE, userId: USER, role: 'viewer' }],
     }),
     records,
+    ...unusedImports(),
     getClaims: () => ({ sub: USER, token_use: 'access' }),
   })
 }

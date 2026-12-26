@@ -95,14 +95,15 @@ resource "aws_cloudfront_response_headers_policy" "security" {
 
   security_headers_config {
     content_security_policy {
-      # The app talks only to itself (/api) and to Cognito's token endpoint.
+      # The app talks only to itself (/api), to Cognito's token endpoint, and to the
+      # transfers bucket for uploads.
       content_security_policy = join("; ", [
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self'",
         "img-src 'self' data:",
         "font-src 'self'",
-        "connect-src 'self' https://${var.auth_address}",
+        "connect-src 'self' https://${var.auth_address} ${var.upload_origin}",
         "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'",

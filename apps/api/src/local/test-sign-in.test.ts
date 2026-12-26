@@ -2,7 +2,7 @@ import { meSchema } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../app.ts'
 import { createMemoryMembershipRepository } from '../members/memory.ts'
-import { unusedRecords } from '../testing/records.ts'
+import { unusedImports, unusedRecords } from '../testing/records.ts'
 import { TEST_USER_HEADER, readTestSignIn } from './test-sign-in.ts'
 
 const app = createApp({
@@ -11,6 +11,7 @@ const app = createApp({
     memberships: [{ treeId: 'tree-a', userId: 'local-owner', role: 'owner' }],
   }),
   records: unusedRecords(),
+  ...unusedImports(),
   getClaims: readTestSignIn,
 })
 

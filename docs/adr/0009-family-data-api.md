@@ -138,7 +138,7 @@ Why not per-record routes: almost every form changes two records, so they would 
 
 ### Upload, import and export
 
-One private S3 bucket, `<project>-<env>-transfers`, holds uploads under `imports/` and exports under `exports/`. It blocks public access, is encrypted, and deletes every object after one day. Its CORS rules allow uploads only from the site's own address. Object keys hold only IDs, never the file's name, which could name a family.
+One private S3 bucket, `<project>-<env>-transfers-<account ID>`, holds uploads under `imports/` and exports under `exports/`. The account ID keeps the globally unique name from being taken by anyone else, as for the web bucket. It blocks public access, is encrypted, and deletes every object after one day. Its CORS rules allow uploads only from the site's own address, and the site's content security policy allows the bucket's address. Object keys hold only IDs, never the file's name, which could name a family.
 
 **Import** (#61, #62), into an empty tree only:
 
@@ -150,7 +150,7 @@ One private S3 bucket, `<project>-<env>-transfers`, holds uploads under `imports
 6. On failure it deletes the records it wrote, marks the job `failed` with a code, clears the running mark and increases the tree version, so browsers that saw part of the import load the graph again.
 7. It deletes the uploaded file when it finishes.
 
-A job's states are `waiting`, `running`, `done` and `failed`. A failed job has a code such as `unreadable_file`, `unsupported_encoding`, `tree_not_empty`, `file_too_large` or `internal_error`. The job item also holds the user ID who started it and its times. Reading a job reports a `waiting` job past its link's expiry as failed with `not_uploaded`, and a `running` job past the function's timeout as failed with `timed_out`; either no longer blocks a new import, and a timed-out run's records are removed by clearing the tree.
+A job's states are `waiting`, `running`, `done` and `failed`. A failed job has a code such as `unreadable_file`, `unsupported_encoding`, `tree_not_empty`, `file_too_large` or `internal_error`. The job item also holds the user ID who started it, the stated size and its times, and DynamoDB deletes it 30 days after it was created. Reading a job reports a `waiting` job past its link's expiry as failed with `not_uploaded`, and a `running` job past the function's timeout as failed with `timed_out`; either no longer blocks a new import, and a timed-out run's records are removed by clearing the tree.
 
 The report is `ImportReport` from `packages/gedcom`: counts, warning and problem codes with their first line numbers, and raw tags kept. It never holds text from the file, so it is safe to store and show (ADR 0005).
 
@@ -168,7 +168,7 @@ The report is `ImportReport` from `packages/gedcom`: counts, warning and problem
 | GEDCOM upload              | 20 MB                                                                         | Refused by S3; the job fails with `file_too_large` if it gets through |
 | API function's run time    | Under API Gateway's 30 seconds                                                | API Gateway's own timeout error                                       |
 
-The graph, exports and clears must handle a 10,000-person tree within 30 seconds, and the graph must stay well under 6 MB. The API compresses the graph itself, because CloudFront doesn't compress uncached responses. Imports run in the background with a timeout of several minutes.
+The graph, exports and clears must handle a 10,000-person tree within 30 seconds, and the graph must stay well under 6 MB. The API compresses the graph itself, because CloudFront doesn't compress uncached responses. Imports run in the background with a timeout of 5 minutes.
 
 ### Schemas
 
@@ -187,4 +187,4 @@ The API logs the route, status, tree ID, user ID, counts, durations and error co
 - A retried request whose first answer was lost gets 409, and the web app reloads the record.
 - A page reload always downloads the graph, in exchange for keeping family data out of the browser's disk cache.
 - Members can briefly see a partial tree while an import runs. Imports only go into an empty tree; merging comes after launch.
-- #61 names the bucket `uploads`; it is `transfers` here, because exports share it.
+- #61 names the bucket `uploads`; it is `transfers` here, because exports share it, with the account ID added when #61 was built.

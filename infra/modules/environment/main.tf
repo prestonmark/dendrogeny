@@ -47,6 +47,13 @@ module "data" {
   deletion_protection = var.deletion_protection
 }
 
+module "transfers" {
+  source = "../transfers"
+
+  name_prefix  = local.name_prefix
+  site_address = local.site_address
+}
+
 module "web" {
   source = "../web"
 
@@ -55,6 +62,7 @@ module "web" {
   auth_address    = local.auth_address
   certificate_arn = module.certificate.arn
   api_domain_name = module.api.api_domain_name
+  upload_origin   = module.transfers.upload_origin
   zone_id         = data.cloudflare_zone.this.id
 }
 
@@ -100,8 +108,10 @@ module "api" {
   # The deploy role may only manage log groups under /<project>/<env>/ (infra/bootstrap).
   access_log_group_name = "/${var.project}/${var.environment}/api-access"
 
-  table_name = module.data.table_name
-  table_arn  = module.data.table_arn
-  issuer     = module.auth.issuer
-  audience   = [module.auth.web_client_id]
+  table_name            = module.data.table_name
+  table_arn             = module.data.table_arn
+  transfers_bucket_name = module.transfers.bucket_name
+  transfers_bucket_arn  = module.transfers.bucket_arn
+  issuer                = module.auth.issuer
+  audience              = [module.auth.web_client_id]
 }
