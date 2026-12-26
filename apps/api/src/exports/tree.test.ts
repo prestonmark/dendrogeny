@@ -33,6 +33,26 @@ describe('treeToWrite', () => {
     expect(once.people.map((p) => p.id)).toEqual(again.people.map((p) => p.id))
   })
 
+  it('breaks ties between GEDCOM IDs that are the same number by record ID', () => {
+    const people = [person('I1'), person('I01'), person('I001')]
+    const once = treeToWrite({ people, families: [], sources: [], rawRecords: [] })
+    const again = treeToWrite({
+      people: [...people].reverse(),
+      families: [],
+      sources: [],
+      rawRecords: [],
+    })
+    expect(once.people.map((p) => p.id)).toEqual(again.people.map((p) => p.id))
+  })
+
+  it('orders a 10,000-person tree, whatever order the records are read in', () => {
+    const inOrder = Array.from({ length: 10_000 }, (_, index) => person(`I${String(index + 1)}`))
+    // Record IDs are random, so ordering by them shuffles the GEDCOM IDs.
+    const shuffled = [...inOrder].sort((a, b) => (a.id < b.id ? -1 : 1))
+    const written = treeToWrite({ people: shuffled, families: [], sources: [], rawRecords: [] })
+    expect(written.people.map((p) => p.gedcomId)).toEqual(inOrder.map((p) => p.gedcomId))
+  })
+
   it('orders families and sources the same way, and keeps records kept raw in file order', () => {
     const family = (gedcomId: string): Family => ({
       id: randomUUID(),
