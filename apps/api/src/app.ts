@@ -5,6 +5,7 @@ import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.t
 import { graphRoutes } from './graph/route.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import type { RecordRepository } from './records/repository.ts'
+import { recordRoutes } from './records/routes.ts'
 
 export interface AppDependencies {
   memberships: MembershipRepository
@@ -50,6 +51,7 @@ function apiRoutes({ memberships, records, getClaims }: AppDependencies) {
 
   // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>) (ADR 0009).
   api.route('/', graphRoutes(records, auth))
+  api.route('/', recordRoutes(records, auth))
 
   return api
 }
