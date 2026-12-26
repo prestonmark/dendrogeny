@@ -5,6 +5,7 @@ import {
   GetCommand,
   QueryCommand,
   TransactWriteCommand,
+  UpdateCommand,
 } from '@aws-sdk/lib-dynamodb'
 import { describe, expect, it, vi } from 'vitest'
 import { createDynamoRecordRepository, type RecordDocumentClient } from './dynamodb.ts'
@@ -16,7 +17,7 @@ import { ConflictError } from './repository.ts'
 const TABLE = 'test-table'
 const TREE = 'tree-a'
 
-type Command = GetCommand | QueryCommand | TransactWriteCommand | BatchWriteCommand
+type Command = GetCommand | QueryCommand | TransactWriteCommand | BatchWriteCommand | UpdateCommand
 
 function fakeClient(respond: (command: Command) => unknown) {
   const send = vi.fn(async (command: Command) => {
@@ -150,5 +151,36 @@ describe('write, when it keeps losing races for the tree version', () => {
       }),
     ).rejects.toBeInstanceOf(ConflictError)
     expect(send.mock.calls.filter(([c]) => c instanceof TransactWriteCommand)).toHaveLength(1)
+  })
+})
+
+describe('clearTree, when deleting fails partway', () => {
+  it('still increases the tree version, then reports the failure', async () => {
+    const keys = Array.from({ length: 60 }, (_, index) => ({
+      PK: `TREE#${TREE}`,
+      SK: `PERSON#${String(index)}`,
+    }))
+    let batches = 0
+    const { client, send } = fakeClient((command) => {
+      if (command instanceof GetCommand) return { Item: { version: 3 } }
+      if (command instanceof QueryCommand) {
+        return {
+          Items: command.input.ExpressionAttributeValues?.[':prefix'] === 'PERSON#' ? keys : [],
+        }
+      }
+      if (command instanceof BatchWriteCommand) {
+        batches += 1
+        return batches === 2 ? new Error('Throttled') : {}
+      }
+      if (command instanceof UpdateCommand) return { Attributes: { version: 4 } }
+      return {}
+    })
+
+    await expect(repository(client).records.clearTree(TREE)).rejects.toThrow('Throttled')
+    const updates = send.mock.calls
+      .map(([command]) => command)
+      .filter((command) => command instanceof UpdateCommand)
+    expect(updates).toHaveLength(1)
+    expect(updates[0]?.input.UpdateExpression).toContain('#version = #version + :one')
   })
 })

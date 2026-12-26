@@ -156,7 +156,7 @@ The report is `ImportReport` from `packages/gedcom`: counts, warning and problem
 
 **Export** (#64): `POST /exports` reads every record, including those kept raw, writes GEDCOM 5.5.1 to `exports/<treeId>/<exportId>.ged`, and answers 200 with a presigned GET link that expires after 15 minutes, the file name and the expiry. The file name, the tree's name and the date made safe for file systems, is set as the object's `Content-Disposition` when it is written, so it isn't part of the link. The file goes through S3 because Lambda responses are capped at 6 MB.
 
-**Clear** (#63): `POST /clear` with `{ "confirm": "<the tree's exact name>" }` deletes every person, family, source, record kept raw and import job in batches, then increases the tree version, even if it fails partway. It keeps the tree's `META` item and its members, and refuses with 409 while an import runs. Point-in-time recovery is the safety net for a mistaken clear.
+**Clear** (#63): `POST /clear` with `{ "confirm": "<the tree's exact name>" }` deletes every person, family, source, record kept raw and import job in batches, then increases the tree version, even if it fails partway. It keeps the tree's `META` item and its members, and refuses with 409 while an import runs; a job still waiting for its upload is deleted, and its upload is then skipped. It runs within the request, deleting in parallel batches: 10,000 records take about 2 seconds, well inside the API function's 10 seconds. An edit saved at the same moment may survive a clear; nothing locks the tree. Point-in-time recovery is the safety net for a mistaken clear.
 
 ### Limits
 

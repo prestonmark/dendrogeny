@@ -11,7 +11,7 @@ import {
   type RecordRepository,
   type WriteResult,
 } from '../records/repository.ts'
-import { unusedImports } from '../testing/records.ts'
+import { unusedDependencies } from '../testing/records.ts'
 
 // What DynamoDB Local can't be made to do on demand: lose races, or fail in particular ways.
 // The integration tests cover the rest.
@@ -42,7 +42,7 @@ function appWith(repository: RecordRepository) {
       memberships: [{ treeId: TREE, userId: EDITOR, role: 'editor' }],
     }),
     records: repository,
-    ...unusedImports(),
+    ...unusedDependencies(),
     getClaims: () => ({ sub: EDITOR, token_use: 'access' }),
   })
 }
