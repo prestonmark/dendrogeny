@@ -4,6 +4,7 @@ import { handle } from '@hono/aws-lambda'
 import { z } from 'zod'
 import { createApp } from './app.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
+import { createDynamoRecordRepository } from './records/dynamodb.ts'
 
 const authorizerSchema = z.object({
   authorizer: z.object({ jwt: z.object({ claims: z.record(z.string(), z.unknown()) }) }),
@@ -21,11 +22,11 @@ export function claimsFromRequestContext(requestContext: unknown): unknown {
 const tableName = process.env.TABLE_NAME
 if (!tableName) throw new Error('TABLE_NAME is not set')
 
+const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
+
 const app = createApp({
-  memberships: createDynamoMembershipRepository({
-    client: DynamoDBDocumentClient.from(new DynamoDBClient({})),
-    tableName,
-  }),
+  memberships: createDynamoMembershipRepository({ client, tableName }),
+  records: createDynamoRecordRepository({ client, tableName }),
   getClaims: (c) =>
     claimsFromRequestContext((c.env as { requestContext?: unknown } | undefined)?.requestContext),
 })

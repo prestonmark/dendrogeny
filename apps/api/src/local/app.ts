@@ -2,6 +2,7 @@ import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { serve } from '@hono/node-server'
 import { createApp } from '../app.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
+import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { readTestSignIn } from './test-sign-in.ts'
 
 /** A table in DynamoDB Local, and a client for it. */
@@ -14,6 +15,7 @@ export interface LocalTable {
 export function createLocalApp({ client, tableName }: LocalTable) {
   return createApp({
     memberships: createDynamoMembershipRepository({ client, tableName }),
+    records: createDynamoRecordRepository({ client, tableName }),
     getClaims: readTestSignIn,
   })
 }

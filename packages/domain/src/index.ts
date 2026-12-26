@@ -67,6 +67,21 @@ export {
   type Sibling,
 } from './graph.ts'
 export {
+  LIFE_EVENT_TYPES,
+  displayName,
+  eventYear,
+  lifeEventSchema,
+  lifeEvents,
+  toTreeGraph,
+  treeGraphFamilySchema,
+  treeGraphPersonSchema,
+  treeGraphSchema,
+  type LifeEvent,
+  type TreeGraph,
+  type TreeGraphFamily,
+  type TreeGraphPerson,
+} from './tree-graph.ts'
+export {
   findRelationships,
   type Relationship,
   type RelationshipKind,

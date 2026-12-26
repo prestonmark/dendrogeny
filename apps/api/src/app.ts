@@ -1,10 +1,14 @@
 import type { Me } from '@dendrogeny/domain'
 import { Hono, type ErrorHandler } from 'hono'
+import { compress } from 'hono/compress'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
+import { graphRoutes } from './graph/route.ts'
 import type { MembershipRepository } from './members/repository.ts'
+import type { RecordRepository } from './records/repository.ts'
 
 export interface AppDependencies {
   memberships: MembershipRepository
+  records: RecordRepository
   /** How to read the verified token claims; differs between Lambda and a local server. */
   getClaims: ClaimsReader
 }
@@ -16,9 +20,19 @@ export const handleError: ErrorHandler = (error, c) => {
 }
 
 /** Routes served under /api. */
-function apiRoutes({ memberships, getClaims }: AppDependencies) {
+function apiRoutes({ memberships, records, getClaims }: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
   const api = new Hono<AuthEnv>()
+
+  // Family data must never land in a browser's or a shared computer's cache (ADR 0009). The
+  // web app keeps what it needs in memory and checks the graph's ETag itself.
+  api.use('*', async (c, next) => {
+    await next()
+    c.header('Cache-Control', 'no-store')
+  })
+  // CloudFront doesn't compress uncached responses, so the API does; the Lambda adapter sends
+  // compressed bodies as base64.
+  api.use('*', compress())
 
   // The only route open without signing in. Everything registered after the authenticate
   // middleware needs a valid access token, including routes that don't exist (401, not 404).
@@ -34,7 +48,8 @@ function apiRoutes({ memberships, getClaims }: AppDependencies) {
     return c.json(me)
   })
 
-  // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>).
+  // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>) (ADR 0009).
+  api.route('/', graphRoutes(records, auth))
 
   return api
 }
