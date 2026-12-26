@@ -50,6 +50,19 @@ pnpm test:watch   # tests in watch mode
 pnpm --filter @dendrogeny/web dev   # web app on http://localhost:5173
 ```
 
+### The API on your machine
+
+The API's integration tests and local server use [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html) in Docker. Any Docker runtime works; on a Mac, `brew install colima docker docker-compose` then `colima start` is one free option.
+
+```sh
+pnpm dynamodb:start     # DynamoDB Local on 127.0.0.1:8000, in memory
+pnpm test:integration   # API tests against it; CI runs them too
+pnpm api:local          # the API on http://127.0.0.1:3001, with a sample tree
+pnpm dynamodb:stop
+```
+
+The local server signs callers in with an `x-test-user` header instead of a token, as `local-owner`, `local-editor` or `local-viewer`. It refuses any DynamoDB endpoint that isn't on this machine, and the build refuses a Lambda bundle that contains it.
+
 Terraform 1.11 or later is needed for the infrastructure. Setting up AWS is described in [infra/bootstrap/README.md](infra/bootstrap/README.md).
 
 Until the invitation screens exist, add people to a tree with your own AWS credentials:

@@ -1,0 +1,47 @@
+import { meSchema } from '@dendrogeny/domain'
+import { describe, expect, it } from 'vitest'
+import { createApp } from '../app.ts'
+import { createMemoryMembershipRepository } from '../members/memory.ts'
+import { TEST_USER_HEADER, readTestSignIn } from './test-sign-in.ts'
+
+const app = createApp({
+  memberships: createMemoryMembershipRepository({
+    trees: [{ treeId: 'tree-a', name: 'Tree A' }],
+    memberships: [{ treeId: 'tree-a', userId: 'local-owner', role: 'owner' }],
+  }),
+  getClaims: readTestSignIn,
+})
+
+describe('test sign-in', () => {
+  it('signs the caller in as the user named in the header', async () => {
+    const response = await app.request('/api/me', {
+      headers: { [TEST_USER_HEADER]: 'local-owner' },
+    })
+    expect(response.status).toBe(200)
+    expect(meSchema.parse(await response.json())).toEqual({
+      userId: 'local-owner',
+      trees: [{ treeId: 'tree-a', name: 'Tree A', role: 'owner' }],
+    })
+  })
+
+  it('treats a request without the header as signed out', async () => {
+    const response = await app.request('/api/me')
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'unauthenticated' })
+  })
+
+  it.each(['', '   ', 'x'.repeat(129), 'has spaces', 'semi;colon'])(
+    'treats the header value %j as signed out',
+    async (value) => {
+      const response = await app.request('/api/me', { headers: { [TEST_USER_HEADER]: value } })
+      expect(response.status).toBe(401)
+    },
+  )
+
+  it('ignores a bearer token, which only API Gateway can verify', async () => {
+    const response = await app.request('/api/me', {
+      headers: { authorization: 'Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.' },
+    })
+    expect(response.status).toBe(401)
+  })
+})
