@@ -1,7 +1,7 @@
 import { MAX_IMPORT_BYTES, type ImportFailure, type ImportJobReport } from '@dendrogeny/domain'
 import { useId, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
-import { Alert, Button, SESSION_ENDED, sleep, Status } from '../ui.tsx'
+import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep, Status } from '../ui.tsx'
 import { ImportReport } from './ImportReport.tsx'
 import { useAlive } from './useAlive.ts'
 
@@ -122,13 +122,13 @@ export function ImportSection({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-stone-600">
+      <p className="text-quiet">
         Imports go into an empty tree. The file goes straight to private storage and is deleted once
         it has been read.
       </p>
       {state.kind === 'choosing' && (
         <form onSubmit={submit} className="flex flex-col gap-3">
-          <label htmlFor={inputId} className="font-medium text-stone-900">
+          <label htmlFor={inputId} className={LABEL}>
             GEDCOM file
           </label>
           <input
@@ -138,7 +138,7 @@ export function ImportSection({
             onChange={(event) => {
               setFile(event.target.files?.[0])
             }}
-            className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 file:mr-3 file:rounded file:border-0 file:bg-stone-100 file:px-3 file:py-2"
+            className={`${FIELD} file:mr-3 file:rounded-full file:border-0 file:bg-highlight file:px-4 file:py-1.5 file:font-semibold file:text-ink`}
           />
           {state.message !== undefined && <Alert>{state.message}</Alert>}
           <Button type="submit">Import</Button>
@@ -150,7 +150,7 @@ export function ImportSection({
       )}
       {state.kind === 'done' && (
         <section aria-labelledby={`${inputId}-done`} className="flex flex-col gap-3">
-          <h3 id={`${inputId}-done`} className="text-lg font-medium text-stone-900">
+          <h3 id={`${inputId}-done`} className="text-lg font-semibold text-ink">
             Imported
           </h3>
           <ImportReport report={state.report} />

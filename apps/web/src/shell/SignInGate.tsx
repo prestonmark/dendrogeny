@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AuthClient, SignedInUser } from '../auth/auth-client.ts'
 import { GENERIC_SIGN_IN_ERROR, readCallback } from '../auth/callback.ts'
 import { RETURN_PATH_KEY, safeReturnPath } from '../return-path.ts'
-import { Button, Status } from '../ui.tsx'
+import { Button, LINK, Status } from '../ui.tsx'
 import { usePageTitle } from './page.tsx'
 import { SessionContext, useServices, type Session, type SessionStore } from './services.tsx'
 
@@ -137,7 +137,7 @@ export function SignInGate() {
       {state.kind === 'signed-out' && <SignedOut onSignIn={signIn} />}
       {state.kind === 'sign-in-failed' && (
         <>
-          <p role="alert" className="text-lg text-red-800">
+          <p role="alert" className="rounded-xl bg-error px-4 py-3 text-lg text-on-error">
             {state.message}
           </p>
           <Button onClick={() => void auth.signIn()}>Try again</Button>
@@ -152,9 +152,7 @@ function Welcome({ children }: { children: ReactNode }) {
   usePageTitle(undefined)
   return (
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-6 p-6 sm:justify-center">
-      <h1 className="text-3xl font-semibold tracking-tight text-stone-900 sm:text-4xl">
-        {siteName}
-      </h1>
+      <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">{siteName}</h1>
       {children}
       <Footer />
     </main>
@@ -164,11 +162,11 @@ function Welcome({ children }: { children: ReactNode }) {
 function SignedOut({ onSignIn }: { onSignIn: () => void }) {
   return (
     <>
-      <p className="text-lg text-stone-600">
+      <p className="text-lg text-quiet">
         A private family tree for our relatives. Only invited people can sign in.
       </p>
       <Button onClick={onSignIn}>Sign in</Button>
-      <p className="text-stone-600">
+      <p className="text-quiet">
         Use the email address your invitation was sent to, or Google if it uses the same address.
       </p>
     </>
@@ -177,8 +175,8 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
 
 export function Footer() {
   return (
-    <footer className="mt-auto border-t border-stone-200 pt-4 text-sm text-stone-600 sm:mt-6">
-      <a href="/privacy" className="underline underline-offset-2 hover:text-stone-900">
+    <footer className="mt-auto border-t border-line pt-4 text-sm text-quiet sm:mt-6">
+      <a href="/privacy" className={LINK}>
         Privacy
       </a>
     </footer>

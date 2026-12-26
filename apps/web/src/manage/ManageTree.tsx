@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useId } from 'react'
 import type { Api } from '../api.ts'
 import { PageHeading } from '../shell/page.tsx'
+import { CARD } from '../ui.tsx'
 import { ClearSection } from './ClearSection.tsx'
 import { ExportSection } from './ExportSection.tsx'
 import { ImportSection } from './ImportSection.tsx'
@@ -37,11 +38,8 @@ export default function ManageTree({ api, accessToken, tree, onTreeChanged }: Ma
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const headingId = useId()
   return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-col gap-3 border-t border-stone-200 pt-4"
-    >
-      <h2 id={headingId} className="text-lg font-medium text-stone-900">
+    <section aria-labelledby={headingId} className={CARD}>
+      <h2 id={headingId} className="text-lg font-semibold text-ink">
         {title}
       </h2>
       {children}

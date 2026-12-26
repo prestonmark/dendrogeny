@@ -4,6 +4,7 @@ import { createApi } from './api.ts'
 import { App } from './App.tsx'
 import { createCognitoAuthClient } from './auth/auth-client.ts'
 import { loadConfig } from './config.ts'
+import '@fontsource-variable/figtree'
 import './index.css'
 
 const element = document.getElementById('root')
@@ -27,7 +28,7 @@ try {
   console.error(error instanceof Error ? error.name : 'Startup failed')
   root.render(
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-4 p-6">
-      <p role="alert" className="text-lg text-stone-700">
+      <p role="alert" className="text-lg text-quiet">
         The site couldn&apos;t start. Please reload the page in a minute.
       </p>
     </main>,

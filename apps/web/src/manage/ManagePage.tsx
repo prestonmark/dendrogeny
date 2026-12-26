@@ -22,11 +22,11 @@ export function ManagePage() {
     return (
       <>
         <PageHeading>Manage this tree</PageHeading>
-        <p className="text-stone-900">Only the tree&apos;s owner can import, export or clear it.</p>
+        <p className="text-ink">Only the tree&apos;s owner can import, export or clear it.</p>
         <Link
           to="/trees/$treeId"
           params={{ treeId: tree.treeId }}
-          className="self-start text-stone-900 underline underline-offset-2"
+          className="self-start text-accent underline underline-offset-4 hover:text-ink"
         >
           Back to the tree
         </Link>

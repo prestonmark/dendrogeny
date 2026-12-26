@@ -51,7 +51,7 @@ export function ExportSection({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-stone-600">
+      <p className="text-quiet">
         A GEDCOM 5.5.1 file with everyone in the tree, for other genealogy programs or as a backup.
       </p>
       {state.kind === 'preparing' ? (
@@ -61,11 +61,11 @@ export function ExportSection({
       )}
       {state.kind === 'ready' && state.message !== undefined && <Alert>{state.message}</Alert>}
       {state.kind === 'prepared' && (
-        <p className="text-stone-600">
+        <p className="text-quiet">
           Your download should start. If it doesn&apos;t, use this link:{' '}
           <a
             href={state.exported.url}
-            className="break-all text-stone-900 underline underline-offset-2"
+            className="break-all text-accent underline underline-offset-4 hover:text-ink"
           >
             {state.exported.fileName}
           </a>

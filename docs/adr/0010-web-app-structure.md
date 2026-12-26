@@ -93,6 +93,18 @@ The aim is WCAG 2.2 level AA.
 - **Loading and errors** are announced through a live region.
 - English only, with dates shown as written or as `packages/domain` formats them.
 
+### Look
+
+The owner chose a look called Grove (#97): soft greens, the Figtree typeface, rounded corners, and a green header bar. Dark mode follows the phone or computer's own setting.
+
+- **Colours have names, defined once** in `apps/web/src/index.css` as Tailwind theme colours: `page`, `surface`, `ink`, `quiet`, `line`, `accent` and `on-accent`, `highlight`, `focus`, `header` and `on-header`, `warning`, `error` and `danger`, each with an `on-` colour for its text. Components use only these, such as `bg-surface` or `text-quiet`. Tailwind's own palette is switched off, and a test fails on any of its colour classes in a component.
+- **Dark mode gives the same names other values**, so components need no `dark:` classes. Form controls and scrollbars follow it too, as does the phone's address bar.
+- **Contrast is tested**: `theme.test.ts` checks every pair of colours the components use, in both modes, at 4.5:1 for text and 3:1 for focus rings. Buttons in dark mode have dark text on a lighter green, because white on it would fail.
+- **Figtree is served by the site itself**, from the `@fontsource-variable/figtree` package, as the content security policy allows. Browsers download only the character sets a page needs: about 20 KB for English text.
+- **Shapes**: cards and boxes have 16-pixel corners, fields 12, and buttons are fully rounded. Body text is 16 pixels.
+- **Shared pieces** in `ui.tsx` carry the look: `Button` (primary, secondary and danger), `Alert`, `Status`, and the `LINK`, `FIELD`, `LABEL` and `CARD` styles. `PersonBox` draws a person in the tree view. New pages build from these rather than choosing their own colours.
+- **Focus rings** use `focus`, or `on-header` inside the header, where the green ring wouldn't show.
+
 ### Code layout
 
 Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/` and `manage/`, each with its tests beside it. The owner page and the editing forms are loaded only when opened, so a viewer's phone downloads only what browsing needs.
