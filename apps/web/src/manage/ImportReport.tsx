@@ -24,7 +24,7 @@ export function ImportReport({ report }: { report: ImportJobReport }) {
       />
 
       {report.restrictedRecords > 0 && (
-        <p className="text-stone-900">
+        <p className="text-ink">
           {report.restrictedRecords === 1
             ? '1 record was'
             : `${String(report.restrictedRecords)} records were`}{' '}
@@ -33,7 +33,7 @@ export function ImportReport({ report }: { report: ImportJobReport }) {
       )}
 
       <CodeList title="Warnings" items={report.warnings} meaning={importWarningMeaning}>
-        <p className="text-stone-600">No warnings.</p>
+        <p className="text-quiet">No warnings.</p>
       </CodeList>
       {report.problems.length > 0 && (
         <CodeList
@@ -62,14 +62,14 @@ function CountTable({
 }) {
   return (
     <table className="w-full max-w-sm text-left">
-      <caption className="mb-1 text-left font-medium text-stone-900">{caption}</caption>
-      <tbody className="divide-y divide-stone-200">
+      <caption className="mb-1 text-left font-medium text-ink">{caption}</caption>
+      <tbody className="divide-y divide-line">
         {rows.map(([label, count]) => (
           <tr key={label}>
-            <th scope="row" className="py-1 font-normal text-stone-700">
+            <th scope="row" className="py-1 font-normal text-quiet">
               {label}
             </th>
-            <td className="py-1 text-right tabular-nums text-stone-900">{count}</td>
+            <td className="py-1 text-right tabular-nums text-ink">{count}</td>
           </tr>
         ))}
       </tbody>
@@ -92,7 +92,7 @@ function CodeList({
   const headingId = useId()
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h4 id={headingId} className="font-medium text-stone-900">
+      <h4 id={headingId} className="font-medium text-ink">
         {title}
       </h4>
       {items.length === 0 ? (
@@ -102,12 +102,12 @@ function CodeList({
           {items.map((item) => {
             const words = meaning(item.code)
             return (
-              <li key={item.code} className="text-stone-900">
+              <li key={item.code} className="text-ink">
                 {words === undefined ? item.code : capitalise(words)}. {where(item)}.
                 {words !== undefined && (
                   <>
                     {' '}
-                    <code className="text-sm text-stone-500">{item.code}</code>
+                    <code className="text-sm text-quiet">{item.code}</code>
                   </>
                 )}
               </li>

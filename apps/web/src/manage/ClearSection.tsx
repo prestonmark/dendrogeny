@@ -1,7 +1,7 @@
 import type { ClearCounts, ClearFailure } from '@dendrogeny/domain'
 import { useId, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
-import { Alert, Button, SESSION_ENDED, sleep, Status } from '../ui.tsx'
+import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep, Status } from '../ui.tsx'
 import { useAlive } from './useAlive.ts'
 
 const FAILURES: Record<ClearFailure, string> = {
@@ -93,7 +93,7 @@ export function ClearSection({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-stone-600">
+      <p className="text-quiet">
         Clearing deletes every person, family and source in {treeName}, so you can import again. Its
         members stay. This can&apos;t be undone.
       </p>
@@ -101,7 +101,7 @@ export function ClearSection({
         <Status>Clearing… A large tree can take a minute or two.</Status>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-3">
-          <label htmlFor={inputId} className="font-medium text-stone-900">
+          <label htmlFor={inputId} className={LABEL}>
             Type the tree&apos;s name, {treeName}, to confirm
           </label>
           <input
@@ -113,12 +113,10 @@ export function ClearSection({
             onChange={(event) => {
               setTyped(event.target.value)
             }}
-            className="w-full rounded-lg border border-stone-300 px-3 py-2 text-stone-900 sm:max-w-sm"
+            className={`${FIELD} sm:max-w-sm`}
           />
           {state.message !== undefined && <Alert>{state.message}</Alert>}
-          {state.deleted !== undefined && (
-            <p className="text-stone-900">{cleared(state.deleted)}</p>
-          )}
+          {state.deleted !== undefined && <p className="text-ink">{cleared(state.deleted)}</p>}
           <Button type="submit" variant="danger" disabled={!confirmed}>
             Clear the tree
           </Button>

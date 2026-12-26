@@ -29,7 +29,7 @@ export function PageHeading({ id, children }: { id?: string; children: ReactNode
       id={id}
       ref={ref}
       tabIndex={-1}
-      className="text-2xl font-semibold tracking-tight text-stone-900 focus:outline-none sm:text-3xl"
+      className="text-2xl font-semibold tracking-tight text-ink focus:outline-none sm:text-3xl"
     >
       {children}
     </h1>

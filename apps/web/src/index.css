@@ -1,1 +1,74 @@
 @import 'tailwindcss';
+
+/*
+ * The look: Grove (#97, ADR 0010). Every colour is named here once and used by name, such as
+ * bg-surface or text-quiet; Tailwind's own palette is switched off. Dark mode follows the
+ * device's setting by giving the same names other values. theme.test.ts checks each pair
+ * for WCAG AA contrast in both.
+ */
+@theme {
+  --color-*: initial;
+  --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-page: #f2f5ef;
+  --color-surface: #ffffff;
+  --color-ink: #1c2a22;
+  --color-quiet: #4d5e53;
+  --color-line: #d5ded3;
+  --color-accent: #1f6f54;
+  --color-on-accent: #ffffff;
+  --color-highlight: #dcefe5;
+  --color-focus: #1f6f54;
+  --color-header: #1f6f54;
+  --color-on-header: #ffffff;
+  --color-warning: #fff1d6;
+  --color-on-warning: #7a4a00;
+  --color-error: #fce8e6;
+  --color-on-error: #9a1b12;
+  --color-danger: #b3261e;
+  --color-on-danger: #ffffff;
+}
+
+@layer theme {
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-page: #111814;
+      --color-surface: #18221d;
+      --color-ink: #e4ece6;
+      --color-quiet: #a3b2a8;
+      --color-line: #2c3a33;
+      --color-accent: #62c79e;
+      --color-on-accent: #0c1a13;
+      --color-highlight: #1d3a2d;
+      --color-focus: #62c79e;
+      --color-header: #163a2c;
+      --color-on-header: #e4ece6;
+      --color-warning: #3a2c10;
+      --color-on-warning: #f3d089;
+      --color-error: #3b1714;
+      --color-on-error: #f7b7ad;
+      --color-danger: #f2867b;
+      --color-on-danger: #2b0905;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  body {
+    @apply bg-page font-sans text-ink antialiased;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

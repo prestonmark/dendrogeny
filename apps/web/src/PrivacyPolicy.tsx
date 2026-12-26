@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { LINK } from './ui.tsx'
 
 /** When the policy text below last changed. Update it with every change to the text. */
 export const PRIVACY_POLICY_UPDATED = '25 December 2026'
@@ -15,18 +16,16 @@ export function PrivacyPolicy({
   contactEmail: string
 }) {
   const contact = (
-    <a href={`mailto:${contactEmail}`} className="underline underline-offset-2">
+    <a href={`mailto:${contactEmail}`} className={LINK}>
       {contactEmail}
     </a>
   )
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-6 p-6 text-stone-700">
+    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-6 p-6 text-ink">
       <header className="flex flex-col gap-1">
-        <h1 className="text-3xl font-semibold tracking-tight text-stone-900 sm:text-4xl">
-          Privacy
-        </h1>
-        <p className="text-sm text-stone-600">Last updated {PRIVACY_POLICY_UPDATED}</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Privacy</h1>
+        <p className="text-sm text-quiet">Last updated {PRIVACY_POLICY_UPDATED}</p>
       </header>
 
       <p>
@@ -83,8 +82,8 @@ export function PrivacyPolicy({
         <p>If this policy changes, the date at the top changes too.</p>
       </Section>
 
-      <footer className="border-t border-stone-200 pt-4 text-sm">
-        <a href="/" className="underline underline-offset-2 hover:text-stone-900">
+      <footer className="border-t border-line pt-4 text-sm">
+        <a href="/" className={LINK}>
           Back to {siteName}
         </a>
       </footer>
@@ -95,7 +94,7 @@ export function PrivacyPolicy({
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-xl font-medium text-stone-900">{title}</h2>
+      <h2 className="text-xl font-semibold text-ink">{title}</h2>
       {children}
     </section>
   )

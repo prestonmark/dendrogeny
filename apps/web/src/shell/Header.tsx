@@ -6,7 +6,7 @@ import { useMe } from './queries.ts'
 import { useServices, useSession } from './services.tsx'
 
 const menuItem =
-  'block w-full rounded px-4 py-3 text-left text-stone-900 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-stone-900'
+  'block min-h-11 w-full rounded-xl px-4 py-3 text-left font-medium text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-focus'
 
 /** The bar along the top: what you're looking at, a place for search, and the menu. */
 export function Header({
@@ -22,9 +22,9 @@ export function Header({
   children?: ReactNode
 }) {
   return (
-    <header className="sticky top-0 z-10 border-b border-stone-200 bg-white">
+    <header className="sticky top-0 z-10 bg-header text-on-header">
       <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2">
-        <div className="min-w-0 flex-1 truncate text-lg font-semibold text-stone-900">{brand}</div>
+        <div className="min-w-0 flex-1 truncate text-lg font-semibold">{brand}</div>
         {children}
         <Menu tree={tree} />
       </div>
@@ -64,7 +64,7 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
         onClick={() => {
           setOpen((was) => !was)
         }}
-        className="min-h-11 rounded-lg border border-stone-300 px-4 font-medium text-stone-900 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+        className="min-h-11 rounded-full border border-on-header/60 px-4 font-semibold text-on-header hover:bg-on-header/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header"
       >
         Menu
       </button>
@@ -72,7 +72,7 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
         <nav
           id={listId}
           aria-label="Menu"
-          className="absolute right-0 mt-2 w-64 rounded-lg border border-stone-200 bg-white p-1 shadow-lg"
+          className="absolute right-0 mt-2 w-64 rounded-2xl border border-line bg-surface p-1.5 text-ink shadow-lg"
         >
           <ul>
             {tree && severalTrees && (
@@ -127,7 +127,10 @@ export function SitePage({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col">
       <Header
         brand={
-          <Link to="/" className="hover:underline">
+          <Link
+            to="/"
+            className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header"
+          >
             {siteName}
           </Link>
         }

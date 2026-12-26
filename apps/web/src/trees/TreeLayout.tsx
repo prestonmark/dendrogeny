@@ -41,7 +41,11 @@ export function TreeLayout() {
       <Header
         tree={tree}
         brand={
-          <Link to="/trees/$treeId" params={{ treeId }} className="hover:underline">
+          <Link
+            to="/trees/$treeId"
+            params={{ treeId }}
+            className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header"
+          >
             {tree.name}
           </Link>
         }
@@ -71,10 +75,8 @@ function TreeNotFound() {
   return (
     <SitePage>
       <PageHeading>Tree not found</PageHeading>
-      <p className="text-stone-600">
-        This tree doesn&apos;t exist, or you aren&apos;t a member of it.
-      </p>
-      <Link to="/" className="self-start text-stone-900 underline underline-offset-2">
+      <p className="text-quiet">This tree doesn&apos;t exist, or you aren&apos;t a member of it.</p>
+      <Link to="/" className="self-start text-accent underline underline-offset-4 hover:text-ink">
         Your trees
       </Link>
     </SitePage>

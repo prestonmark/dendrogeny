@@ -6,7 +6,7 @@ export function RelationshipPage() {
   return (
     <>
       <PageHeading>How are we related?</PageHeading>
-      <p className="text-stone-600">Soon you&apos;ll be able to pick two people here.</p>
+      <p className="text-quiet">Soon you&apos;ll be able to pick two people here.</p>
     </>
   )
 }

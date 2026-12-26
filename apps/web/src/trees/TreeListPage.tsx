@@ -27,7 +27,7 @@ export function TreeListPage() {
   return (
     <SitePage>
       <PageHeading id={HEADING_ID}>Your family trees</PageHeading>
-      {user.email && <p className="text-stone-600">Signed in as {user.email}</p>}
+      {user.email && <p className="text-quiet">Signed in as {user.email}</p>}
       {me.isPending && <Status>Loading your trees…</Status>}
       {me.isError && (
         <LoadError error={me.error} what="your trees" onRetry={() => void me.refetch()} />
@@ -35,16 +35,16 @@ export function TreeListPage() {
       {me.data && <TreeList me={me.data} />}
 
       <section aria-labelledby="passkey-heading" className="flex flex-col gap-2">
-        <h2 id="passkey-heading" className="text-lg font-medium text-stone-900">
+        <h2 id="passkey-heading" className="text-lg font-semibold text-ink">
           Sign in faster next time
         </h2>
-        <p className="text-stone-600">
+        <p className="text-quiet">
           A passkey lets you sign in with your face, fingerprint or screen lock instead of an
           emailed code.
         </p>
         <a
           href={auth.addPasskeyUrl()}
-          className="w-full rounded-lg border border-stone-300 px-4 py-3 text-center font-medium text-stone-900 sm:w-auto sm:self-start"
+          className="min-h-11 w-full rounded-full border border-quiet bg-surface px-5 py-2.5 text-center font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto sm:self-start"
         >
           Add a passkey
         </a>
@@ -56,7 +56,7 @@ export function TreeListPage() {
 function TreeList({ me }: { me: Me }) {
   if (me.trees.length === 0) {
     return (
-      <p className="text-stone-600">
+      <p className="text-quiet">
         You haven&apos;t been added to a family tree yet. Ask the person who invited you.
       </p>
     )
@@ -64,25 +64,25 @@ function TreeList({ me }: { me: Me }) {
   return (
     <ul
       aria-labelledby={HEADING_ID}
-      className="flex flex-col divide-y divide-stone-200 rounded-lg border border-stone-200"
+      className="flex flex-col divide-y divide-line rounded-2xl border border-line bg-surface"
     >
       {me.trees.map((tree) => (
         <li key={tree.treeId} className="flex items-center justify-between gap-4 px-4 py-3">
           <Link
             to="/trees/$treeId"
             params={{ treeId: tree.treeId }}
-            className="min-h-11 content-center font-medium text-stone-900 underline-offset-2 hover:underline"
+            className="min-h-11 content-center rounded-sm font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             {tree.name}
           </Link>
           <span className="flex items-center gap-4">
-            <span className="text-sm text-stone-600">{ROLE_LABELS[tree.role]}</span>
+            <span className="text-sm text-quiet">{ROLE_LABELS[tree.role]}</span>
             {tree.role === 'owner' && (
               <Link
                 to="/trees/$treeId/manage"
                 params={{ treeId: tree.treeId }}
                 aria-label={`Manage ${tree.name}`}
-                className="min-h-11 content-center rounded px-2 text-sm font-medium text-stone-900 underline underline-offset-2 hover:bg-stone-100"
+                className="min-h-11 content-center rounded-full px-3 text-sm font-semibold text-accent underline underline-offset-4 hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 Manage
               </Link>
