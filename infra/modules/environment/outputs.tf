@@ -87,3 +87,8 @@ output "import_function_name" {
   description = "Name of the import Lambda function."
   value       = module.import.function_name
 }
+
+output "clear_function_name" {
+  description = "Name of the clear Lambda function."
+  value       = module.clear.function_name
+}

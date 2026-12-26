@@ -38,7 +38,8 @@ function fakeRecords(
     putRawRecords: unused,
     listRawRecords: unused,
     deleteRawRecords: unused,
-    clearTree: unused,
+    runningJob: unused,
+    deleteAll: unused,
   }
 }
 

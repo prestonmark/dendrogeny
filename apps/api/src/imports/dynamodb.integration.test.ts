@@ -184,8 +184,9 @@ describe('moving a job on, against DynamoDB Local', () => {
       startedAt: '2026-12-26T10:01:00.000Z',
     })
     expect(await meta(tree.treeId)).toMatchObject({
-      importRunning: job.id,
-      importRunningUntil: Date.parse('2026-12-26T10:06:00.000Z'),
+      runningJob: job.id,
+      runningJobKind: 'import',
+      runningUntil: Date.parse('2026-12-26T10:06:00.000Z'),
       version: 0,
     })
     expect(await imports.start(tree.treeId, job.id, at('2026-12-26T10:01:01.000Z'))).toBe(
@@ -233,8 +234,9 @@ describe('moving a job on, against DynamoDB Local', () => {
     })
     const item = await meta(tree.treeId)
     expect(item?.version).toBe(1)
-    expect(item).not.toHaveProperty('importRunning')
-    expect(item).not.toHaveProperty('importRunningUntil')
+    for (const name of ['runningJob', 'runningJobKind', 'runningUntil']) {
+      expect(item).not.toHaveProperty(name)
+    }
     await expect(
       imports.finish(tree.treeId, job.id, report, at('2026-12-26T10:03:00.000Z')),
     ).rejects.toThrow()
@@ -255,7 +257,7 @@ describe('moving a job on, against DynamoDB Local', () => {
     })
     const item = await meta(tree.treeId)
     expect(item?.version).toBe(1)
-    expect(item).not.toHaveProperty('importRunning')
+    expect(item).not.toHaveProperty('runningJob')
   })
 
   it("fails a job that never started without touching another run's mark", async () => {
@@ -272,6 +274,6 @@ describe('moving a job on, against DynamoDB Local', () => {
       failure: 'tree_not_empty',
     })
     expect(await imports.get(tree.treeId, refused.id)).not.toHaveProperty('startedAt')
-    expect(await meta(tree.treeId)).toMatchObject({ importRunning: running.id, version: 0 })
+    expect(await meta(tree.treeId)).toMatchObject({ runningJob: running.id, version: 0 })
   })
 })

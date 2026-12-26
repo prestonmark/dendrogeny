@@ -1,3 +1,5 @@
+import type { ClearRepository } from '../clear/repository.ts'
+import type { ClearStarter } from '../clear/starter.ts'
 import type { ExportStore } from '../exports/files.ts'
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
@@ -18,7 +20,8 @@ export function unusedRecords(): RecordRepository {
     putRawRecords: unused,
     listRawRecords: unused,
     deleteRawRecords: unused,
-    clearTree: unused,
+    runningJob: unused,
+    deleteAll: unused,
   }
 }
 
@@ -31,6 +34,8 @@ export function unusedDependencies(): {
   imports: ImportRepository
   uploads: UploadSigner
   exportStore: ExportStore
+  clears: ClearRepository
+  clearStarter: ClearStarter
 } {
   const unused = () => Promise.reject(new Error('This test does not use these dependencies'))
   return {
@@ -45,5 +50,7 @@ export function unusedDependencies(): {
     },
     uploads: { signImportUpload: unused },
     exportStore: { save: unused, signDownload: unused },
+    clears: { start: unused, get: unused, finish: unused, fail: unused },
+    clearStarter: { start: unused },
   }
 }

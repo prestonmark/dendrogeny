@@ -1,9 +1,12 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
+import { LambdaClient } from '@aws-sdk/client-lambda'
 import { S3Client } from '@aws-sdk/client-s3'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { handle } from '@hono/aws-lambda'
 import { z } from 'zod'
 import { createApp } from './app.ts'
+import { createDynamoClearRepository } from './clear/dynamodb.ts'
+import { createLambdaClearStarter } from './clear/starter.ts'
 import { createS3ExportStore } from './exports/files.ts'
 import { createDynamoImportRepository } from './imports/dynamodb.ts'
 import { createS3UploadSigner } from './imports/uploads.ts'
@@ -28,6 +31,8 @@ const tableName = process.env.TABLE_NAME
 if (!tableName) throw new Error('TABLE_NAME is not set')
 const transfersBucket = process.env.TRANSFERS_BUCKET
 if (!transfersBucket) throw new Error('TRANSFERS_BUCKET is not set')
+const clearFunctionName = process.env.CLEAR_FUNCTION_NAME
+if (!clearFunctionName) throw new Error('CLEAR_FUNCTION_NAME is not set')
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 const s3 = new S3Client({})
@@ -39,6 +44,11 @@ const app = createApp({
   imports: createDynamoImportRepository({ client, tableName }),
   uploads: createS3UploadSigner({ client: s3, bucket: transfersBucket }),
   exportStore: createS3ExportStore({ client: s3, bucket: transfersBucket }),
+  clears: createDynamoClearRepository({ client, tableName }),
+  clearStarter: createLambdaClearStarter({
+    client: new LambdaClient({}),
+    functionName: clearFunctionName,
+  }),
   getClaims: (c) =>
     claimsFromRequestContext((c.env as { requestContext?: unknown } | undefined)?.requestContext),
 })

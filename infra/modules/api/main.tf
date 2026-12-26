@@ -19,8 +19,9 @@ module "function" {
   timeout     = 10
 
   environment_variables = {
-    TABLE_NAME       = var.table_name
-    TRANSFERS_BUCKET = var.transfers_bucket_name
+    TABLE_NAME          = var.table_name
+    TRANSFERS_BUCKET    = var.transfers_bucket_name
+    CLEAR_FUNCTION_NAME = var.clear_function_name
   }
 }
 
@@ -69,6 +70,21 @@ resource "aws_iam_role_policy" "transfers" {
   name   = "transfers-bucket"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.transfers.json
+}
+
+# Starts the clear function for a clear job, asynchronously; no other function.
+data "aws_iam_policy_document" "clear" {
+  statement {
+    sid       = "StartClears"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [var.clear_function_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "clear" {
+  name   = "start-clears"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.clear.json
 }
 
 resource "aws_apigatewayv2_api" "this" {

@@ -22,20 +22,21 @@ Most edits change more than one record. Adding a child creates a person and crea
 
 Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use the shared `requireRole` middleware, which answers 403 for a non-member whether or not the tree exists.
 
-| Route                                 | Role   | Does                                                       |
-| ------------------------------------- | ------ | ---------------------------------------------------------- |
-| `GET /api/health`                     | none   | Liveness check, the only route open without signing in     |
-| `GET /api/me`                         | any    | The caller's user ID and trees (exists)                    |
-| `GET /api/trees/:treeId/graph`        | viewer | Compact copy of every person and family (#58)              |
-| `GET /api/trees/:treeId/people/:id`   | viewer | One full person (#59)                                      |
-| `GET /api/trees/:treeId/families/:id` | viewer | One full family (#59)                                      |
-| `GET /api/trees/:treeId/sources/:id`  | viewer | One full source (#59)                                      |
-| `GET /api/trees/:treeId/sources`      | viewer | Every source's ID and title, for choosing a citation (#59) |
-| `POST /api/trees/:treeId/changes`     | editor | Creates, updates and deletes, applied atomically (#60)     |
-| `POST /api/trees/:treeId/imports`     | owner  | Starts an import and returns an upload link (#61)          |
-| `GET /api/trees/:treeId/imports/:id`  | owner  | An import's state and report (#61)                         |
-| `POST /api/trees/:treeId/exports`     | viewer | Writes a GEDCOM file and returns a download link (#64)     |
-| `POST /api/trees/:treeId/clear`       | owner  | Deletes every person, family, source and import (#63)      |
+| Route                                 | Role   | Does                                                          |
+| ------------------------------------- | ------ | ------------------------------------------------------------- |
+| `GET /api/health`                     | none   | Liveness check, the only route open without signing in        |
+| `GET /api/me`                         | any    | The caller's user ID and trees (exists)                       |
+| `GET /api/trees/:treeId/graph`        | viewer | Compact copy of every person and family (#58)                 |
+| `GET /api/trees/:treeId/people/:id`   | viewer | One full person (#59)                                         |
+| `GET /api/trees/:treeId/families/:id` | viewer | One full family (#59)                                         |
+| `GET /api/trees/:treeId/sources/:id`  | viewer | One full source (#59)                                         |
+| `GET /api/trees/:treeId/sources`      | viewer | Every source's ID and title, for choosing a citation (#59)    |
+| `POST /api/trees/:treeId/changes`     | editor | Creates, updates and deletes, applied atomically (#60)        |
+| `POST /api/trees/:treeId/imports`     | owner  | Starts an import and returns an upload link (#61)             |
+| `GET /api/trees/:treeId/imports/:id`  | owner  | An import's state and report (#61)                            |
+| `POST /api/trees/:treeId/exports`     | viewer | Writes a GEDCOM file and returns a download link (#64)        |
+| `POST /api/trees/:treeId/clears`      | owner  | Starts deleting every person, family, source and import (#63) |
+| `GET /api/trees/:treeId/clears/:id`   | owner  | A clear's state and counts (#63)                              |
 
 Roles are ordered: an owner can do everything an editor can, and an editor everything a viewer can. Any member may export, because members can already see everything. Member management (Milestone 5) and tree settings such as the home person (Milestone 4) will follow the same pattern.
 
@@ -67,7 +68,7 @@ Every error is JSON with a stable `error` code, which the web app turns into wor
 | 403    | `forbidden`                                                 | Not a member of the tree, or the role is too low                                            |
 | 404    | `not_found`                                                 | No such route or record in this tree                                                        |
 | 409    | `conflict`                                                  | A version is stale, a record to create exists, or a referenced record has gone: `conflicts` |
-| 409    | `tree_not_empty`, `import_in_progress`                      | Import into a tree with records; edit, clear or import while an import runs                 |
+| 409    | `tree_not_empty`, `import_in_progress`, `clear_in_progress` | Import into a tree with records; edit, clear or import while an import or a clear runs      |
 | 413    | `request_too_large`, `record_too_large`, `change_too_large` | See [Limits](#limits)                                                                       |
 | 500    | `internal_error`                                            | Anything unexpected; details only in logs, by error type                                    |
 
@@ -145,7 +146,7 @@ One private S3 bucket, `<project>-<env>-transfers-<account ID>`, holds uploads u
 1. The owner calls `POST /imports` with the file's size in bytes. The API refuses with 409 when the tree has any person, family, source or record kept raw (`tree_not_empty`) or another import is waiting or running (`import_in_progress`).
 2. The API writes an `IMPORT#<id>` job in state `waiting` and returns a presigned POST to `imports/<treeId>/<importId>`. The link expires after 15 minutes and limits the size to the stated one, at most 20 MB.
 3. The browser uploads the file straight to S3, so it never passes through API Gateway.
-4. The upload starts the import Lambda function. It moves the job from `waiting` to `running` with a conditional write, so a repeated S3 event does nothing. In the same transaction it marks `META` with the import ID and the time the mark lapses, the function's timeout of 5 minutes away, so edits (409 `import_in_progress`) and clears wait, and a run that dies can't block the tree. If another run's mark still holds, the job fails with `tree_not_empty`, as the tree won't be empty.
+4. The upload starts the import Lambda function. It moves the job from `waiting` to `running` with a conditional write, so a repeated S3 event does nothing. In the same transaction it marks `META` with the import ID, the kind of job and the time the mark lapses, the function's timeout of 5 minutes away, so edits (409 `import_in_progress`) and clears wait, and a run that dies can't block the tree. If another run's mark still holds, the job fails with `tree_not_empty`, as the tree won't be empty.
 5. It reads and imports the file with `packages/gedcom` and checks the tree is still empty. It writes the people, families and sources in batches, and the records the model doesn't hold, such as repositories and submitters (ADR 0008), as `RAW#<number>` items in file order for export. Then, in one transaction, it marks the job `done` with its counts and report, clears the running mark and increases the tree version.
 6. On failure it deletes the records it wrote, marks the job `failed` with a code, clears the running mark and increases the tree version, so browsers that saw part of the import load the graph again.
 7. It deletes the uploaded file when it finishes.
@@ -156,7 +157,17 @@ The report is `ImportReport` from `packages/gedcom`: counts, warning and problem
 
 **Export** (#64): `POST /exports` reads every record, including those kept raw, writes GEDCOM 5.5.1 to `exports/<treeId>/<exportId>.ged`, and answers 200 with a presigned GET link that expires after 15 minutes, the file name and the expiry. The file name, the tree's name and the date made safe for file systems, is set as the object's `Content-Disposition` when it is written, so it isn't part of the link. The file goes through S3 because Lambda responses are capped at 6 MB. Records are written in the order of their GEDCOM IDs, so a file exported again keeps the order of the one imported, with records made in the app after them. Exports run within the request, so they must finish inside the API function's 10 seconds. At 512 MB, 10,000 people and 5,000 families timed out in dev: reading the records takes most of the time, and the function had about a third of a CPU for decoding, sorting and writing. The function now has 1024 MB, and the sort shares one collator.
 
-**Clear** (#63): `POST /clear` with `{ "confirm": "<the tree's exact name>" }` deletes every person, family, source, record kept raw and import job in batches, then increases the tree version, even if it fails partway. It keeps the tree's `META` item and its members, and refuses with 409 while an import runs; a job still waiting for its upload is deleted, and its upload is then skipped. It runs within the request, deleting in parallel batches: 10,000 records take about 2 seconds, well inside the API function's 10 seconds. An edit saved at the same moment may survive a clear; nothing locks the tree. Point-in-time recovery is the safety net for a mistaken clear.
+**Clear** (#63), in the background, as an import runs:
+
+1. The owner calls `POST /clears` with `{ "confirm": "<the tree's exact name>" }`. In one transaction, the API stores a `CLEAR#<id>` job as `running` and marks `META` with the job's ID, the kind of job and the time the mark lapses, 5 minutes away, as an import does. It refuses with 409 `import_in_progress` or `clear_in_progress` while another job's mark holds.
+2. It invokes the clear Lambda function asynchronously with only the tree and job IDs, and answers 202 with the job. If Lambda refuses the event, the job fails with `internal_error` and the tree is freed.
+3. The function deletes every person, family, source, record kept raw and import job, two batches at a time, retrying throttled items. It keeps the tree's `META` item, its members and clear jobs. A job still waiting for its upload is deleted, and its upload is then skipped.
+4. In one transaction, it marks the job `done` with how many of each kind it deleted, clears the mark and increases the tree version.
+5. It stops 20 seconds before the function's 5-minute timeout and fails the job with `timed_out`, and fails it with `internal_error` on any other error; either way it clears the mark and increases the tree version, so browsers load what is left. The owner can clear again.
+
+While a clear runs, edits and new imports are refused with 409 `clear_in_progress`; members can still read the graph and export. Lambda retries a failed run twice; a run for a job that isn't running, or arrives after the timeout, does nothing. `GET /clears/:id` reports a job still `running` past the timeout as failed with `timed_out`, and DynamoDB deletes the job 30 days after it started. Point-in-time recovery is the safety net for a mistaken clear.
+
+The clear ran within the request at first, but one tree is one DynamoDB partition, which takes about 1,000 writes a second: in dev, clearing 10,000 people and 5,000 families was throttled after about 2,000 deletes, and can't fit in the API function's 10 seconds at any speed. The clear function has its own role, with only the table, so the API's role gains only `lambda:InvokeFunction` on it. The permissions boundary allows invoking the environment's own functions for this.
 
 ### Limits
 
@@ -168,11 +179,11 @@ The report is `ImportReport` from `packages/gedcom`: counts, warning and problem
 | GEDCOM upload              | 20 MB                                                                         | Refused by S3; the job fails with `file_too_large` if it gets through |
 | API function's run time    | 10 seconds, under API Gateway's 30, with 1024 MB                              | API Gateway's own timeout error                                       |
 
-The graph, exports and clears must handle a 10,000-person tree within the API function's 10 seconds, and the graph must stay well under 6 MB. The API compresses the graph itself, because CloudFront doesn't compress uncached responses. Imports run in the background with a timeout of 5 minutes.
+The graph and exports must handle a 10,000-person tree within the API function's 10 seconds, and clears within the clear function's 5 minutes, and the graph must stay well under 6 MB. The API compresses the graph itself, because CloudFront doesn't compress uncached responses. Imports run in the background with a timeout of 5 minutes.
 
 ### Schemas
 
-Request and response schemas are Zod schemas in `packages/domain`, alongside `me.ts`, so the API validates requests and the web app checks responses with the same definitions. Each issue adds those for its routes: the error body and `changes` (#60), the graph (#58), records and the source list (#59), import jobs (#61), exports (#64) and clear (#63). An OpenAPI document can be generated from them later; the web app doesn't need one while it shares the schemas.
+Request and response schemas are Zod schemas in `packages/domain`, alongside `me.ts`, so the API validates requests and the web app checks responses with the same definitions. Each issue adds those for its routes: the error body and `changes` (#60), the graph (#58), records and the source list (#59), import jobs (#61), exports (#64) and clear jobs (#63). An OpenAPI document can be generated from them later; the web app doesn't need one while it shares the schemas.
 
 ### Logging
 
@@ -186,6 +197,6 @@ The API logs the route, status, tree ID, user ID, counts, durations and error co
 - Deleting a source cited by roughly a hundred records, or a person in that many families, doesn't fit in one transaction and is refused with 413 `change_too_large`. If a real tree needs it, cascades can move to several transactions.
 - A retried request whose first answer was lost gets 409, and the web app reloads the record.
 - A page reload always downloads the graph, in exchange for keeping family data out of the browser's disk cache.
-- Members can briefly see a partial tree while an import runs. Imports only go into an empty tree; merging comes after launch.
+- Members can briefly see a partial tree while an import or a clear runs. Imports only go into an empty tree; merging comes after launch.
 - The API function has 1024 MB, not the 512 MB it started with, for the CPU that comes with it. Lambda charges by memory and time, so a request that finishes in half the time costs about the same.
 - #61 names the bucket `uploads`; it is `transfers` here, because exports share it, with the account ID added when #61 was built.

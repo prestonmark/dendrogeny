@@ -2,6 +2,9 @@ import { S3Client } from '@aws-sdk/client-s3'
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { serve } from '@hono/node-server'
 import { createApp } from '../app.ts'
+import { createDynamoClearRepository } from '../clear/dynamodb.ts'
+import type { ClearRequest } from '../clear/event.ts'
+import { runClear } from '../clear/run.ts'
 import type { ExportStore } from '../exports/files.ts'
 import { createS3ExportStore } from '../exports/files.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
@@ -29,12 +32,17 @@ export type LocalExportFiles = Map<string, { bytes: Uint8Array; fileName: string
 export interface LocalAppOptions {
   /** Where exports go; tests pass their own to read them. */
   exportFiles?: LocalExportFiles
+  /**
+   * Starts a stored clear job. By default the clear runs within the request, so the job is
+   * done when the response comes; tests pass their own to see it running.
+   */
+  startClear?: (request: ClearRequest) => Promise<void>
 }
 
 /** The same app as Lambda runs, but signing callers in with the test header. */
 export function createLocalApp(
   { client, tableName }: LocalTable,
-  { exportFiles = new Map() }: LocalAppOptions = {},
+  { exportFiles = new Map(), startClear }: LocalAppOptions = {},
 ) {
   const s3 = new S3Client({
     region: 'us-east-2',
@@ -49,13 +57,20 @@ export function createLocalApp(
     },
     signDownload: (key, expiresInSeconds) => signer.signDownload(key, expiresInSeconds),
   }
+  const records = createDynamoRecordRepository({ client, tableName })
+  const clears = createDynamoClearRepository({ client, tableName })
+  const runInRequest = async (request: ClearRequest) => {
+    await runClear({ records, clears }, request)
+  }
   return createApp({
     memberships: createDynamoMembershipRepository({ client, tableName }),
-    records: createDynamoRecordRepository({ client, tableName }),
+    records,
     trees: createDynamoTreeRepository({ client, tableName }),
     imports: createDynamoImportRepository({ client, tableName }),
     uploads: createS3UploadSigner({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET }),
     exportStore,
+    clears,
+    clearStarter: { start: startClear ?? runInRequest },
     getClaims: readTestSignIn,
   })
 }

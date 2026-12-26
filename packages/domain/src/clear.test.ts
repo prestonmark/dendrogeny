@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clearTreeRequestSchema, clearTreeResponseSchema } from './clear.ts'
+import { clearJobSchema, clearTreeRequestSchema } from './clear.ts'
 
 describe('clearTreeRequestSchema', () => {
   it("accepts the tree's name as confirmation, exactly as given", () => {
@@ -24,20 +24,36 @@ describe('clearTreeRequestSchema', () => {
   })
 })
 
-describe('clearTreeResponseSchema', () => {
-  it('gives the new tree version and how many of each kind were deleted', () => {
-    const response = {
-      treeVersion: 8,
-      deleted: { people: 40, families: 15, sources: 3, rawRecords: 2, imports: 1 },
-    }
-    expect(clearTreeResponseSchema.parse(response)).toEqual(response)
+describe('clearJobSchema', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const startedAt = '2026-12-26T10:00:00.000Z'
+  const finishedAt = '2026-12-26T10:00:20.000Z'
+  const deleted = { people: 40, families: 15, sources: 3, rawRecords: 2, imports: 1 }
+
+  it('describes a running clear by when it started', () => {
+    const job = { id, state: 'running', startedAt }
+    expect(clearJobSchema.parse(job)).toEqual(job)
   })
 
-  it('refuses negative counts', () => {
-    const response = {
-      treeVersion: 8,
-      deleted: { people: -1, families: 0, sources: 0, rawRecords: 0, imports: 0 },
-    }
-    expect(clearTreeResponseSchema.safeParse(response).success).toBe(false)
+  it('describes a finished clear with how many of each kind it deleted', () => {
+    const job = { id, state: 'done', startedAt, finishedAt, deleted }
+    expect(clearJobSchema.parse(job)).toEqual(job)
+  })
+
+  it.each(['timed_out', 'internal_error'])('describes a clear that failed with %s', (failure) => {
+    const job = { id, state: 'failed', startedAt, finishedAt, failure }
+    expect(clearJobSchema.parse(job)).toEqual(job)
+  })
+
+  it.each([
+    ['a waiting state, which clears never have', { id, state: 'waiting', startedAt }],
+    ['an unknown failure', { id, state: 'failed', startedAt, finishedAt, failure: 'oops' }],
+    ['a finished clear without counts', { id, state: 'done', startedAt, finishedAt }],
+    [
+      'negative counts',
+      { id, state: 'done', startedAt, finishedAt, deleted: { ...deleted, people: -1 } },
+    ],
+  ])('refuses %s', (_, job) => {
+    expect(clearJobSchema.safeParse(job).success).toBe(false)
   })
 })

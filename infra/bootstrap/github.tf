@@ -126,6 +126,14 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["${local.arn_prefix.sqs}:${each.value}-*", "${local.arn_prefix.sns}:${each.value}-*"]
   }
 
+  # The API starts background functions, such as the clear function, asynchronously. Each
+  # role's own policy names the functions it may invoke.
+  statement {
+    sid       = "InvokeOwnFunctions"
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["${local.arn_prefix.lambda}:function:${each.value}-*"]
+  }
+
   statement {
     sid       = "Tracing"
     actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
