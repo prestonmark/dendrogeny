@@ -1,0 +1,82 @@
+import { getRouteApi, Link, Outlet } from '@tanstack/react-router'
+import { ApiError } from '../api.ts'
+import { Header, Main, SitePage } from '../shell/Header.tsx'
+import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
+import { useGraph, useMe } from '../shell/queries.ts'
+import { Footer } from '../shell/SignInGate.tsx'
+import { Status } from '../ui.tsx'
+import { TreeContext } from './tree-context.tsx'
+
+const route = getRouteApi('/_app/trees/$treeId')
+
+/**
+ * Every page in a tree: the header with the tree's name, search and menu, and the tree's
+ * graph, loaded once and shared by the pages under it (ADR 0010).
+ */
+export function TreeLayout() {
+  const { treeId } = route.useParams()
+  const me = useMe()
+  const tree = me.data?.trees.find((candidate) => candidate.treeId === treeId)
+  const graph = useGraph(treeId, tree !== undefined)
+
+  if (me.isPending) {
+    return (
+      <SitePage>
+        <Status>Loading the tree…</Status>
+      </SitePage>
+    )
+  }
+  if (me.isError) {
+    return (
+      <SitePage>
+        <LoadError error={me.error} what="your trees" onRetry={() => void me.refetch()} />
+      </SitePage>
+    )
+  }
+  const refused = graph.error instanceof ApiError && graph.error.status === 403
+  if (!tree || refused) return <TreeNotFound />
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <Header
+        tree={tree}
+        brand={
+          <Link to="/trees/$treeId" params={{ treeId }} className="hover:underline">
+            {tree.name}
+          </Link>
+        }
+      />
+      <Main>
+        {graph.data ? (
+          // A failed check in the background keeps showing the copy already loaded.
+          <TreeContext.Provider value={{ tree, graph: graph.data }}>
+            <Outlet />
+          </TreeContext.Provider>
+        ) : graph.isError ? (
+          <LoadError error={graph.error} what="the tree" onRetry={() => void graph.refetch()} />
+        ) : (
+          <Status>Loading the tree…</Status>
+        )}
+      </Main>
+      <div className="mx-auto w-full max-w-5xl px-4 pb-4 sm:px-6">
+        <Footer />
+      </div>
+    </div>
+  )
+}
+
+/** The same for a tree that doesn't exist and one the person isn't in, as the API answers. */
+function TreeNotFound() {
+  usePageTitle('Tree not found')
+  return (
+    <SitePage>
+      <PageHeading>Tree not found</PageHeading>
+      <p className="text-stone-600">
+        This tree doesn&apos;t exist, or you aren&apos;t a member of it.
+      </p>
+      <Link to="/" className="self-start text-stone-900 underline underline-offset-2">
+        Your trees
+      </Link>
+    </SitePage>
+  )
+}

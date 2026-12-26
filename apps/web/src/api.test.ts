@@ -1,3 +1,4 @@
+import type { TreeGraph } from '@dendrogeny/domain'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, createApi } from './api.ts'
 
@@ -174,6 +175,55 @@ describe('startClear and fetchClear', () => {
     await expect(
       createApi(fetchFn).startClear('token-1', TREE, 'Ash Family'),
     ).rejects.toMatchObject({ status: 409, code: 'import_in_progress' })
+  })
+})
+
+describe('fetchGraph', () => {
+  const graph: TreeGraph = {
+    treeVersion: 7,
+    people: [{ id: '33333333-3333-4333-8333-333333333331', sex: 'female', name: 'Ivy Larkspur' }],
+    families: [],
+  }
+
+  it('fetches the graph with the access token, and no If-None-Match the first time', async () => {
+    const fetchFn = fakeFetch(Response.json(graph, { headers: { ETag: 'W/"7"' } }))
+    expect(await createApi(fetchFn).fetchGraph('token-1', TREE)).toEqual(graph)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/graph`)
+    expect(init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it('asks whether the copy it has is still current, and keeps that copy on 304', async () => {
+    const fetchFn = fakeFetch(new Response(null, { status: 304 }))
+    const known = { ...graph }
+    expect(await createApi(fetchFn).fetchGraph('token-1', TREE, known)).toBe(known)
+    expect(requestOf(fetchFn).init.headers).toEqual({
+      Authorization: 'Bearer token-1',
+      'If-None-Match': 'W/"7"',
+    })
+  })
+
+  it('returns the newer graph when the tree has changed', async () => {
+    const newer = { ...graph, treeVersion: 8 }
+    const fetchFn = fakeFetch(Response.json(newer))
+    expect(await createApi(fetchFn).fetchGraph('token-1', TREE, graph)).toEqual(newer)
+  })
+
+  it('fails when the graph has the wrong shape', async () => {
+    const fetchFn = fakeFetch(Response.json({ ...graph, people: 'none' }))
+    await expect(createApi(fetchFn).fetchGraph('token-1', TREE)).rejects.toThrow(
+      /unexpected response/,
+    )
+  })
+
+  it("fails with the status when the API refuses, as for a tree that isn't yours", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'forbidden' }, { status: 403 }))
+    const error: unknown = await createApi(fetchFn)
+      .fetchGraph('token-1', TREE)
+      .catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(403)
+    expect((error as ApiError).code).toBe('forbidden')
   })
 })
 

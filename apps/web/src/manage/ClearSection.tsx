@@ -23,6 +23,8 @@ export interface ClearSectionProps {
   treeName: string
   /** How long to wait between checks on the job. */
   pollMs?: number
+  /** Called once when a clear finishes, done or failed, as either changes the tree. */
+  onTreeChanged?: () => void
 }
 
 /**
@@ -35,6 +37,7 @@ export function ClearSection({
   treeId,
   treeName,
   pollMs = 2000,
+  onTreeChanged,
 }: ClearSectionProps) {
   const [state, setState] = useState<State>({ kind: 'confirming' })
   const [typed, setTyped] = useState('')
@@ -69,6 +72,7 @@ export function ClearSection({
         return
       }
       if (!isAlive()) return
+      if (job.state === 'done' || job.state === 'failed') onTreeChanged?.()
       if (job.state === 'done') {
         setTyped('')
         setState({ kind: 'confirming', deleted: job.deleted })

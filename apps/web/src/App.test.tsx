@@ -1,25 +1,37 @@
-import type { Me } from '@dendrogeny/domain'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { Me, TreeGraph } from '@dendrogeny/domain'
+import { focusManager } from '@tanstack/react-query'
+import { createMemoryHistory } from '@tanstack/react-router'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api } from './api.ts'
-import { App, LINKING_RETRY_KEY } from './App.tsx'
+import { App, LINKING_RETRY_KEY, RETURN_PATH_KEY } from './App.tsx'
 import type { AuthClient, SignedInUser } from './auth/auth-client.ts'
-import { fakeApi as fakeTreeApi, inTurn } from './testing/fake-api.ts'
+import { createQueryClient } from './query-client.ts'
+import {
+  CHILD,
+  clearJobs,
+  EMPTY_GRAPH,
+  fakeApi,
+  GRAPH,
+  inTurn,
+  pending,
+  UNNAMED,
+} from './testing/fake-api.ts'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  focusManager.setFocused(undefined)
+})
 
 const SITE = 'Example Family Tree'
 const CONTACT = 'privacy@example.com'
 const USER: SignedInUser = { email: 'person@example.com', accessToken: 'access-token-1' }
 const PASSKEY_URL = 'https://auth.example.com/passkeys/add?client_id=c&redirect_uri=r'
-const ME: Me = {
-  userId: 'user-1',
-  trees: [
-    { treeId: 'tree-a', name: 'Ash Family', role: 'owner' },
-    { treeId: 'tree-b', name: 'Birch Family', role: 'viewer' },
-  ],
-}
+const OWNED = { treeId: 'tree-a', name: 'Ash Family', role: 'owner' } as const
+const VIEWED = { treeId: 'tree-b', name: 'Birch Family', role: 'viewer' } as const
+const ME: Me = { userId: 'user-1', trees: [OWNED, VIEWED] }
+const ONE_TREE: Me = { userId: 'user-1', trees: [VIEWED] }
 
 function fakeAuth(user: SignedInUser | null = null) {
   return {
@@ -31,8 +43,13 @@ function fakeAuth(user: SignedInUser | null = null) {
   }
 }
 
-function fakeApi(...results: (Me | Error)[]) {
-  return fakeTreeApi({ fetchMe: vi.fn<Api['fetchMe']>(inTurn(...results)) })
+/** An API that answers /api/me and the graph with the results given in turn. */
+function treeApi({
+  me = [ME],
+  graph = [GRAPH],
+  ...overrides
+}: { me?: (Me | Error)[]; graph?: (TreeGraph | Error)[] } & Partial<Api> = {}) {
+  return fakeApi({ fetchMe: inTurn(...me), fetchGraph: inTurn(...graph), ...overrides })
 }
 
 function memoryStore(initial: Record<string, string> = {}) {
@@ -47,31 +64,39 @@ function memoryStore(initial: Record<string, string> = {}) {
 
 function renderApp({
   path = '/',
-  auth = fakeAuth(),
-  api = fakeApi(ME),
-  retryStore = memoryStore(),
+  auth = fakeAuth(USER),
+  api = treeApi(),
+  sessionStore = memoryStore(),
   strict = false,
 }: {
   path?: string
   auth?: ReturnType<typeof fakeAuth>
   api?: ReturnType<typeof fakeApi>
-  retryStore?: ReturnType<typeof memoryStore>
+  sessionStore?: ReturnType<typeof memoryStore>
   strict?: boolean
 } = {}) {
-  const replaceUrl = vi.fn<(path: string) => void>()
+  const history = createMemoryHistory({ initialEntries: [path] })
+  const queryClient = createQueryClient({ retry: false })
   const app = (
     <App
       siteName={SITE}
       contactEmail={CONTACT}
       auth={auth}
       api={api}
-      url={new URL(path, 'https://site.example.com')}
-      replaceUrl={replaceUrl}
-      retryStore={retryStore}
+      history={history}
+      sessionStore={sessionStore}
+      queryClient={queryClient}
     />
   )
   render(strict ? <StrictMode>{app}</StrictMode> : app)
-  return { auth, api, replaceUrl, retryStore }
+  return { auth, api, history, sessionStore, queryClient }
+}
+
+const pageHeading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name })
+
+function openMenu() {
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  return screen.getByRole('navigation', { name: 'Menu' })
 }
 
 /** The query string Cognito sends back when the pre-sign-up trigger rejects a sign-in. */
@@ -84,24 +109,35 @@ function callbackError(description: string) {
 
 describe('signed out', () => {
   it('shows a welcome and a sign-in button that starts sign-in', async () => {
-    const { auth } = renderApp()
-    expect(screen.getByRole('heading', { level: 1, name: SITE })).toBeDefined()
+    const { auth, api } = renderApp({ auth: fakeAuth() })
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
+    expect(screen.getByRole('heading', { level: 1, name: SITE })).toBeDefined()
     expect(screen.getByText(/Only invited people can sign in/)).toBeDefined()
     expect(auth.signIn).toHaveBeenCalledTimes(1)
+    expect(api.fetchMe).not.toHaveBeenCalled()
+    expect(document.title).toBe(SITE)
   })
 
   it('links to the privacy policy', async () => {
-    renderApp()
+    renderApp({ auth: fakeAuth() })
     await screen.findByRole('button', { name: 'Sign in' })
     expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
+  })
+
+  it('shows the welcome at any address, and remembers it for after signing in', async () => {
+    const path = `/trees/tree-a/people/${CHILD}`
+    const { auth, api, sessionStore } = renderApp({ path, auth: fakeAuth() })
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
+    expect(sessionStore.values.get(RETURN_PATH_KEY)).toBe(path)
+    expect(auth.signIn).toHaveBeenCalledTimes(1)
+    expect(api.fetchGraph).not.toHaveBeenCalled()
   })
 })
 
 describe('the privacy policy', () => {
-  it('shows the site name and contact address without signing in or calling the API', () => {
-    const { auth, api } = renderApp({ path: '/privacy' })
-    expect(screen.getByRole('heading', { level: 1, name: 'Privacy' })).toBeDefined()
+  it('shows the site name and contact address without signing in or calling the API', async () => {
+    const { auth, api } = renderApp({ path: '/privacy', auth: fakeAuth() })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' })).toBeDefined()
     expect(screen.getByText(/Last updated \d{1,2} \w+ \d{4}/)).toBeDefined()
     expect(screen.getByText(new RegExp(`^${SITE} is a private family tree`))).toBeDefined()
     expect(screen.getByRole('link', { name: CONTACT }).getAttribute('href')).toBe(
@@ -110,10 +146,12 @@ describe('the privacy policy', () => {
     expect(auth.getUser).not.toHaveBeenCalled()
     expect(auth.completeSignIn).not.toHaveBeenCalled()
     expect(api.fetchMe).not.toHaveBeenCalled()
+    expect(document.title).toBe(`Privacy · ${SITE}`)
   })
 
-  it('covers what the Google consent screen and the issue require', () => {
-    renderApp({ path: '/privacy' })
+  it('covers what the Google consent screen and the issue require', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
     for (const heading of [
       'What we keep',
       'Signing in with Google',
@@ -126,92 +164,308 @@ describe('the privacy policy', () => {
     expect(screen.getByText(/no ads, no analytics and no tracking cookies/)).toBeDefined()
   })
 
-  it('links back to the home page', () => {
-    renderApp({ path: '/privacy' })
-    expect(screen.getByRole('link', { name: `Back to ${SITE}` }).getAttribute('href')).toBe('/')
+  it('links back to the home page', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    expect(
+      (await screen.findByRole('link', { name: `Back to ${SITE}` })).getAttribute('href'),
+    ).toBe('/')
   })
 })
 
-describe('signed in', () => {
-  it('greets the user and lists their trees and roles', async () => {
-    const { api } = renderApp({ auth: fakeAuth(USER) })
-    expect(await screen.findByRole('heading', { name: 'Hello, person@example.com' })).toBeDefined()
-    const items = await screen.findAllByRole('listitem')
+describe('the list of trees', () => {
+  it('lists each tree with its role, linking to the tree, and to Manage for owners', async () => {
+    const { api } = renderApp()
+    await pageHeading('Your family trees')
+    const list = await screen.findByRole('list', { name: 'Your family trees' })
+    const items = within(list).getAllByRole('listitem')
     expect(items.map((item) => item.textContent)).toEqual([
       'Ash FamilyOwnerManage',
       'Birch FamilyViewer',
     ])
-    expect(api.fetchMe).toHaveBeenCalledWith('access-token-1')
+    expect(within(list).getByRole('link', { name: 'Ash Family' }).getAttribute('href')).toBe(
+      '/trees/tree-a',
+    )
+    expect(within(list).getByRole('link', { name: 'Manage Ash Family' }).getAttribute('href')).toBe(
+      '/trees/tree-a/manage',
+    )
+    expect(within(list).queryByRole('link', { name: 'Manage Birch Family' })).toBeNull()
+    expect(screen.getByText('Signed in as person@example.com')).toBeDefined()
+    expect(api.fetchMe).toHaveBeenCalledWith(USER.accessToken)
+    expect(api.fetchGraph).not.toHaveBeenCalled()
+    expect(document.title).toBe(`Your trees · ${SITE}`)
+  })
+
+  it('goes straight to the tree when there is only one, replacing the address', async () => {
+    const { api, history } = renderApp({ api: treeApi({ me: [ONE_TREE] }) })
+    await pageHeading('Family tree')
+    expect(history.location.pathname).toBe('/trees/tree-b')
+    expect(history.length).toBe(1)
+    expect(api.fetchGraph).toHaveBeenCalledWith(USER.accessToken, 'tree-b', undefined)
   })
 
   it('says so when the user belongs to no tree', async () => {
-    renderApp({ auth: fakeAuth(USER), api: fakeApi({ userId: 'user-1', trees: [] }) })
+    renderApp({ api: treeApi({ me: [{ userId: 'user-1', trees: [] }] }) })
     expect(await screen.findByText(/haven't been added to a family tree yet/)).toBeDefined()
   })
 
   it("links to Cognito's page for adding a passkey", async () => {
-    renderApp({ auth: fakeAuth(USER) })
-    const link = await screen.findByRole('link', { name: 'Add a passkey' })
+    renderApp()
+    await pageHeading('Your family trees')
+    const link = screen.getByRole('link', { name: 'Add a passkey' })
     expect(link.getAttribute('href')).toBe(PASSKEY_URL)
   })
 
+  it("doesn't say who is signed in when the token has no email", async () => {
+    renderApp({ auth: fakeAuth({ email: undefined, accessToken: 't' }) })
+    await pageHeading('Your family trees')
+    expect(screen.queryByText(/Signed in as/)).toBeNull()
+  })
+
   it('links to the privacy policy', async () => {
-    renderApp({ auth: fakeAuth(USER) })
-    await screen.findByRole('heading', { name: 'Hello, person@example.com' })
+    renderApp()
+    await pageHeading('Your family trees')
     expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
   })
+})
 
-  it('signs out', async () => {
-    const { auth } = renderApp({ auth: fakeAuth(USER) })
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
-    expect(auth.signOut).toHaveBeenCalledTimes(1)
+describe("a tree's header and menu", () => {
+  it("names the tree, linking to the tree's home", async () => {
+    renderApp({ path: `/trees/tree-a/people/${CHILD}` })
+    await pageHeading('Wren Larkspur')
+    const banner = screen.getByRole('banner')
+    expect(within(banner).getByRole('link', { name: 'Ash Family' }).getAttribute('href')).toBe(
+      '/trees/tree-a',
+    )
   })
 
-  it('greets without an email when the token has none', async () => {
-    renderApp({ auth: fakeAuth({ email: undefined, accessToken: 't' }) })
-    expect(await screen.findByRole('heading', { name: 'Hello' })).toBeDefined()
+  it('offers an owner their trees, Manage, a passkey and signing out', async () => {
+    renderApp({ path: '/trees/tree-a' })
+    await pageHeading('Family tree')
+    const button = screen.getByRole('button', { name: 'Menu' })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    const menu = openMenu()
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(within(menu).getByRole('link', { name: 'Your trees' }).getAttribute('href')).toBe('/')
+    expect(within(menu).getByRole('link', { name: 'Manage this tree' }).getAttribute('href')).toBe(
+      '/trees/tree-a/manage',
+    )
+    expect(within(menu).getByRole('link', { name: 'Add a passkey' }).getAttribute('href')).toBe(
+      PASSKEY_URL,
+    )
+    expect(within(menu).getByRole('button', { name: 'Sign out' })).toBeDefined()
+  })
+
+  it("doesn't offer Manage to a viewer, or Your trees to someone with one tree", async () => {
+    renderApp({ path: '/trees/tree-b', api: treeApi({ me: [ONE_TREE] }) })
+    await pageHeading('Family tree')
+    const menu = openMenu()
+    expect(within(menu).queryByRole('link', { name: 'Manage this tree' })).toBeNull()
+    expect(within(menu).queryByRole('link', { name: 'Your trees' })).toBeNull()
+  })
+
+  it('closes on Escape, returning focus to the menu button', async () => {
+    renderApp({ path: '/trees/tree-a' })
+    await pageHeading('Family tree')
+    const menu = openMenu()
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    expect(screen.queryByRole('navigation', { name: 'Menu' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+  })
+
+  it('signs out, forgetting every tree it loaded', async () => {
+    const { auth, queryClient } = renderApp({ path: '/trees/tree-a' })
+    await pageHeading('Family tree')
+    fireEvent.click(within(openMenu()).getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => {
+      expect(auth.signOut).toHaveBeenCalledTimes(1)
+    })
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+  })
+})
+
+describe("loading a tree's graph", () => {
+  it('says the tree is loading', async () => {
+    renderApp({ path: '/trees/tree-a', api: treeApi({ fetchGraph: () => pending() }) })
+    expect((await screen.findByText('Loading the tree…')).getAttribute('role')).toBe('status')
+  })
+
+  it('loads it once and shares it between pages', async () => {
+    const { api } = renderApp({ path: `/trees/tree-a/people/${CHILD}` })
+    await pageHeading('Wren Larkspur')
+    const link = screen.getByRole('link', { name: 'Show in tree' })
+    expect(link.getAttribute('href')).toBe(`/trees/tree-a?person=${CHILD}`)
+    fireEvent.click(link)
+    await pageHeading('Family tree')
+    expect(api.fetchGraph).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks again with the copy it has when the tab regains focus', async () => {
+    const { api } = renderApp({ path: '/trees/tree-a' })
+    await pageHeading('Family tree')
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => {
+      expect(api.fetchGraph).toHaveBeenCalledTimes(2)
+    })
+    expect(api.fetchGraph).toHaveBeenLastCalledWith(USER.accessToken, 'tree-a', GRAPH)
+  })
+
+  it('offers to try again when it fails, and loads it', async () => {
+    const { api } = renderApp({
+      path: '/trees/tree-a',
+      api: treeApi({ graph: [new TypeError('Failed to fetch'), GRAPH] }),
+    })
+    expect((await screen.findByRole('alert')).textContent).toBe("We couldn't load the tree.")
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await pageHeading('Family tree')
+    expect(api.fetchGraph).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks the user to sign in again when the session has ended, and comes back here', async () => {
+    const { auth, sessionStore } = renderApp({
+      path: '/trees/tree-a',
+      api: treeApi({ graph: [new ApiError(401, 'GET graph: 401', 'unauthenticated')] }),
+    })
+    expect((await screen.findByRole('alert')).textContent).toMatch(/session has ended/)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    expect(auth.signIn).toHaveBeenCalledTimes(1)
+    expect(sessionStore.values.get(RETURN_PATH_KEY)).toBe('/trees/tree-a')
+  })
+
+  it("says a tree isn't there, without asking for it, when the user isn't a member", async () => {
+    const { api } = renderApp({ path: '/trees/tree-z' })
+    await pageHeading('Tree not found')
+    expect(screen.getByText("This tree doesn't exist, or you aren't a member of it.")).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Your trees' }).getAttribute('href')).toBe('/')
+    expect(api.fetchGraph).not.toHaveBeenCalled()
+  })
+})
+
+describe('the tree page', () => {
+  it('has a title that names the page, not a person', async () => {
+    renderApp({ path: `/trees/tree-a?person=${CHILD}` })
+    await pageHeading('Family tree')
+    expect(document.title).toBe(`Family tree · ${SITE}`)
+  })
+
+  it("ignores search parameters it can't read", async () => {
+    renderApp({ path: '/trees/tree-a?person=not-an-id&up=many&down=-1' })
+    await pageHeading('Family tree')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says an empty tree is empty, offering its owner an import', async () => {
+    renderApp({ path: '/trees/tree-a', api: treeApi({ graph: [EMPTY_GRAPH] }) })
+    expect(await screen.findByText('This tree is empty.')).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Import a GEDCOM file' }).getAttribute('href')).toBe(
+      '/trees/tree-a/manage',
+    )
+  })
+
+  it("doesn't offer a viewer an import", async () => {
+    renderApp({ path: '/trees/tree-b', api: treeApi({ graph: [EMPTY_GRAPH] }) })
+    expect(await screen.findByText('This tree is empty.')).toBeDefined()
+    expect(screen.queryByRole('link', { name: 'Import a GEDCOM file' })).toBeNull()
+  })
+})
+
+describe('the person page', () => {
+  it("shows the person's name, with a title that doesn't", async () => {
+    renderApp({ path: `/trees/tree-a/people/${CHILD}` })
+    await pageHeading('Wren Larkspur')
+    expect(document.title).toBe(`Person · ${SITE}`)
+  })
+
+  it('says when no name was recorded', async () => {
+    renderApp({ path: `/trees/tree-a/people/${UNNAMED}` })
+    await pageHeading('No name recorded')
+  })
+
+  it('says when no one in the tree has that address', async () => {
+    renderApp({ path: '/trees/tree-a/people/55555555-5555-4555-8555-555555555555' })
+    await pageHeading('Person not found')
+    expect(screen.getByRole('link', { name: 'Back to the tree' }).getAttribute('href')).toBe(
+      '/trees/tree-a',
+    )
+  })
+})
+
+describe('the relationship page', () => {
+  it('is there to be built, with its own title', async () => {
+    renderApp({ path: `/trees/tree-a/relationship?a=${CHILD}&b=nobody` })
+    await pageHeading('How are we related?')
+    expect(document.title).toBe(`Relationship · ${SITE}`)
   })
 })
 
 describe('the page for managing a tree', () => {
-  it('links to it from each tree the user owns, and from no other', async () => {
-    renderApp({ auth: fakeAuth(USER) })
-    const link = await screen.findByRole('link', { name: 'Manage Ash Family' })
-    expect(link.getAttribute('href')).toBe('/trees/tree-a/manage')
-    expect(screen.queryByRole('link', { name: 'Manage Birch Family' })).toBeNull()
-  })
-
-  it('shows the owner the import, export and clear sections for that tree', async () => {
-    renderApp({ path: '/trees/tree-a/manage', auth: fakeAuth(USER) })
-    expect(await screen.findByRole('heading', { level: 2, name: 'Ash Family' })).toBeDefined()
+  it('shows the owner the import, export and clear sections', async () => {
+    renderApp({ path: '/trees/tree-a/manage' })
+    await pageHeading('Manage this tree')
     for (const name of ['Import a GEDCOM file', 'Download a copy', 'Clear the tree']) {
-      expect(screen.getByRole('heading', { level: 3, name })).toBeDefined()
+      expect(screen.getByRole('heading', { level: 2, name })).toBeDefined()
     }
-    expect(screen.getByRole('link', { name: 'Back to your trees' }).getAttribute('href')).toBe('/')
-    expect(screen.queryByRole('heading', { name: 'Your family trees' })).toBeNull()
+    expect(document.title).toBe(`Manage · ${SITE}`)
   })
 
-  it.each([
-    ['a viewer of the tree', '/trees/tree-b/manage'],
-    ['someone outside the tree', '/trees/tree-z/manage'],
-  ])("doesn't show it to %s", async (_, path) => {
-    const api = fakeApi(ME)
-    renderApp({ path, auth: fakeAuth(USER), api })
+  it("doesn't show it to a viewer", async () => {
+    const { api } = renderApp({ path: '/trees/tree-b/manage' })
     expect(
       await screen.findByText("Only the tree's owner can import, export or clear it."),
     ).toBeDefined()
     expect(screen.queryByRole('heading', { name: 'Import a GEDCOM file' })).toBeNull()
-    expect(screen.getByRole('link', { name: 'Back to your trees' })).toBeDefined()
     expect(api.startImport).not.toHaveBeenCalled()
+  })
+
+  it("doesn't show it to someone outside the tree", async () => {
+    renderApp({ path: '/trees/tree-z/manage' })
+    await pageHeading('Tree not found')
+    expect(screen.queryByRole('heading', { name: 'Import a GEDCOM file' })).toBeNull()
+  })
+
+  it('loads the tree again once a clear has finished', async () => {
+    const { api } = renderApp({
+      path: '/trees/tree-a/manage',
+      api: treeApi({
+        graph: [GRAPH, EMPTY_GRAPH],
+        startClear: () => Promise.resolve(clearJobs.running),
+        fetchClear: () => Promise.resolve(clearJobs.done),
+      }),
+    })
+    await pageHeading('Manage this tree')
+    fireEvent.change(screen.getByLabelText("Type the tree's name, Ash Family, to confirm"), {
+      target: { value: 'Ash Family' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the tree' }))
+    await waitFor(() => {
+      expect(api.fetchGraph).toHaveBeenCalledTimes(2)
+    })
   })
 })
 
-describe('API errors', () => {
+describe('moving between pages', () => {
+  it("puts focus on the new page's heading", async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('link', { name: 'Ash Family' }))
+    const heading = await pageHeading('Family tree')
+    expect(document.activeElement).toBe(heading)
+  })
+})
+
+describe('an address that leads nowhere', () => {
+  it.each([['/nowhere'], ['/trees/tree-a/nowhere']])('shows a page not found: %s', async (path) => {
+    renderApp({ path })
+    await pageHeading('Page not found')
+    expect(screen.getByRole('link', { name: 'Your trees' }).getAttribute('href')).toBe('/')
+    expect(document.title).toBe(`Page not found · ${SITE}`)
+  })
+})
+
+describe('API errors loading the trees', () => {
   it('asks the user to sign in again when the API says the session has ended', async () => {
-    const { auth } = renderApp({
-      auth: fakeAuth(USER),
-      api: fakeApi(new ApiError(401, 'GET /api/me: 401')),
-    })
+    const { auth } = renderApp({ api: treeApi({ me: [new ApiError(401, 'GET /api/me: 401')] }) })
     expect((await screen.findByRole('alert')).textContent).toMatch(/session has ended/)
     fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
     expect(auth.signIn).toHaveBeenCalledTimes(1)
@@ -219,8 +473,7 @@ describe('API errors', () => {
 
   it('offers to try again when the trees fail to load, and loads them', async () => {
     const { api } = renderApp({
-      auth: fakeAuth(USER),
-      api: fakeApi(new ApiError(500, 'GET /api/me: 500'), ME),
+      api: treeApi({ me: [new ApiError(500, 'GET /api/me: 500'), ME] }),
     })
     expect((await screen.findByRole('alert')).textContent).toMatch(/couldn't load your trees/)
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -231,19 +484,45 @@ describe('API errors', () => {
 
 describe('the sign-in callback', () => {
   it('finishes sign-in once, even when React runs start-up twice', async () => {
-    const retryStore = memoryStore({ [LINKING_RETRY_KEY]: 'started' })
-    const { auth, replaceUrl } = renderApp({
+    const sessionStore = memoryStore({ [LINKING_RETRY_KEY]: 'started' })
+    const { auth, history } = renderApp({
       path: '/auth/callback?code=abc&state=xyz',
-      retryStore,
+      auth: fakeAuth(),
+      sessionStore,
       strict: true,
     })
-    expect(await screen.findByRole('heading', { name: 'Hello, person@example.com' })).toBeDefined()
+    await pageHeading('Your family trees')
     expect(auth.completeSignIn).toHaveBeenCalledTimes(1)
     expect(auth.completeSignIn).toHaveBeenCalledWith(
-      'https://site.example.com/auth/callback?code=abc&state=xyz',
+      `${window.location.origin}/auth/callback?code=abc&state=xyz`,
     )
-    expect(replaceUrl).toHaveBeenCalledWith('/')
-    expect(retryStore.values.has(LINKING_RETRY_KEY)).toBe(false)
+    expect(history.location.href).toBe('/')
+    expect(sessionStore.values.has(LINKING_RETRY_KEY)).toBe(false)
+  })
+
+  it('returns to the address the user started from, once', async () => {
+    const path = `/trees/tree-a/people/${CHILD}`
+    const sessionStore = memoryStore({ [RETURN_PATH_KEY]: path })
+    const { history } = renderApp({
+      path: '/auth/callback?code=abc&state=xyz',
+      auth: fakeAuth(),
+      sessionStore,
+    })
+    await pageHeading('Wren Larkspur')
+    expect(history.location.href).toBe(path)
+    expect(sessionStore.values.has(RETURN_PATH_KEY)).toBe(false)
+  })
+
+  it('goes home instead of to an address on another site', async () => {
+    const sessionStore = memoryStore({ [RETURN_PATH_KEY]: '//elsewhere.example/' })
+    const { history } = renderApp({
+      path: '/auth/callback?code=abc&state=xyz',
+      auth: fakeAuth(),
+      sessionStore,
+    })
+    await pageHeading('Your family trees')
+    expect(history.location.href).toBe('/')
+    expect(sessionStore.values.has(RETURN_PATH_KEY)).toBe(false)
   })
 
   it('shows a generic message when the code exchange fails, and lets the user try again', async () => {
@@ -260,6 +539,7 @@ describe('the sign-in callback', () => {
   it("shows the sign-in trigger's message for an uninvited Google account", async () => {
     renderApp({
       path: callbackError("PreSignUp failed with error This email address hasn't been invited.. "),
+      auth: fakeAuth(),
     })
     expect((await screen.findByRole('alert')).textContent).toBe(
       "This email address hasn't been invited.",
@@ -268,7 +548,10 @@ describe('the sign-in callback', () => {
   })
 
   it('never shows text from the address bar that the trigger could not have sent', async () => {
-    renderApp({ path: callbackError('PreSignUp failed with error Call 555-0100 now. ') })
+    renderApp({
+      path: callbackError('PreSignUp failed with error Call 555-0100 now. '),
+      auth: fakeAuth(),
+    })
     expect((await screen.findByRole('alert')).textContent).toBe(
       "Sign-in didn't work. Please try again.",
     )
@@ -276,33 +559,35 @@ describe('the sign-in callback', () => {
   })
 
   it('starts sign-in again once after the Google linking error', async () => {
-    const retryStore = memoryStore()
+    const sessionStore = memoryStore()
     const { auth } = renderApp({
       path: callbackError('Already found an entry for username Google_123. '),
-      retryStore,
+      auth: fakeAuth(),
+      sessionStore,
     })
     await vi.waitFor(() => {
       expect(auth.signIn).toHaveBeenCalledTimes(1)
     })
-    expect(retryStore.values.get(LINKING_RETRY_KEY)).toBe('started')
+    expect(sessionStore.values.get(LINKING_RETRY_KEY)).toBe('started')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('shows a friendly message if the linking error happens again', async () => {
-    const retryStore = memoryStore({ [LINKING_RETRY_KEY]: 'started' })
+    const sessionStore = memoryStore({ [LINKING_RETRY_KEY]: 'started' })
     const { auth } = renderApp({
       path: callbackError('Already found an entry for username Google_123. '),
-      retryStore,
+      auth: fakeAuth(),
+      sessionStore,
     })
     expect((await screen.findByRole('alert')).textContent).toMatch(/sign in again/)
     expect(auth.signIn).not.toHaveBeenCalled()
-    expect(retryStore.values.has(LINKING_RETRY_KEY)).toBe(false)
+    expect(sessionStore.values.has(LINKING_RETRY_KEY)).toBe(false)
   })
 
   it('goes home when Cognito sends back neither a code nor an error', async () => {
-    const { auth, replaceUrl } = renderApp({ path: '/auth/callback', auth: fakeAuth(USER) })
-    expect(await screen.findByRole('heading', { name: 'Hello, person@example.com' })).toBeDefined()
-    expect(replaceUrl).toHaveBeenCalledWith('/')
+    const { auth, history } = renderApp({ path: '/auth/callback' })
+    await pageHeading('Your family trees')
+    expect(history.location.href).toBe('/')
     expect(auth.completeSignIn).not.toHaveBeenCalled()
   })
 })

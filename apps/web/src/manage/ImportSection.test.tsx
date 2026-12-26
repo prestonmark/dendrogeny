@@ -1,6 +1,6 @@
 import { MAX_IMPORT_BYTES, type ImportJob } from '@dendrogeny/domain'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api.ts'
 import {
   fakeApi,
@@ -17,8 +17,17 @@ import { ImportSection } from './ImportSection.tsx'
 afterEach(cleanup)
 
 function setUp(api = fakeApi()) {
-  const view = render(<ImportSection api={api} accessToken={TOKEN} treeId={TREE} pollMs={1} />)
-  return { api, view }
+  const onTreeChanged = vi.fn<() => void>()
+  const view = render(
+    <ImportSection
+      api={api}
+      accessToken={TOKEN}
+      treeId={TREE}
+      pollMs={1}
+      onTreeChanged={onTreeChanged}
+    />,
+  )
+  return { api, view, onTreeChanged }
 }
 
 function gedcomFile(size?: number) {
@@ -195,5 +204,31 @@ describe('an import the API refuses', () => {
     await waitFor(() => {
       expect(importButton()).toBeDefined()
     })
+  })
+})
+
+describe('telling the page the tree changed', () => {
+  it.each([
+    ['done', importJobs.done],
+    ['failed', importJobs.failed('unreadable_file')],
+  ])('happens once when an import finishes %s, so the tree is loaded again', async (_, job) => {
+    const { onTreeChanged } = setUp(importing(importJobs.running, job))
+    choose(gedcomFile())
+    fireEvent.click(importButton())
+    await waitFor(() => {
+      expect(onTreeChanged).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it("doesn't happen when the API refuses the import", async () => {
+    const { onTreeChanged } = setUp(
+      fakeApi({
+        startImport: () => Promise.reject(new ApiError(409, 'busy', 'tree_not_empty')),
+      }),
+    )
+    choose(gedcomFile())
+    fireEvent.click(importButton())
+    await screen.findByRole('alert')
+    expect(onTreeChanged).not.toHaveBeenCalled()
   })
 })

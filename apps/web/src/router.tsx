@@ -1,0 +1,120 @@
+import { recordIdSchema } from '@dendrogeny/domain'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  type RouterHistory,
+} from '@tanstack/react-router'
+import { z } from 'zod'
+import { ManagePage } from './manage/ManagePage.tsx'
+import { PersonPage } from './people/PersonPage.tsx'
+import { PrivacyPolicy } from './PrivacyPolicy.tsx'
+import { RelationshipPage } from './relationship/RelationshipPage.tsx'
+import { NotFound } from './shell/NotFound.tsx'
+import { usePageTitle } from './shell/page.tsx'
+import { useServices } from './shell/services.tsx'
+import { SignInGate } from './shell/SignInGate.tsx'
+import { TreeLayout } from './trees/TreeLayout.tsx'
+import { TreeListPage } from './trees/TreeListPage.tsx'
+import { TreePage } from './trees/TreePage.tsx'
+
+// Routes are defined in code (ADR 0010). Search parameters that can't be read fall back to
+// their defaults, so an old or mistyped address still opens its page.
+
+const personParam = recordIdSchema.optional().catch(undefined)
+
+export const treeSearchSchema = z.object({
+  /** The person the tree is centred on. */
+  person: personParam,
+  /** Generations shown above and below them (#85). */
+  up: z.number().int().min(1).max(10).optional().catch(undefined),
+  down: z.number().int().min(0).max(10).optional().catch(undefined),
+})
+
+export const relationshipSearchSchema = z.object({ a: personParam, b: personParam })
+
+function PrivacyPage() {
+  const { siteName, contactEmail } = useServices()
+  usePageTitle('Privacy')
+  return <PrivacyPolicy siteName={siteName} contactEmail={contactEmail} />
+}
+
+const rootRoute = createRootRoute({ component: Outlet })
+
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/privacy',
+  component: PrivacyPage,
+})
+
+/** Everything under here waits for sign-in. */
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', component: SignInGate })
+
+/** The sign-in gate finishes sign-in here, then moves on. */
+const callbackRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/auth/callback',
+  component: () => null,
+})
+
+const treeListRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/',
+  component: TreeListPage,
+})
+
+const treeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/trees/$treeId',
+  component: TreeLayout,
+})
+
+const treePageRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: '/',
+  validateSearch: treeSearchSchema,
+  component: TreePage,
+})
+
+const personRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/$personId',
+  component: PersonPage,
+})
+
+const relationshipRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'relationship',
+  validateSearch: relationshipSearchSchema,
+  component: RelationshipPage,
+})
+
+const manageRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'manage',
+  component: ManagePage,
+})
+
+const routeTree = rootRoute.addChildren([
+  privacyRoute,
+  appRoute.addChildren([
+    callbackRoute,
+    treeListRoute,
+    treeRoute.addChildren([treePageRoute, personRoute, relationshipRoute, manageRoute]),
+  ]),
+])
+
+export function createAppRouter(history?: RouterHistory) {
+  return createRouter({
+    routeTree,
+    ...(history && { history }),
+    defaultNotFoundComponent: NotFound,
+  })
+}
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ReturnType<typeof createAppRouter>
+  }
+}

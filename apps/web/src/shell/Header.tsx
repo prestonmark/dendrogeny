@@ -1,0 +1,141 @@
+import type { TreeSummary } from '@dendrogeny/domain'
+import { Link } from '@tanstack/react-router'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Footer } from './SignInGate.tsx'
+import { useMe } from './queries.ts'
+import { useServices, useSession } from './services.tsx'
+
+const menuItem =
+  'block w-full rounded px-4 py-3 text-left text-stone-900 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-stone-900'
+
+/** The bar along the top: what you're looking at, a place for search, and the menu. */
+export function Header({
+  brand,
+  tree,
+  children,
+}: {
+  /** A link home: to the tree, or to the list of trees. */
+  brand: ReactNode
+  /** The tree being looked at, for the menu. */
+  tree?: TreeSummary
+  /** The search box goes here (#87). */
+  children?: ReactNode
+}) {
+  return (
+    <header className="sticky top-0 z-10 border-b border-stone-200 bg-white">
+      <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2">
+        <div className="min-w-0 flex-1 truncate text-lg font-semibold text-stone-900">{brand}</div>
+        {children}
+        <Menu tree={tree} />
+      </div>
+    </header>
+  )
+}
+
+/**
+ * A button that shows and hides a list of links: the disclosure pattern rather than an ARIA
+ * menu, so links behave as links. Escape closes it and returns focus to the button.
+ */
+function Menu({ tree }: { tree: TreeSummary | undefined }) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const listId = useId()
+  const { auth } = useServices()
+  const { signOut } = useSession()
+  const me = useMe()
+  const severalTrees = (me.data?.trees.length ?? 0) > 1
+
+  const close = () => {
+    setOpen(false)
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !open) return
+    close()
+    button.current?.focus()
+  }
+
+  return (
+    <div className="relative" onKeyDown={onKeyDown}>
+      <button
+        ref={button}
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => {
+          setOpen((was) => !was)
+        }}
+        className="min-h-11 rounded-lg border border-stone-300 px-4 font-medium text-stone-900 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+      >
+        Menu
+      </button>
+      {open && (
+        <nav
+          id={listId}
+          aria-label="Menu"
+          className="absolute right-0 mt-2 w-64 rounded-lg border border-stone-200 bg-white p-1 shadow-lg"
+        >
+          <ul>
+            {tree && severalTrees && (
+              <li>
+                <Link to="/" onClick={close} className={menuItem}>
+                  Your trees
+                </Link>
+              </li>
+            )}
+            {tree?.role === 'owner' && (
+              <li>
+                <Link
+                  to="/trees/$treeId/manage"
+                  params={{ treeId: tree.treeId }}
+                  onClick={close}
+                  className={menuItem}
+                >
+                  Manage this tree
+                </Link>
+              </li>
+            )}
+            <li>
+              <a href={auth.addPasskeyUrl()} className={menuItem}>
+                Add a passkey
+              </a>
+            </li>
+            <li>
+              <button type="button" onClick={signOut} className={menuItem}>
+                Sign out
+              </button>
+            </li>
+          </ul>
+        </nav>
+      )}
+    </div>
+  )
+}
+
+/** The page's own content, under the header. */
+export function Main({ children }: { children: ReactNode }) {
+  return (
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-6">
+      {children}
+    </main>
+  )
+}
+
+/** A signed-in page outside any tree, such as the list of trees. */
+export function SitePage({ children }: { children: ReactNode }) {
+  const { siteName } = useServices()
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <Header
+        brand={
+          <Link to="/" className="hover:underline">
+            {siteName}
+          </Link>
+        }
+      />
+      <Main>{children}</Main>
+      <div className="mx-auto w-full max-w-5xl px-4 pb-4 sm:px-6">
+        <Footer />
+      </div>
+    </div>
+  )
+}
