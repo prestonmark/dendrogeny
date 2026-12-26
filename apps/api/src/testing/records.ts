@@ -13,6 +13,9 @@ export function unusedRecords(): RecordRepository {
     write: unused,
     putMany: unused,
     deleteMany: unused,
+    putRawRecords: unused,
+    listRawRecords: unused,
+    deleteRawRecords: unused,
   }
 }
 
@@ -20,7 +23,14 @@ export function unusedRecords(): RecordRepository {
 export function unusedImports(): { imports: ImportRepository; uploads: UploadSigner } {
   const unused = () => Promise.reject(new Error('This test does not use imports'))
   return {
-    imports: { create: unused, get: unused, list: unused },
+    imports: {
+      create: unused,
+      get: unused,
+      list: unused,
+      start: unused,
+      finish: unused,
+      fail: unused,
+    },
     uploads: { signImportUpload: unused },
   }
 }

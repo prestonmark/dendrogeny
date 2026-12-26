@@ -9,15 +9,25 @@ import {
   type TransactWriteCommandInput,
   type TransactWriteCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
-import { familySchema, personSchema, sourceSchema, type RecordType } from '@dendrogeny/domain'
+import {
+  familySchema,
+  personSchema,
+  rawGedcomSchema,
+  sourceSchema,
+  type RawGedcom,
+  type RecordType,
+} from '@dendrogeny/domain'
 import { z } from 'zod'
 import {
   ChangeTooLargeError,
   ConflictError,
   DuplicateWriteError,
+  ImportInProgressError,
   InvalidRecordError,
+  InvalidStoredRawRecordError,
   InvalidStoredRecordError,
   MAX_RECORD_BYTES,
+  RawRecordTooLargeError,
   RecordTooLargeError,
   TreeNotFoundError,
   type Conflict,
@@ -34,11 +44,14 @@ import {
  *   Person  PK TREE#<treeId>  SK PERSON#<id>   type, id, version, data, createdAt, updatedAt
  *   Family  PK TREE#<treeId>  SK FAMILY#<id>   (the same)
  *   Source  PK TREE#<treeId>  SK SOURCE#<id>   (the same)
+ *   Raw     PK TREE#<treeId>  SK RAW#<0000000>  data, createdAt: a record kept raw, numbered
+ *           in file order (ADR 0008)
  *
  * `data` is the record without its version, as JSON. A string rather than DynamoDB maps,
  * because raw GEDCOM can nest deeper than the 32 levels DynamoDB allows, and so the size
  * limit measures exactly what is stored. Every write increases `version` on the tree's META
- * item in the same transaction.
+ * item in the same transaction, unless META marks an import running: `importRunning` and
+ * `importRunningUntil`, in milliseconds (imports/dynamodb.ts).
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -75,7 +88,15 @@ const MAX_BATCH_ATTEMPTS = 5
 const MAX_WRITE_ATTEMPTS = 5
 
 const storedItemSchema = z.object({ version: z.number().int().min(1), data: z.string() })
-const metaVersionSchema = z.object({ version: z.number().int().min(0) })
+const metaVersionSchema = z.object({
+  version: z.number().int().min(0),
+  importRunningUntil: z.number().optional(),
+})
+const rawItemSchema = z.object({ data: z.string() })
+
+const RAW_PREFIX = 'RAW#'
+/** Enough digits for any file's records kept raw, so they sort in file order. */
+const RAW_DIGITS = 7
 
 type Item = Record<string, unknown>
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number]
@@ -165,17 +186,47 @@ export function createDynamoRecordRepository({
   wait = backoff,
   now = () => new Date(),
 }: DynamoRecordOptions): RecordRepository {
-  async function getTreeVersion(treeId: string): Promise<number | undefined> {
+  /** The tree's version, and whether an import is filling it now. */
+  async function readMeta(treeId: string) {
     const result = await client.send(
       new GetCommand({
         TableName: tableName,
         Key: { PK: treeKey(treeId), SK: 'META' },
-        ProjectionExpression: '#version',
+        ProjectionExpression: '#version, importRunningUntil',
         ExpressionAttributeNames: { '#version': 'version' },
         ConsistentRead: true,
       }),
     )
-    return result.Item ? metaVersionSchema.parse(result.Item).version : undefined
+    if (!result.Item) return undefined
+    const { version, importRunningUntil } = metaVersionSchema.parse(result.Item)
+    // A mark past its time belongs to a run that died; it no longer holds edits up.
+    const importing = importRunningUntil !== undefined && importRunningUntil > now().getTime()
+    return { version, importing }
+  }
+
+  async function getTreeVersion(treeId: string): Promise<number | undefined> {
+    return (await readMeta(treeId))?.version
+  }
+
+  /** Every key under a prefix in the tree, for deleting. */
+  async function keysUnder(treeId: string, prefix: string): Promise<Item[]> {
+    const keys: Item[] = []
+    let startKey: Item | undefined
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': prefix },
+          ProjectionExpression: 'PK, SK',
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      keys.push(...(page.Items ?? []))
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
+    return keys
   }
 
   /** Builds the transaction items for the writes, and what each one is. */
@@ -293,9 +344,16 @@ export function createDynamoRecordRepository({
             TableName: tableName,
             Key: { PK: treeKey(treeId), SK: 'META' },
             UpdateExpression: 'SET #version = :next, updatedAt = :now',
-            ConditionExpression: '#version = :read',
+            // Not while an import runs, unless its mark has lapsed.
+            ConditionExpression:
+              '#version = :read AND (attribute_not_exists(importRunningUntil) OR importRunningUntil <= :nowMs)',
             ExpressionAttributeNames: { '#version': 'version' },
-            ExpressionAttributeValues: { ':read': read, ':next': read + 1, ':now': timestamp },
+            ExpressionAttributeValues: {
+              ':read': read,
+              ':next': read + 1,
+              ':now': timestamp,
+              ':nowMs': now().getTime(),
+            },
           },
         },
       ]
@@ -380,7 +438,7 @@ export function createDynamoRecordRepository({
 
     async hasRecords(treeId) {
       const found = await Promise.all(
-        Object.values(PREFIXES).map(async (prefix) => {
+        [...Object.values(PREFIXES), RAW_PREFIX].map(async (prefix) => {
           const page = await client.send(
             new QueryCommand({
               TableName: tableName,
@@ -407,8 +465,13 @@ export function createDynamoRecordRepository({
 
       for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt += 1) {
         if (attempt > 1) await wait(attempt - 1)
-        const read = options.treeVersion ?? (await getTreeVersion(treeId))
-        if (read === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
+        let read = options.treeVersion
+        if (read === undefined) {
+          const meta = await readMeta(treeId)
+          if (meta === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
+          if (meta.importing) throw new ImportInProgressError(`Tree ${treeId} is importing`)
+          read = meta.version
+        }
         try {
           await client.send(new TransactWriteCommand({ TransactItems: withTreeVersion(read) }))
           return { treeVersion: read + 1, records: results }
@@ -419,9 +482,9 @@ export function createDynamoRecordRepository({
           const treeFailed = reasons[roles.length - 1]?.Code === 'ConditionalCheckFailed'
           if (conflicts.length > 0) throw new ConflictError(conflicts, treeFailed)
           if (treeFailed && options.treeVersion !== undefined) {
-            if ((await getTreeVersion(treeId)) === undefined) {
-              throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
-            }
+            const meta = await readMeta(treeId)
+            if (meta === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
+            if (meta.importing) throw new ImportInProgressError(`Tree ${treeId} is importing`)
             throw new ConflictError([], true)
           }
           const raced =
@@ -455,6 +518,51 @@ export function createDynamoRecordRepository({
 
     async deleteMany(treeId, keys) {
       await batchWrite(keys.map((key) => ({ DeleteRequest: { Key: recordKey(treeId, key) } })))
+    },
+
+    async putRawRecords(treeId, raw) {
+      const timestamp = now().toISOString()
+      const requests = raw.map((record, index) => {
+        // Validated like raw GEDCOM inside records, and kept as JSON for the same reasons.
+        const data = JSON.stringify(rawGedcomSchema.parse(record))
+        const bytes = Buffer.byteLength(data, 'utf8')
+        if (bytes > MAX_RECORD_BYTES) throw new RawRecordTooLargeError(index, bytes)
+        const sk = `${RAW_PREFIX}${String(index).padStart(RAW_DIGITS, '0')}`
+        return {
+          PutRequest: { Item: { PK: treeKey(treeId), SK: sk, data, createdAt: timestamp } },
+        }
+      })
+      await batchWrite(requests)
+    },
+
+    async listRawRecords(treeId) {
+      const found: RawGedcom[] = []
+      let startKey: Item | undefined
+      do {
+        const page = await client.send(
+          new QueryCommand({
+            TableName: tableName,
+            KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+            ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': RAW_PREFIX },
+            ConsistentRead: true,
+            ...(startKey && { ExclusiveStartKey: startKey }),
+          }),
+        )
+        for (const item of page.Items ?? []) {
+          try {
+            found.push(rawGedcomSchema.parse(JSON.parse(rawItemSchema.parse(item).data)))
+          } catch {
+            throw new InvalidStoredRawRecordError('A stored raw record is invalid')
+          }
+        }
+        startKey = page.LastEvaluatedKey
+      } while (startKey)
+      return found
+    },
+
+    async deleteRawRecords(treeId) {
+      const keys = await keysUnder(treeId, RAW_PREFIX)
+      await batchWrite(keys.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })))
     },
   }
 }

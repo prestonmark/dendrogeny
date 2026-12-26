@@ -6,6 +6,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 
 export const ENTRY_POINTS = {
   'api/index': 'src/lambda.ts',
+  'import/index': 'src/imports/import-lambda.ts',
   'pre-sign-up/index': 'src/triggers/pre-sign-up-lambda.ts',
 }
 

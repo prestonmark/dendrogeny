@@ -82,3 +82,8 @@ output "api_function_name" {
   description = "Name of the API Lambda function."
   value       = module.api.function_name
 }
+
+output "import_function_name" {
+  description = "Name of the import Lambda function."
+  value       = module.import.function_name
+}
