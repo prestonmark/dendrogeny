@@ -154,7 +154,7 @@ A job's states are `waiting`, `running`, `done` and `failed`. A failed job has a
 
 The report is `ImportReport` from `packages/gedcom`: counts, warning and problem codes with their first line numbers, and raw tags kept. It never holds text from the file, so it is safe to store and show (ADR 0005).
 
-**Export** (#64): `POST /exports` reads every record, including those kept raw, writes GEDCOM 5.5.1 to `exports/<treeId>/<exportId>.ged`, and answers 200 with a presigned GET link that expires after 15 minutes, the file name and the expiry. The file name, the tree's name and the date made safe for file systems, is set as the object's `Content-Disposition` when it is written, so it isn't part of the link. The file goes through S3 because Lambda responses are capped at 6 MB. Records are written in the order of their GEDCOM IDs, so a file exported again keeps the order of the one imported, with records made in the app after them. Exports run within the request: 10,000 people take a few seconds.
+**Export** (#64): `POST /exports` reads every record, including those kept raw, writes GEDCOM 5.5.1 to `exports/<treeId>/<exportId>.ged`, and answers 200 with a presigned GET link that expires after 15 minutes, the file name and the expiry. The file name, the tree's name and the date made safe for file systems, is set as the object's `Content-Disposition` when it is written, so it isn't part of the link. The file goes through S3 because Lambda responses are capped at 6 MB. Records are written in the order of their GEDCOM IDs, so a file exported again keeps the order of the one imported, with records made in the app after them. Exports run within the request, so they must finish inside the API function's 10 seconds. At 512 MB, 10,000 people and 5,000 families timed out in dev: reading the records takes most of the time, and the function had about a third of a CPU for decoding, sorting and writing. The function now has 1024 MB, and the sort shares one collator.
 
 **Clear** (#63): `POST /clear` with `{ "confirm": "<the tree's exact name>" }` deletes every person, family, source, record kept raw and import job in batches, then increases the tree version, even if it fails partway. It keeps the tree's `META` item and its members, and refuses with 409 while an import runs; a job still waiting for its upload is deleted, and its upload is then skipped. It runs within the request, deleting in parallel batches: 10,000 records take about 2 seconds, well inside the API function's 10 seconds. An edit saved at the same moment may survive a clear; nothing locks the tree. Point-in-time recovery is the safety net for a mistaken clear.
 
@@ -166,9 +166,9 @@ The report is `ImportReport` from `packages/gedcom`: counts, warning and problem
 | One stored record, as JSON | 300 KB, under DynamoDB's 400 KB                                               | 413 `record_too_large`, with the record's type and ID                 |
 | One `changes` request      | 50 changes; 100 transaction items and 4 MB once cascades and checks are added | 400 `invalid_request`; 413 `change_too_large`                         |
 | GEDCOM upload              | 20 MB                                                                         | Refused by S3; the job fails with `file_too_large` if it gets through |
-| API function's run time    | Under API Gateway's 30 seconds                                                | API Gateway's own timeout error                                       |
+| API function's run time    | 10 seconds, under API Gateway's 30, with 1024 MB                              | API Gateway's own timeout error                                       |
 
-The graph, exports and clears must handle a 10,000-person tree within 30 seconds, and the graph must stay well under 6 MB. The API compresses the graph itself, because CloudFront doesn't compress uncached responses. Imports run in the background with a timeout of 5 minutes.
+The graph, exports and clears must handle a 10,000-person tree within the API function's 10 seconds, and the graph must stay well under 6 MB. The API compresses the graph itself, because CloudFront doesn't compress uncached responses. Imports run in the background with a timeout of 5 minutes.
 
 ### Schemas
 
@@ -187,4 +187,5 @@ The API logs the route, status, tree ID, user ID, counts, durations and error co
 - A retried request whose first answer was lost gets 409, and the web app reloads the record.
 - A page reload always downloads the graph, in exchange for keeping family data out of the browser's disk cache.
 - Members can briefly see a partial tree while an import runs. Imports only go into an empty tree; merging comes after launch.
+- The API function has 1024 MB, not the 512 MB it started with, for the CPU that comes with it. Lambda charges by memory and time, so a request that finishes in half the time costs about the same.
 - #61 names the bucket `uploads`; it is `transfers` here, because exports share it, with the account ID added when #61 was built.

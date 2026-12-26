@@ -8,6 +8,10 @@ interface StoredTree {
   rawRecords: RawGedcom[]
 }
 
+// One collator for every comparison: `localeCompare` with options builds a new one each time,
+// which made sorting 10,000 people take most of a second in Lambda.
+const gedcomIdOrder = new Intl.Collator('en', { numeric: true })
+
 /**
  * Imported records by GEDCOM ID, numbers compared as numbers (I2 before I10), so an
  * exported file keeps the order of the file it came from. Records made in the app have no
@@ -19,7 +23,7 @@ function inFileOrder<T extends { id: string; gedcomId?: string | undefined }>(re
       if (a.gedcomId !== b.gedcomId) return a.gedcomId === undefined ? 1 : -1
       return a.id.localeCompare(b.id)
     }
-    return a.gedcomId.localeCompare(b.gedcomId, 'en', { numeric: true }) || a.id.localeCompare(b.id)
+    return gedcomIdOrder.compare(a.gedcomId, b.gedcomId) || a.id.localeCompare(b.id)
   })
 }
 

@@ -13,8 +13,10 @@ module "function" {
   source_dir               = "${var.lambda_dist_dir}/api"
   permissions_boundary_arn = var.permissions_boundary_arn
   log_retention_days       = var.log_retention_days
-  memory_size              = 512
-  timeout                  = 10
+  # CPU rises with memory: 512 MB is about a third of a CPU, too slow to export 10,000 people
+  # within the timeout. Requests finish faster, so the cost per request stays about the same.
+  memory_size = 1024
+  timeout     = 10
 
   environment_variables = {
     TABLE_NAME       = var.table_name
