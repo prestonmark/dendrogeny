@@ -274,7 +274,11 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  packages/gedcom: {}
+  packages/gedcom:
+    dependencies:
+      '@dendrogeny/domain':
+        specifier: workspace:*
+        version: link:../domain
 
 packages:
 

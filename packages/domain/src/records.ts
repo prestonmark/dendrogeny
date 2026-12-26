@@ -86,8 +86,7 @@ export const nameSchema = z
     surname: shortText.optional(),
     suffix: shortText.optional(),
     nickname: shortText.optional(),
-    notes: annotations.notes,
-    citations: annotations.citations,
+    ...annotations,
   })
   .refine((name) => Boolean(name.given || name.surname || name.nickname), {
     error: 'A name needs a given name, surname or nickname',
