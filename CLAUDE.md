@@ -7,6 +7,8 @@ Invitation-only family tree web app on AWS serverless. Public repository. Read [
 - `pnpm check` runs everything CI runs. Run it before saying work is done.
 - `pnpm test` runs all Vitest projects. One project: `pnpm vitest run --project gedcom`.
 - `pnpm typecheck`, `pnpm lint`, `pnpm format`.
+- `pnpm test:integration` runs `*.integration.test.ts` against DynamoDB Local (`pnpm dynamodb:start`, needs Docker); `pnpm test` skips them. Use `createTestTable`, `seedWorld`, `callAs` and `accessCases` from `apps/api/src/testing` to test every route as each kind of caller.
+- `pnpm api:local` serves the API locally with a test sign-in (`x-test-user` header). Code under `apps/api/src/local` and `apps/api/src/testing` must never be imported by a Lambda entry point; the build checks.
 - `pnpm build` bundles Lambda functions to `apps/api/dist/<function>/index.mjs` and the web app to `apps/web/dist`.
 - Terraform: `terraform fmt -recursive infra`, and `terraform -chdir=<stack> init -backend=false && terraform -chdir=<stack> validate`.
 

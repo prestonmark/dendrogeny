@@ -1,33 +1,17 @@
-// Bundles each Lambda entry point into dist/<function>/index.mjs, ready to zip.
-import { build } from 'esbuild'
+// Bundles each Lambda entry point into dist/<function>/index.mjs, ready to zip, and refuses
+// bundles that contain the local server or test code.
 import { rm } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { bundleFunctions, findLocalInputs } from './bundle.ts'
 
-const root = fileURLToPath(new URL('..', import.meta.url))
+const dist = new URL('../dist', import.meta.url)
 
-const entryPoints = {
-  'api/index': 'src/lambda.ts',
-  'pre-sign-up/index': 'src/triggers/pre-sign-up-lambda.ts',
+await rm(dist, { recursive: true, force: true })
+
+const result = await bundleFunctions({ write: true })
+
+const local = findLocalInputs(result.metafile)
+if (local.length > 0) {
+  await rm(dist, { recursive: true, force: true })
+  for (const { output, input } of local) console.error(`${output} includes ${input}`)
+  throw new Error('Lambda bundles must not include local-only code; dist was removed')
 }
-
-await rm(new URL('../dist', import.meta.url), { recursive: true, force: true })
-
-await build({
-  absWorkingDir: root,
-  entryPoints,
-  outdir: 'dist',
-  outExtension: { '.js': '.mjs' },
-  bundle: true,
-  platform: 'node',
-  target: 'node24',
-  format: 'esm',
-  minify: true,
-  keepNames: true,
-  sourcemap: true,
-  legalComments: 'none',
-  // Some CommonJS dependencies call require(); give ESM bundles a working one.
-  banner: {
-    js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
-  },
-  logLevel: 'info',
-})

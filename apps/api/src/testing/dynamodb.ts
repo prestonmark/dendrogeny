@@ -1,0 +1,92 @@
+import { randomUUID } from 'node:crypto'
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
+import type { LocalTable } from '../local/app.ts'
+import { localDynamoClient, readLocalConfig } from '../local/config.ts'
+import { createTable, dropTable } from '../local/table.ts'
+import { TEST_USER_HEADER } from '../local/test-sign-in.ts'
+import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
+import type { Tree } from '../trees/repository.ts'
+import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
+import type { Caller, SignedInCaller } from './callers.ts'
+
+/** A table of its own in DynamoDB Local, for one test file. */
+export interface TestTable extends LocalTable {
+  drop(): Promise<void>
+}
+
+/**
+ * Creates a fresh table with the real keys and index, at DYNAMODB_ENDPOINT or
+ * http://localhost:8000. Call `drop` in afterAll.
+ */
+export async function createTestTable(): Promise<TestTable> {
+  const tableName = `test-${randomUUID()}`
+  const config = readLocalConfig({
+    DYNAMODB_ENDPOINT: process.env.DYNAMODB_ENDPOINT,
+    TABLE_NAME: tableName,
+  })
+  const dynamo = localDynamoClient(config)
+  await createTable(dynamo, tableName)
+  return {
+    client: DynamoDBDocumentClient.from(dynamo),
+    tableName,
+    async drop() {
+      try {
+        await dropTable(dynamo, tableName)
+      } finally {
+        dynamo.destroy()
+      }
+    },
+  }
+}
+
+/** Two trees, and a user ID for every kind of caller that signs in. */
+export interface TestWorld {
+  /** The tree under test: owner, editor and viewer belong to it. */
+  tree: Tree
+  /** Another tree, owned by otherTreeMember. */
+  otherTree: Tree
+  users: Record<SignedInCaller, string>
+}
+
+/** Creates the trees and memberships every route's access tests need, under fresh IDs. */
+export async function seedWorld(table: LocalTable): Promise<TestWorld> {
+  const trees = createDynamoTreeRepository(table)
+  const memberships = createDynamoMembershipRepository(table)
+  const users: Record<SignedInCaller, string> = {
+    owner: randomUUID(),
+    editor: randomUUID(),
+    viewer: randomUUID(),
+    nonMember: randomUUID(),
+    otherTreeMember: randomUUID(),
+  }
+  const tree = { treeId: randomUUID(), name: 'Test tree' }
+  const otherTree = { treeId: randomUUID(), name: 'Other tree' }
+
+  await trees.createTreeWithOwner(tree, { treeId: tree.treeId, userId: users.owner, role: 'owner' })
+  await memberships.addMembership({ treeId: tree.treeId, userId: users.editor, role: 'editor' })
+  await memberships.addMembership({ treeId: tree.treeId, userId: users.viewer, role: 'viewer' })
+  await trees.createTreeWithOwner(otherTree, {
+    treeId: otherTree.treeId,
+    userId: users.otherTreeMember,
+    role: 'owner',
+  })
+  return { tree, otherTree, users }
+}
+
+/** Anything with Hono's `request`: an app built with the test sign-in. */
+interface RequestTarget {
+  request: (path: string, init?: RequestInit) => Response | Promise<Response>
+}
+
+/** Calls a route as one kind of caller, signed in through the test header. */
+export async function callAs(
+  app: RequestTarget,
+  world: TestWorld,
+  caller: Caller,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers)
+  if (caller !== 'signedOut') headers.set(TEST_USER_HEADER, world.users[caller])
+  return app.request(path, { ...init, headers })
+}

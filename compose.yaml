@@ -1,0 +1,8 @@
+# DynamoDB Local for `pnpm api:local` and `pnpm test:integration`: `pnpm dynamodb:start`.
+# Data is kept in memory and lost when it stops. Reachable from this machine only.
+# CI uses the same image as a service container; keep the two in step.
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.2@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
+    ports:
+      - '127.0.0.1:8000:8000'
