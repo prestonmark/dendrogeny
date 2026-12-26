@@ -1,11 +1,19 @@
 import { z } from 'zod'
+import { recordIdSchema } from './records.ts'
 import { roleSchema } from './roles.ts'
 
-/** A tree the signed-in user belongs to, with their role in it. */
+/**
+ * A tree the signed-in user belongs to, with their role in it, and where its pages start
+ * (ADR 0010). Each link is left out when unset, and may name someone since deleted.
+ */
 export const treeSummarySchema = z.object({
   treeId: z.string().min(1),
   name: z.string(),
   role: roleSchema,
+  /** The tree's home person, which the owner chooses. */
+  homePersonId: recordIdSchema.optional(),
+  /** The person the signed-in user says they are ("This is me"), for them alone. */
+  personId: recordIdSchema.optional(),
 })
 
 export type TreeSummary = z.infer<typeof treeSummarySchema>

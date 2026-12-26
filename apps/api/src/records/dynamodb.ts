@@ -102,10 +102,14 @@ const metaVersionSchema = z.object({
   version: z.number().int().min(0),
   runningUntil: z.number().optional(),
   runningJobKind: z.enum(['import', 'clear']).optional(),
+  homePersonId: z.string().optional(),
 })
+const memberLinkSchema = z.object({ SK: z.string(), personId: z.string().optional() })
 const rawItemSchema = z.object({ data: z.string() })
 
 const RAW_PREFIX = 'RAW#'
+/** Members (members/dynamodb.ts), whose own person a deleted person's links are removed from. */
+const MEMBER_PREFIX = 'MEMBER#'
 /** Import jobs (imports/dynamodb.ts), which clearing a tree deletes too. */
 const IMPORT_PREFIX = 'IMPORT#'
 /**
@@ -201,6 +205,7 @@ function cancellationReasons(error: unknown): CancellationReason[] | undefined {
 type ItemRole =
   | { kind: 'create' | 'update' | 'delete'; key: RecordKey }
   | { kind: 'check'; key: RecordKey }
+  | { kind: 'link' }
   | { kind: 'tree' }
 
 export function createDynamoRecordRepository({
@@ -215,19 +220,47 @@ export function createDynamoRecordRepository({
       new GetCommand({
         TableName: tableName,
         Key: { PK: treeKey(treeId), SK: 'META' },
-        ProjectionExpression: '#version, runningUntil, runningJobKind',
+        ProjectionExpression: '#version, runningUntil, runningJobKind, homePersonId',
         ExpressionAttributeNames: { '#version': 'version' },
         ConsistentRead: true,
       }),
     )
     if (!result.Item) return undefined
-    const { version, runningUntil, runningJobKind } = metaVersionSchema.parse(result.Item)
+    const { version, runningUntil, runningJobKind, homePersonId } = metaVersionSchema.parse(
+      result.Item,
+    )
     // A mark past its time belongs to a run that died; it no longer holds edits up.
     const busy: RunningJobKind | undefined =
       runningUntil !== undefined && runningUntil > now().getTime()
         ? (runningJobKind ?? 'import')
         : undefined
-    return { version, busy }
+    return { version, busy, homePersonId }
+  }
+
+  /** Members whose own person ("This is me") is one of the people given (ADR 0010). */
+  async function membersLinkedTo(treeId: string, personIds: string[]): Promise<Item[]> {
+    const linked: Item[] = []
+    let startKey: Item | undefined
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': MEMBER_PREFIX },
+          ProjectionExpression: 'SK, personId',
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      for (const item of page.Items ?? []) {
+        const { SK, personId } = memberLinkSchema.parse(item)
+        if (personId !== undefined && personIds.includes(personId)) {
+          linked.push({ PK: treeKey(treeId), SK, personId })
+        }
+      }
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
+    return linked
   }
 
   async function getTreeVersion(treeId: string): Promise<number | undefined> {
@@ -361,37 +394,70 @@ export function createDynamoRecordRepository({
           },
     )
 
-    /** The full transaction, with the tree version increase from `read` last. */
-    function withTreeVersion(read: number): TransactItem[] {
-      return [
-        ...items,
-        {
-          Update: {
-            TableName: tableName,
-            Key: { PK: treeKey(treeId), SK: 'META' },
-            UpdateExpression: 'SET #version = :next, updatedAt = :now',
-            // Not while a background job holds the tree, unless its mark has lapsed.
-            ConditionExpression:
-              '#version = :read AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)',
-            ExpressionAttributeNames: { '#version': 'version' },
-            ExpressionAttributeValues: {
-              ':read': read,
-              ':next': read + 1,
-              ':now': timestamp,
-              ':nowMs': now().getTime(),
-            },
-          },
-        },
-      ]
-    }
+    return { items, roles, results }
+  }
 
-    return { withTreeVersion, roles: [...roles, { kind: 'tree' } as const], results }
+  /**
+   * The tree version increase from `read`, last in every write. Deleting people also removes
+   * the one who is home person, and refuses a home person set meanwhile to one of them.
+   */
+  function treeUpdate(
+    treeId: string,
+    read: number,
+    deletedPeople: string[],
+    homePersonId: string | undefined,
+  ): TransactItem {
+    const values: Item = {
+      ':read': read,
+      ':next': read + 1,
+      ':now': now().toISOString(),
+      ':nowMs': now().getTime(),
+    }
+    let update = 'SET #version = :next, updatedAt = :now'
+    // Not while a background job holds the tree, unless its mark has lapsed.
+    let condition =
+      '#version = :read AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)'
+    if (homePersonId !== undefined && deletedPeople.includes(homePersonId)) {
+      update += ' REMOVE homePersonId'
+      condition += ' AND homePersonId = :home'
+      values[':home'] = homePersonId
+    } else if (deletedPeople.length > 0) {
+      const names = deletedPeople.map((id, index) => {
+        values[`:deleted${String(index)}`] = id
+        return `:deleted${String(index)}`
+      })
+      condition += ` AND NOT (homePersonId IN (${names.join(', ')}))`
+    }
+    return {
+      Update: {
+        TableName: tableName,
+        Key: { PK: treeKey(treeId), SK: 'META' },
+        UpdateExpression: update,
+        ConditionExpression: condition,
+        ExpressionAttributeNames: { '#version': 'version' },
+        ExpressionAttributeValues: values,
+      },
+    }
+  }
+
+  /** Removes a member's own person, if it is still the one read. */
+  function unlinkMember(member: Item): TransactItem {
+    return {
+      Update: {
+        TableName: tableName,
+        Key: { PK: member.PK, SK: member.SK },
+        UpdateExpression: 'REMOVE personId',
+        ConditionExpression: 'personId = :person',
+        ExpressionAttributeValues: { ':person': member.personId },
+      },
+    }
   }
 
   function conflictsFrom(reasons: CancellationReason[], roles: ItemRole[]): Conflict[] {
     return roles.flatMap((role, index): Conflict[] => {
       const reason = reasons[index]
-      if (role.kind === 'tree' || reason?.Code !== 'ConditionalCheckFailed') return []
+      if (role.kind === 'tree' || role.kind === 'link') return []
+      if (reason?.Code !== 'ConditionalCheckFailed') return []
       const currentVersion = versionOf(reason.Item)
       const withVersion = currentVersion === undefined ? {} : { currentVersion }
       switch (role.kind) {
@@ -448,6 +514,44 @@ export function createDynamoRecordRepository({
       }
     }
     await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, worker))
+  }
+
+  /** Removes the home person and every member's own person (ADR 0010). */
+  async function unlinkEveryone(treeId: string): Promise<void> {
+    await client.send(
+      new UpdateCommand({
+        TableName: tableName,
+        Key: { PK: treeKey(treeId), SK: 'META' },
+        UpdateExpression: 'REMOVE homePersonId',
+        ConditionExpression: 'attribute_exists(PK)',
+      }),
+    )
+    let startKey: Item | undefined
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': MEMBER_PREFIX },
+          FilterExpression: 'attribute_exists(personId)',
+          ProjectionExpression: 'SK',
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      for (const item of page.Items ?? []) {
+        const { SK } = memberLinkSchema.parse(item)
+        await client.send(
+          new UpdateCommand({
+            TableName: tableName,
+            Key: { PK: treeKey(treeId), SK },
+            UpdateExpression: 'REMOVE personId',
+            ConditionExpression: 'attribute_exists(PK)',
+          }),
+        )
+      }
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
   }
 
   return {
@@ -508,29 +612,57 @@ export function createDynamoRecordRepository({
 
     async write(treeId, writes, options = {}) {
       if (writes.length === 0) throw new RangeError('A write needs at least one record')
-      const { withTreeVersion, roles, results } = transactionFor(
+      const { items, roles, results } = transactionFor(
         treeId,
         writes,
         options.requireExisting ?? [],
+      )
+      // Deleting a person also unlinks them as home person and as members' own (ADR 0010).
+      const deletedPeople = writes.flatMap((write) =>
+        write.action === 'delete' && write.type === 'person' ? [write.id] : [],
       )
 
       for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt += 1) {
         if (attempt > 1) await wait(attempt - 1)
         let read = options.treeVersion
-        if (read === undefined) {
+        let homePersonId: string | undefined
+        if (read === undefined || deletedPeople.length > 0) {
           const meta = await readMeta(treeId)
           if (meta === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
-          if (meta.busy) throw new TreeBusyError(meta.busy)
-          read = meta.version
+          if (read === undefined) {
+            if (meta.busy) throw new TreeBusyError(meta.busy)
+            read = meta.version
+          }
+          homePersonId = meta.homePersonId
         }
+        const linked = deletedPeople.length > 0 ? await membersLinkedTo(treeId, deletedPeople) : []
+        if (items.length + linked.length + 1 > MAX_TRANSACTION_ITEMS) {
+          throw new ChangeTooLargeError(
+            `A write of ${String(items.length)} item(s) and ${String(linked.length)} member link(s) needs more than ${String(MAX_TRANSACTION_ITEMS)} transaction items`,
+          )
+        }
+        const allRoles: ItemRole[] = [
+          ...roles,
+          ...linked.map((): ItemRole => ({ kind: 'link' })),
+          { kind: 'tree' },
+        ]
         try {
-          await client.send(new TransactWriteCommand({ TransactItems: withTreeVersion(read) }))
+          await client.send(
+            new TransactWriteCommand({
+              TransactItems: [
+                ...items,
+                ...linked.map(unlinkMember),
+                treeUpdate(treeId, read, deletedPeople, homePersonId),
+              ],
+            }),
+          )
           return { treeVersion: read + 1, records: results }
         } catch (error) {
           const reasons = cancellationReasons(error)
           if (!reasons) throw error
-          const conflicts = conflictsFrom(reasons, roles)
-          const treeFailed = reasons[roles.length - 1]?.Code === 'ConditionalCheckFailed'
+          const failed = (index: number) => reasons[index]?.Code === 'ConditionalCheckFailed'
+          const conflicts = conflictsFrom(reasons, allRoles)
+          const treeFailed = failed(allRoles.length - 1)
           if (conflicts.length > 0) throw new ConflictError(conflicts, treeFailed)
           if (treeFailed && options.treeVersion !== undefined) {
             const meta = await readMeta(treeId)
@@ -538,8 +670,12 @@ export function createDynamoRecordRepository({
             if (meta.busy) throw new TreeBusyError(meta.busy)
             throw new ConflictError([], true)
           }
+          // A member changed their link, or the home person changed, since they were read.
+          const linkFailed = allRoles.some((role, index) => role.kind === 'link' && failed(index))
           const raced =
-            treeFailed || reasons.some((reason) => reason.Code === 'TransactionConflict')
+            treeFailed ||
+            linkFailed ||
+            reasons.some((reason) => reason.Code === 'TransactionConflict')
           if (!raced) throw error
         }
       }
@@ -616,6 +752,8 @@ export function createDynamoRecordRepository({
     },
 
     async deleteAll(treeId, { stopAt }) {
+      // Links go first, so a clear that stops part way leaves none to deleted people.
+      await unlinkEveryone(treeId)
       const prefixes = [...Object.values(PREFIXES), RAW_PREFIX, IMPORT_PREFIX]
       const [people = [], families = [], sources = [], rawRecords = [], jobs = []] =
         await Promise.all(prefixes.map((prefix) => keysUnder(treeId, prefix)))

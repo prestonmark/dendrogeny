@@ -44,7 +44,7 @@ const storedJobSchema = z
  * The kind of job holding the tree, from META as a cancelled transaction returns it: the
  * document client leaves it in DynamoDB's own form, `{ S: 'clear' }`.
  */
-function runningKindOf(item: Record<string, unknown>): string | undefined {
+export function runningKindOf(item: Record<string, unknown>): string | undefined {
   const kind = item.runningJobKind
   if (typeof kind === 'string') return kind
   const parsed = z.object({ S: z.string() }).safeParse(kind)

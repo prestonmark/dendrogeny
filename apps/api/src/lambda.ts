@@ -10,6 +10,7 @@ import { createLambdaClearStarter } from './clear/starter.ts'
 import { createS3ExportStore } from './exports/files.ts'
 import { createDynamoImportRepository } from './imports/dynamodb.ts'
 import { createS3UploadSigner } from './imports/uploads.ts'
+import { createDynamoLinkRepository } from './links/dynamodb.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
 import { createDynamoRecordRepository } from './records/dynamodb.ts'
 import { createDynamoTreeRepository } from './trees/dynamodb.ts'
@@ -49,6 +50,7 @@ const app = createApp({
     client: new LambdaClient({}),
     functionName: clearFunctionName,
   }),
+  links: createDynamoLinkRepository({ client, tableName }),
   getClaims: (c) =>
     claimsFromRequestContext((c.env as { requestContext?: unknown } | undefined)?.requestContext),
 })

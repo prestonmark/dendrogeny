@@ -12,6 +12,8 @@ import { graphRoutes } from './graph/route.ts'
 import type { ImportRepository } from './imports/repository.ts'
 import { importRoutes } from './imports/routes.ts'
 import type { UploadSigner } from './imports/uploads.ts'
+import { linkRoutes } from './links/route.ts'
+import type { PersonLinkRepository } from './links/repository.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import type { RecordRepository } from './records/repository.ts'
 import { recordRoutes } from './records/routes.ts'
@@ -29,6 +31,8 @@ export interface AppDependencies {
   clears: ClearRepository
   /** Starts the clear function for a stored job. */
   clearStarter: ClearStarter
+  /** The tree's home person and each member's own person. */
+  links: PersonLinkRepository
   /** How to read the verified token claims; differs between Lambda and a local server. */
   getClaims: ClaimsReader
 }
@@ -49,6 +53,7 @@ function apiRoutes({
   exportStore,
   clears,
   clearStarter,
+  links,
   getClaims,
 }: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
@@ -85,6 +90,7 @@ function apiRoutes({
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
   api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))
+  api.route('/', linkRoutes(links, auth))
 
   return api
 }

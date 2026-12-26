@@ -67,7 +67,9 @@ export interface RecordRepository {
 
   /**
    * Applies the writes all together or not at all, checking each version, and increases the
-   * tree version by one. Throws ConflictError, TreeNotFoundError, InvalidRecordError,
+   * tree version by one. Deleting a person also removes them as the tree's home person and
+   * as any member's own person, in the same transaction (ADR 0010). Throws ConflictError,
+   * TreeNotFoundError, InvalidRecordError,
    * RecordTooLargeError or ChangeTooLargeError, and changes nothing when it does.
    */
   write(treeId: string, writes: RecordWrite[], options?: WriteOptions): Promise<WriteResult>
@@ -105,7 +107,8 @@ export interface RecordRepository {
 
   /**
    * For the clear function: deletes every person, family, source, record kept raw and import
-   * job in the tree, keeping its META item, members and clear jobs. Not atomic, and leaves the
+   * job in the tree, keeping its META item, members and clear jobs. First removes the home
+   * person and every member's own person (ADR 0010). Not atomic, and leaves the
    * tree version and mark to the clear job. Throws DeadlineReachedError before a batch once
    * `stopAt` has come, so the job can fail before its function times out.
    */

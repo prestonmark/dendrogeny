@@ -8,6 +8,7 @@ import { runClear } from '../clear/run.ts'
 import type { ExportStore } from '../exports/files.ts'
 import { createS3ExportStore } from '../exports/files.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
+import { createDynamoLinkRepository } from '../links/dynamodb.ts'
 import { createS3UploadSigner } from '../imports/uploads.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
@@ -89,6 +90,7 @@ export function createLocalApp(
     exportStore,
     clears,
     clearStarter: { start: startClear ?? runInRequest },
+    links: createDynamoLinkRepository({ client, tableName }),
     getClaims: readTestSignIn,
   })
   app.route(

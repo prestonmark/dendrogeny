@@ -204,11 +204,12 @@ describe('deleteAll', () => {
       .map(([command]) => command)
       .filter((command) => command instanceof QueryCommand)
       .map((command) => String(command.input.ExpressionAttributeValues?.[':prefix']))
-    // Never META, members or clear jobs.
-    expect(prefixes.sort()).toEqual(['FAMILY#', 'IMPORT#', 'PERSON#', 'RAW#', 'SOURCE#'])
+    // Members are read only to unlink their own person; never META, members or clear jobs
+    // are deleted.
+    expect(prefixes.sort()).toEqual(['FAMILY#', 'IMPORT#', 'MEMBER#', 'PERSON#', 'RAW#', 'SOURCE#'])
   })
 
-  it("doesn't touch the tree's version or mark: the clear job does", async () => {
+  it('only removes the home person from META, leaving its version and mark to the clear job', async () => {
     const { client, send } = treeClient()
     await repository(client).records.deleteAll(TREE, { stopAt: new Date(Date.now() + 60_000) })
     const writes = send.mock.calls
@@ -216,7 +217,14 @@ describe('deleteAll', () => {
       .filter(
         (command) => command instanceof UpdateCommand || command instanceof TransactWriteCommand,
       )
-    expect(writes).toEqual([])
+    expect(writes.map((command) => command.input)).toEqual([
+      {
+        TableName: TABLE,
+        Key: { PK: `TREE#${TREE}`, SK: 'META' },
+        UpdateExpression: 'REMOVE homePersonId',
+        ConditionExpression: 'attribute_exists(PK)',
+      },
+    ])
   })
 
   it('stops before a batch once the stop time has come, naming no records', async () => {

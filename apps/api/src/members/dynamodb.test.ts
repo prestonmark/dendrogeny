@@ -114,7 +114,7 @@ describe('listTreesForUser', () => {
             { PK: 'TREE#tree-a', SK: 'META' },
             { PK: 'TREE#tree-b', SK: 'META' },
           ],
-          ProjectionExpression: 'treeId, #name',
+          ProjectionExpression: 'treeId, #name, homePersonId',
           ExpressionAttributeNames: { '#name': 'name' },
         },
       },

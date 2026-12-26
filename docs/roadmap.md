@@ -75,7 +75,7 @@ Done when members can explore the tree on a phone or a computer, and owners and 
 - [x] App shell with routes and a tree layout (#81)
 - [x] Look and feel: colours, type and shared components, with dark mode (#97)
 - [x] Playwright end-to-end tests in CI at phone and desktop sizes (#82)
-- [ ] Home person and "This is me" (#83)
+- [x] Home person and "This is me" (#83)
 - [ ] Tree view layout: 3 generations up and 2 down, with partners and missing parents (#84)
 - [ ] Tree view screen: recentre, pan, zoom and keyboard access (#85)
 - [ ] Person page with a timeline, family links and sources (#86)

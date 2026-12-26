@@ -16,8 +16,9 @@ import type { Membership, MembershipRepository } from './repository.ts'
  * Items in the main table (ADR 0002):
  *
  *   Member  PK TREE#<treeId>  SK MEMBER#<userId>  GSI1PK USER#<userId>  GSI1SK TREE#<treeId>
- *           treeId, userId, role, createdAt
- *   Tree    PK TREE#<treeId>  SK META              treeId, name, version, createdAt
+ *           treeId, userId, role, createdAt, personId?
+ *   Tree    PK TREE#<treeId>  SK META              treeId, name, version, createdAt,
+ *           homePersonId?
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -44,12 +45,17 @@ const memberItemSchema = z.object({
   treeId: z.string().min(1),
   userId: z.string().min(1),
   role: roleSchema,
+  personId: z.string().optional(),
 })
 
 const treeMetaSchema = z.object({
   treeId: z.string().min(1),
   name: z.string(),
+  homePersonId: z.string().optional(),
 })
+
+type TreeMeta = z.infer<typeof treeMetaSchema>
+type MemberItem = z.infer<typeof memberItemSchema>
 
 type Key = Record<string, unknown>
 
@@ -80,8 +86,8 @@ export function createDynamoMembershipRepository({
   wait = backoff,
   now = () => new Date(),
 }: DynamoMembershipOptions): MembershipRepository {
-  async function queryMemberships(userId: string): Promise<Membership[]> {
-    const memberships: Membership[] = []
+  async function queryMemberships(userId: string): Promise<MemberItem[]> {
+    const memberships: MemberItem[] = []
     let startKey: Key | undefined
     do {
       const page = await client.send(
@@ -100,8 +106,8 @@ export function createDynamoMembershipRepository({
   }
 
   /** Reads tree META items in batches, retrying keys DynamoDB didn't get to. */
-  async function readTreeNames(treeIds: string[]): Promise<Map<string, string>> {
-    const names = new Map<string, string>()
+  async function readTrees(treeIds: string[]): Promise<Map<string, TreeMeta>> {
+    const trees = new Map<string, TreeMeta>()
     for (let start = 0; start < treeIds.length; start += BATCH_GET_LIMIT) {
       let keys: Key[] = treeIds
         .slice(start, start + BATCH_GET_LIMIT)
@@ -117,7 +123,7 @@ export function createDynamoMembershipRepository({
             RequestItems: {
               [tableName]: {
                 Keys: keys,
-                ProjectionExpression: 'treeId, #name',
+                ProjectionExpression: 'treeId, #name, homePersonId',
                 ExpressionAttributeNames: { '#name': 'name' },
               },
             },
@@ -125,12 +131,12 @@ export function createDynamoMembershipRepository({
         )
         for (const item of result.Responses?.[tableName] ?? []) {
           const tree = treeMetaSchema.parse(item)
-          names.set(tree.treeId, tree.name)
+          trees.set(tree.treeId, tree)
         }
         keys = result.UnprocessedKeys?.[tableName]?.Keys ?? []
       }
     }
-    return names
+    return trees
   }
 
   return {
@@ -141,19 +147,30 @@ export function createDynamoMembershipRepository({
           Key: { PK: `TREE#${treeId}`, SK: `MEMBER#${userId}` },
         }),
       )
-      return result.Item ? memberItemSchema.parse(result.Item) : undefined
+      if (!result.Item) return undefined
+      const { treeId: tree, userId: user, role } = memberItemSchema.parse(result.Item)
+      return { treeId: tree, userId: user, role }
     },
 
     async listTreesForUser(userId) {
       const memberships = await queryMemberships(userId)
       if (memberships.length === 0) return []
-      const names = await readTreeNames(memberships.map((membership) => membership.treeId))
+      const trees = await readTrees(memberships.map((membership) => membership.treeId))
       // A membership whose tree has gone is left out rather than shown without a name.
       return memberships.flatMap((membership): TreeSummary[] => {
-        const name = names.get(membership.treeId)
-        return name === undefined
-          ? []
-          : [{ treeId: membership.treeId, name, role: membership.role }]
+        const tree = trees.get(membership.treeId)
+        if (tree === undefined) return []
+        const { homePersonId } = tree
+        const { personId } = membership
+        return [
+          {
+            treeId: membership.treeId,
+            name: tree.name,
+            role: membership.role,
+            ...(homePersonId !== undefined && { homePersonId }),
+            ...(personId !== undefined && { personId }),
+          },
+        ]
       })
     },
 
