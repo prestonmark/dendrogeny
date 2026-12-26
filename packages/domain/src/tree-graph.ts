@@ -43,6 +43,8 @@ export const treeGraphPersonSchema = z.object({
 
 export const treeGraphFamilySchema = z.object({
   id: recordIdSchema,
+  /** The year of the first marriage with a date that sorts, to order someone's partners. */
+  year: z.number().int().optional(),
   partners: z.array(recordIdSchema).max(2),
   children: z.array(familyChildSchema),
 })
@@ -152,9 +154,41 @@ function toGraphPerson(person: Person): TreeGraphPerson {
   }
 }
 
+/** The year of the family's first marriage whose date sorts. */
+function marriageYear(family: Family): number | undefined {
+  for (const event of family.events ?? []) {
+    if (event.type !== 'marriage' || !event.date) continue
+    const year = eventYear(event.date)
+    if (year !== undefined) return year
+  }
+  return undefined
+}
+
+/** The number in a GEDCOM ID such as F12, for file order; undefined when it has none. */
+function fileNumber(family: Family): number | undefined {
+  const digits = family.gedcomId?.match(/\d+/)?.[0]
+  return digits === undefined ? undefined : Number(digits)
+}
+
+/**
+ * Families in file order: by the number in their GEDCOM ID, then those added since, by ID.
+ * Stored families come back in key order, which says nothing about the file.
+ */
+function inFileOrder(families: readonly Family[]): Family[] {
+  return [...families].sort((a, b) => {
+    const [first, second] = [fileNumber(a), fileNumber(b)]
+    if (first !== undefined && second !== undefined && first !== second) return first - second
+    if (first !== undefined && second === undefined) return -1
+    if (first === undefined && second !== undefined) return 1
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })
+}
+
 function toGraphFamily(family: Family): TreeGraphFamily {
+  const year = marriageYear(family)
   return {
     id: family.id,
+    ...(year !== undefined && { year }),
     partners: [...family.partners],
     children: family.children.map((child) =>
       child.relationships
@@ -173,6 +207,6 @@ export function toTreeGraph(
   return {
     treeVersion,
     people: people.map(toGraphPerson),
-    families: families.map(toGraphFamily),
+    families: inFileOrder(families).map(toGraphFamily),
   }
 }
