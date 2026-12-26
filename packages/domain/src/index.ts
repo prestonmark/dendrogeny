@@ -50,3 +50,17 @@ export {
   type RawGedcom,
   type Source,
 } from './records.ts'
+export {
+  buildFamilyGraph,
+  type ChildLink,
+  type FamilyGraph,
+  type GraphFamily,
+  type GraphOptions,
+  type GraphPerson,
+  type GraphWarning,
+  type Lineage,
+  type Lineal,
+  type ParentLink,
+  type PartnerLink,
+  type Sibling,
+} from './graph.ts'
