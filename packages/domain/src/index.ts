@@ -64,3 +64,9 @@ export {
   type PartnerLink,
   type Sibling,
 } from './graph.ts'
+export {
+  findRelationships,
+  type Relationship,
+  type RelationshipKind,
+  type RelationshipOptions,
+} from './relationships.ts'
