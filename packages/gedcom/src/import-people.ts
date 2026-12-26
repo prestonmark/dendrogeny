@@ -14,112 +14,24 @@ import {
 } from '@dendrogeny/domain'
 import { clean, gedcomIdOf, resolve, shorten, toRaw, warn, type Context } from './import-context.ts'
 import { readAnnotation } from './import-sources.ts'
+import {
+  ATTRIBUTES,
+  CUSTOM_ATTRIBUTES,
+  FAMILY_CUSTOM_EVENTS,
+  FAMILY_EVENTS,
+  NAME_TYPES,
+  PARENT_RELATIONSHIPS,
+  PEDIGREES,
+  PERSON_CUSTOM_EVENTS,
+  PERSON_EVENTS,
+  SEXES,
+} from './tags.ts'
 import type { GedcomNode } from './read.ts'
 
 /**
  * Turns the individuals and families of a GEDCOM file into the data model (ADR 0008).
  * Structures it doesn't map are kept as raw GEDCOM on the nearest record, event or name.
  */
-
-// --- Tag tables ---
-
-const PERSON_EVENTS: Record<string, PersonEvent['type']> = {
-  BIRT: 'birth',
-  CHR: 'christening',
-  BAPM: 'baptism',
-  ADOP: 'adoption',
-  DEAT: 'death',
-  BURI: 'burial',
-  CREM: 'cremation',
-  CENS: 'census',
-  RESI: 'residence',
-  EMIG: 'emigration',
-  IMMI: 'immigration',
-  NATU: 'naturalisation',
-  GRAD: 'graduation',
-  RETI: 'retirement',
-  PROB: 'probate',
-  WILL: 'will',
-}
-
-/** Standard GEDCOM events with no type of their own in the model. */
-const PERSON_CUSTOM_EVENTS: Record<string, string> = {
-  CONF: 'Confirmation',
-  FCOM: 'First communion',
-  BARM: 'Bar mitzvah',
-  BASM: 'Bat mitzvah',
-  BLES: 'Blessing',
-  CHRA: 'Adult christening',
-  ORDN: 'Ordination',
-}
-
-const FAMILY_EVENTS: Record<string, FamilyEvent['type']> = {
-  ENGA: 'engagement',
-  MARR: 'marriage',
-  DIV: 'divorce',
-  ANUL: 'annulment',
-}
-
-const FAMILY_CUSTOM_EVENTS: Record<string, string> = {
-  MARB: 'Marriage banns',
-  MARC: 'Marriage contract',
-  MARL: 'Marriage licence',
-  MARS: 'Marriage settlement',
-  DIVF: 'Divorce filed',
-  CENS: 'Census',
-  RESI: 'Residence',
-}
-
-const ATTRIBUTES: Record<string, Attribute['type']> = {
-  OCCU: 'occupation',
-  EDUC: 'education',
-  RELI: 'religion',
-  NATI: 'nationality',
-  TITL: 'title',
-  DSCR: 'physical-description',
-}
-
-const CUSTOM_ATTRIBUTES: Record<string, string> = {
-  CAST: 'Caste',
-  NCHI: 'Number of children',
-  NMR: 'Number of marriages',
-  PROP: 'Property',
-}
-
-const SEXES: Record<string, Person['sex']> = { M: 'male', F: 'female', X: 'other', U: 'unknown' }
-
-const NAME_TYPES: Record<string, Name['type']> = {
-  birth: 'birth',
-  maiden: 'birth',
-  married: 'married',
-  aka: 'aka',
-}
-
-const PEDIGREES: Record<string, ChildRelationship> = {
-  birth: 'birth',
-  adopted: 'adopted',
-  foster: 'foster',
-  step: 'step',
-  sealing: 'other',
-  other: 'other',
-}
-
-/** `_FREL` and `_MREL` values written by Ancestry, Family Tree Maker and Gramps. */
-const PARENT_RELATIONSHIPS: Record<string, ChildRelationship> = {
-  natural: 'birth',
-  birth: 'birth',
-  adopted: 'adopted',
-  step: 'step',
-  stepchild: 'step',
-  foster: 'foster',
-  unknown: 'unknown',
-  guardian: 'other',
-  sealed: 'other',
-  sealing: 'other',
-  sponsored: 'other',
-  related: 'other',
-  private: 'other',
-}
 
 // --- Working state ---
 
@@ -595,7 +507,10 @@ function setRelationships(
         if (named) relationship = 'adopted'
         else if (relationship === 'adopted') relationship = 'birth'
       }
-      const override = childLine?.children.find((node) => node.tag === tag)
+      // Ancestry writes these under the family's CHIL, and Gramps under the child's FAMC.
+      const override =
+        childLine?.children.find((node) => node.tag === tag) ??
+        personLinks?.childOf.get(draft.family.id)?.node.children.find((node) => node.tag === tag)
       const value = override?.value?.trim().toLowerCase()
       if (override && value) {
         const parsed = PARENT_RELATIONSHIPS[value]

@@ -19,6 +19,7 @@
     "web-config": "node scripts/web-config.ts",
     "invite": "node apps/api/scripts/invite.ts",
     "gedcom-report": "node packages/gedcom/scripts/report.ts",
+    "gedcom-convert": "node packages/gedcom/scripts/convert.ts",
     "check": "pnpm check:family-data && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {

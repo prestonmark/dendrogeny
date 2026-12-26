@@ -450,12 +450,16 @@ describe('child relationships', () => {
     ['sealing', 'other'],
     ['ADOPTED', 'adopted'],
     ['OTHER', 'other'],
+    // Gramps writes these two.
+    ['stepchild', 'step'],
+    ['Unknown', 'unknown'],
   ])('applies PEDI %s to both partners as %s', (pedi, expected) => {
     const result = familyWith(['1 FAMC @F1@', `2 PEDI ${pedi}`])
     expect(relationships(result)).toEqual({
       [idOf(result, 'I1')]: expected,
       [idOf(result, 'I2')]: expected,
     })
+    expect(result.warnings).toEqual([])
   })
 
   it('reads an unrecognised PEDI as other, with a warning', () => {
@@ -475,6 +479,16 @@ describe('child relationships', () => {
     expect(relationships(result)).toEqual({ [idOf(result, 'I1')]: 'adopted' })
   })
 
+  it("reads _FREL and _MREL under the child's FAMC, where Gramps writes them", () => {
+    const result = familyWith(['1 FAMC @F1@', '2 _FREL birth', '2 _MREL Step'])
+    expect(relationships(result)).toEqual({ [idOf(result, 'I2')]: 'step' })
+  })
+
+  it("prefers the family's _FREL and _MREL to the child's", () => {
+    const result = familyWith(['1 FAMC @F1@', '2 _FREL Step'], ['1 CHIL @I3@', '2 _FREL Foster'])
+    expect(relationships(result)).toEqual({ [idOf(result, 'I1')]: 'foster' })
+  })
+
   it.each([
     ['Natural', undefined],
     ['Birth', undefined],
@@ -485,9 +499,11 @@ describe('child relationships', () => {
     ['Unknown', 'unknown'],
     ['Guardian', 'other'],
     ['Sealed', 'other'],
+    ['Other', 'other'],
   ])('reads _MREL %s', (value, expected) => {
     const result = familyWith(['1 FAMC @F1@'], ['1 CHIL @I3@', `2 _MREL ${value}`])
     expect(relationships(result)?.[idOf(result, 'I2')]).toBe(expected)
+    expect(result.warnings).toEqual([])
   })
 
   it.each([
