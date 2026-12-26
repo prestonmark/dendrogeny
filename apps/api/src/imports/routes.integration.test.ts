@@ -105,7 +105,7 @@ describe('starting an import', () => {
     const before = Date.now()
     const { importId, upload, expiresAt } = await started(world, 5000)
 
-    expect(upload.url).toBe(`https://${LOCAL_TRANSFERS_BUCKET}.s3.us-east-2.amazonaws.com/`)
+    expect(upload.url).toBe(`http://127.0.0.1:3001/${LOCAL_TRANSFERS_BUCKET}`)
     expect(upload.fields.key).toBe(`imports/${world.tree.treeId}/${importId}`)
     const policy = decodeUploadPolicy(upload.fields)
     expect(policy.conditions).toContainEqual({ key: `imports/${world.tree.treeId}/${importId}` })

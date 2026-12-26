@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:e2e": "pnpm --filter @dendrogeny/web test:e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dynamodb:start": "docker compose up --detach dynamodb",

@@ -144,8 +144,10 @@ describe('exporting', () => {
     expect(file.fileName).toBe(body.fileName)
 
     const url = new URL(body.url)
-    expect(url.origin).toBe(`https://${LOCAL_TRANSFERS_BUCKET}.s3.us-east-2.amazonaws.com`)
-    expect(url.pathname).toBe(`/exports/${world.tree.treeId}/${body.exportId}.ged`)
+    expect(url.origin).toBe('http://127.0.0.1:3001')
+    expect(url.pathname).toBe(
+      `/${LOCAL_TRANSFERS_BUCKET}/exports/${world.tree.treeId}/${body.exportId}.ged`,
+    )
     expect(url.searchParams.get('X-Amz-Expires')).toBe('900')
     expect(body.url).not.toContain('Test')
 

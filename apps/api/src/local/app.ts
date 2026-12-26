@@ -13,6 +13,7 @@ import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import { readTestSignIn } from './test-sign-in.ts'
+import { localTransferRoutes } from './transfers.ts'
 
 /** A table in DynamoDB Local, and a client for it. */
 export interface LocalTable {
@@ -21,15 +22,25 @@ export interface LocalTable {
 }
 
 /**
- * The bucket local upload and download links name. They are signed with fake credentials, so
- * they show what a link limits but don't work: that needs a local S3, not set up yet.
+ * The bucket local upload and download links name. The local server stands in for it at
+ * `<transfersUrl>/local-transfers/`, checking the links as S3 does (transfers.ts).
  */
 export const LOCAL_TRANSFERS_BUCKET = 'local-transfers'
+
+/** The local server's own address, where its links point unless told otherwise. */
+export const DEFAULT_TRANSFERS_URL = 'http://127.0.0.1:3001'
+
+const LOCAL_CREDENTIALS = { accessKeyId: 'local', secretAccessKey: 'local' }
 
 /** Exports saved by the local server, by key, in memory: there is no local S3. */
 export type LocalExportFiles = Map<string, { bytes: Uint8Array; fileName: string }>
 
 export interface LocalAppOptions {
+  /**
+   * The address upload and download links name: the local server itself, or a web server
+   * that passes `/local-transfers/` on to it. Defaults to DEFAULT_TRANSFERS_URL.
+   */
+  transfersUrl?: string
   /** Where exports go; tests pass their own to read them. */
   exportFiles?: LocalExportFiles
   /**
@@ -42,13 +53,19 @@ export interface LocalAppOptions {
 /** The same app as Lambda runs, but signing callers in with the test header. */
 export function createLocalApp(
   { client, tableName }: LocalTable,
-  { exportFiles = new Map(), startClear }: LocalAppOptions = {},
+  {
+    transfersUrl = DEFAULT_TRANSFERS_URL,
+    exportFiles = new Map(),
+    startClear,
+  }: LocalAppOptions = {},
 ) {
+  // Links are signed as for S3, with the bucket in the path, at the local server's address.
   const s3 = new S3Client({
     region: 'us-east-2',
-    credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
+    credentials: LOCAL_CREDENTIALS,
+    endpoint: transfersUrl,
+    forcePathStyle: true,
   })
-  // Links are signed as for S3, so they show what a link names, but they don't download.
   const signer = createS3ExportStore({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET })
   const exportStore: ExportStore = {
     save(key, bytes, fileName) {
@@ -58,21 +75,33 @@ export function createLocalApp(
     signDownload: (key, expiresInSeconds) => signer.signDownload(key, expiresInSeconds),
   }
   const records = createDynamoRecordRepository({ client, tableName })
+  const imports = createDynamoImportRepository({ client, tableName })
   const clears = createDynamoClearRepository({ client, tableName })
   const runInRequest = async (request: ClearRequest) => {
     await runClear({ records, clears }, request)
   }
-  return createApp({
+  const app = createApp({
     memberships: createDynamoMembershipRepository({ client, tableName }),
     records,
     trees: createDynamoTreeRepository({ client, tableName }),
-    imports: createDynamoImportRepository({ client, tableName }),
+    imports,
     uploads: createS3UploadSigner({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET }),
     exportStore,
     clears,
     clearStarter: { start: startClear ?? runInRequest },
     getClaims: readTestSignIn,
   })
+  app.route(
+    `/${LOCAL_TRANSFERS_BUCKET}`,
+    localTransferRoutes({
+      s3,
+      bucket: LOCAL_TRANSFERS_BUCKET,
+      secretAccessKey: LOCAL_CREDENTIALS.secretAccessKey,
+      exportFiles,
+      importer: { records, imports },
+    }),
+  )
+  return app
 }
 
 export interface LocalServer {
