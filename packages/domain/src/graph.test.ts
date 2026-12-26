@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildFamilyGraph, type GraphFamily, type GraphPerson, type Lineage } from './graph.ts'
+import { buildFamilyGraph, type GraphFamily, type Lineage } from './graph.ts'
+import { chain, person, population } from './generated-families.test-data.ts'
 import { SAMPLE_FAMILIES, SAMPLE_PEOPLE } from './sample-family.test-data.ts'
 
 // The sample family (fixtures/synthetic/README.md) uses its GEDCOM IDs as record IDs here.
@@ -14,54 +15,6 @@ function lineage({ people }: Lineage): string[] {
 }
 
 const ids = (list: { personId: string }[]) => list.map((item) => item.personId)
-
-// --- Generated families ---
-
-const person = (id: string): GraphPerson => ({ id, sex: 'unknown' })
-
-/** P0 is the parent of P1, who is the parent of P2, and so on. */
-function chain(length: number): { people: GraphPerson[]; families: GraphFamily[] } {
-  const people = Array.from({ length }, (_, n) => person(`P${String(n)}`))
-  const families = people.slice(1).map((child, n) => ({
-    id: `F${String(n)}`,
-    partners: [`P${String(n)}`],
-    children: [{ personId: child.id }],
-  }))
-  return { people, families }
-}
-
-/**
- * Generations of a fixed size, each person paired at random with one of their generation and
- * each couple having two children, so later generations descend from earlier ones by many
- * paths, as real families do.
- */
-function population(size: number, perGeneration: number) {
-  let seed = 42
-  const random = () => {
-    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
-    return seed / 2_147_483_648
-  }
-  const people: GraphPerson[] = []
-  const families: GraphFamily[] = []
-  let generation = Array.from({ length: perGeneration }, (_, n) => person(`G0-${String(n)}`))
-  people.push(...generation)
-  for (let level = 1; people.length < size; level++) {
-    const shuffled = [...generation].sort(() => random() - 0.5)
-    const next: GraphPerson[] = []
-    for (let n = 0; n + 1 < shuffled.length; n += 2) {
-      const children = [0, 1].map((c) => person(`G${String(level)}-${String(n + c)}`))
-      families.push({
-        id: `F${String(level)}-${String(n)}`,
-        partners: [shuffled[n]?.id ?? '', shuffled[n + 1]?.id ?? ''],
-        children: children.map((child) => ({ personId: child.id })),
-      })
-      next.push(...children)
-    }
-    people.push(...next)
-    generation = next
-  }
-  return { people, families }
-}
 
 // --- Close family ---
 
@@ -212,7 +165,7 @@ describe('ancestors', () => {
 
   it('reaches someone at two different generations', () => {
     // A married her own grandchild's child, so their child has A as parent and great-grandparent.
-    const people = ['A', 'B', 'C', 'D', 'E'].map(person)
+    const people = ['A', 'B', 'C', 'D', 'E'].map((id) => person(id))
     const families: GraphFamily[] = [
       { id: 'F1', partners: ['A'], children: [{ personId: 'B' }] },
       { id: 'F2', partners: ['B'], children: [{ personId: 'C' }] },
@@ -259,7 +212,7 @@ describe('descendants', () => {
 
 describe('bad data', () => {
   it('skips links to people who are not there', () => {
-    const people = ['A', 'B'].map(person)
+    const people = ['A', 'B'].map((id) => person(id))
     const families: GraphFamily[] = [
       { id: 'F1', partners: ['A', 'X'], children: [{ personId: 'B' }, { personId: 'Y' }] },
     ]
@@ -272,7 +225,7 @@ describe('bad data', () => {
   })
 
   it('stops at a loop, with a warning naming the person who is their own ancestor', () => {
-    const people = ['A', 'B', 'C', 'D'].map(person)
+    const people = ['A', 'B', 'C', 'D'].map((id) => person(id))
     const families: GraphFamily[] = [
       { id: 'F1', partners: ['A'], children: [{ personId: 'B' }] },
       { id: 'F2', partners: ['B'], children: [{ personId: 'A' }, { personId: 'D' }] },
