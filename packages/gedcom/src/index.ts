@@ -28,3 +28,4 @@ export {
   type ImportWarningCode,
 } from './import.ts'
 export { formatImportReport, type CodeCount, type ImportReport } from './import-report.ts'
+export { writeGedcom, type TreeToWrite } from './write.ts'

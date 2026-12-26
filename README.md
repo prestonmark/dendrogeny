@@ -71,3 +71,11 @@ pnpm gedcom-report <path to .ged file>
 ```
 
 It prints the GEDCOM version, encoding and exporting program, counts of records and tags, extension tags and any problems with their line numbers. Then it imports the file in memory and prints the import report: what was imported, what was kept as raw GEDCOM, restricted records, and warnings with their line numbers. It shows nothing about the people in the file, so the output can go into an issue. The file is only read; nothing is saved.
+
+To see how a file comes out of Dendrogeny, import it and write it back as GEDCOM 5.5.1:
+
+```sh
+pnpm gedcom-convert <input .ged file> <output .ged file>
+```
+
+Open the output in another genealogy program to compare it with the original. The command prints counts only, never replaces an existing file, and keeps nothing else. Write the output outside the repository when the input is real family data.
