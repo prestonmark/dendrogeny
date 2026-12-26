@@ -207,10 +207,11 @@ describe('toTreeGraph', () => {
     expect(toTreeGraph(0, [repeated], []).people[0]?.otherNames).toEqual(['Addie'])
   })
 
-  it('gives each family its partners and children, with relationships, and nothing else', () => {
+  it('gives each family its partners, children with relationships, and marriage year only', () => {
     expect(graph.families).toEqual([
       {
         id: family.id,
+        year: 1750,
         partners: [nathaniel.id, charity.id],
         children: [
           { personId: silas.id },
@@ -218,6 +219,55 @@ describe('toTreeGraph', () => {
         ],
       },
     ])
+  })
+
+  // The tree view orders someone's partners by marriage year, then file order (#84).
+  describe("a family's marriage year", () => {
+    const familyWith = (events: Family['events']): Family => ({
+      id: randomUUID(),
+      partners: [],
+      children: [],
+      ...(events && { events }),
+      version: 1,
+    })
+    const yearOf = (events: Family['events']) =>
+      toTreeGraph(0, [], [familyWith(events)]).families[0]
+
+    it('is the year of the first marriage with a date that sorts', () => {
+      const family = yearOf([
+        { type: 'engagement', date: parseDate('1749').date },
+        { type: 'marriage' },
+        { type: 'marriage', date: parseDate('ABT 1751').date },
+        { type: 'marriage', date: parseDate('1760').date },
+      ])
+      expect(family?.year).toBe(1751)
+    })
+
+    it.each([
+      ['no events', undefined],
+      ['an engagement only', [{ type: 'engagement' as const, date: parseDate('1749').date }]],
+      ['a marriage with no date', [{ type: 'marriage' as const }]],
+      [
+        'a marriage dated in words',
+        [{ type: 'marriage' as const, date: parseDate('(in spring)').date }],
+      ],
+    ])('is left out for %s', (_, events) => {
+      expect(yearOf(events)).not.toHaveProperty('year')
+    })
+  })
+
+  it('lists families in file order: by the number in the GEDCOM ID, then those added since', () => {
+    const at = (gedcomId?: string): Family => ({
+      id: randomUUID(),
+      ...(gedcomId !== undefined && { gedcomId }),
+      partners: [],
+      children: [],
+      version: 1,
+    })
+    const added = at()
+    const families = [at('F10'), added, at('F2'), at('F1')]
+    const listed = toTreeGraph(0, [], families).families.map((each) => each.id)
+    expect(listed).toEqual([families[3]?.id, families[2]?.id, families[0]?.id, added.id])
   })
 
   it('carries the tree version', () => {
