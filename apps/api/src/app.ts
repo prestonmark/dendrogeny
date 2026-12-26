@@ -3,6 +3,7 @@ import { Hono, type ErrorHandler } from 'hono'
 import { compress } from 'hono/compress'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
 import { changeRoutes } from './changes/route.ts'
+import { clearRoutes } from './clear/route.ts'
 import { graphRoutes } from './graph/route.ts'
 import type { ImportRepository } from './imports/repository.ts'
 import { importRoutes } from './imports/routes.ts'
@@ -10,10 +11,12 @@ import type { UploadSigner } from './imports/uploads.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import type { RecordRepository } from './records/repository.ts'
 import { recordRoutes } from './records/routes.ts'
+import type { TreeRepository } from './trees/repository.ts'
 
 export interface AppDependencies {
   memberships: MembershipRepository
   records: RecordRepository
+  trees: TreeRepository
   imports: ImportRepository
   /** Makes upload links for the transfers bucket. */
   uploads: UploadSigner
@@ -28,7 +31,7 @@ export const handleError: ErrorHandler = (error, c) => {
 }
 
 /** Routes served under /api. */
-function apiRoutes({ memberships, records, imports, uploads, getClaims }: AppDependencies) {
+function apiRoutes({ memberships, records, trees, imports, uploads, getClaims }: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
   const api = new Hono<AuthEnv>()
 
@@ -61,6 +64,7 @@ function apiRoutes({ memberships, records, imports, uploads, getClaims }: AppDep
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes(records, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
+  api.route('/', clearRoutes({ records, trees }, auth))
 
   return api
 }

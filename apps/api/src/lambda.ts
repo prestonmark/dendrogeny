@@ -8,6 +8,7 @@ import { createDynamoImportRepository } from './imports/dynamodb.ts'
 import { createS3UploadSigner } from './imports/uploads.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
 import { createDynamoRecordRepository } from './records/dynamodb.ts'
+import { createDynamoTreeRepository } from './trees/dynamodb.ts'
 
 const authorizerSchema = z.object({
   authorizer: z.object({ jwt: z.object({ claims: z.record(z.string(), z.unknown()) }) }),
@@ -32,6 +33,7 @@ const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 const app = createApp({
   memberships: createDynamoMembershipRepository({ client, tableName }),
   records: createDynamoRecordRepository({ client, tableName }),
+  trees: createDynamoTreeRepository({ client, tableName }),
   imports: createDynamoImportRepository({ client, tableName }),
   uploads: createS3UploadSigner({ client: new S3Client({}), bucket: transfersBucket }),
   getClaims: (c) =>

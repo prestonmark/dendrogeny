@@ -3,11 +3,13 @@ import {
   GetCommand,
   QueryCommand,
   TransactWriteCommand,
+  UpdateCommand,
   type BatchWriteCommandOutput,
   type GetCommandOutput,
   type QueryCommandOutput,
   type TransactWriteCommandInput,
   type TransactWriteCommandOutput,
+  type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import {
   familySchema,
@@ -60,6 +62,7 @@ export interface RecordDocumentClient {
   send(command: QueryCommand): Promise<QueryCommandOutput>
   send(command: TransactWriteCommand): Promise<TransactWriteCommandOutput>
   send(command: BatchWriteCommand): Promise<BatchWriteCommandOutput>
+  send(command: UpdateCommand): Promise<UpdateCommandOutput>
 }
 
 export interface DynamoRecordOptions {
@@ -95,6 +98,10 @@ const metaVersionSchema = z.object({
 const rawItemSchema = z.object({ data: z.string() })
 
 const RAW_PREFIX = 'RAW#'
+/** Import jobs (imports/dynamodb.ts), which clearing a tree deletes too. */
+const IMPORT_PREFIX = 'IMPORT#'
+/** Batch deletes sent at once when clearing, to clear 10,000 records within the API's time. */
+const CLEAR_CONCURRENCY = 8
 /** Enough digits for any file's records kept raw, so they sort in file order. */
 const RAW_DIGITS = 7
 
@@ -381,22 +388,38 @@ export function createDynamoRecordRepository({
     })
   }
 
-  async function batchWrite(requests: Item[]): Promise<void> {
-    for (let start = 0; start < requests.length; start += BATCH_WRITE_LIMIT) {
-      let pending = requests.slice(start, start + BATCH_WRITE_LIMIT)
-      for (let attempt = 1; pending.length > 0; attempt += 1) {
-        if (attempt > MAX_BATCH_ATTEMPTS) {
-          throw new Error(
-            `Batch write left ${String(pending.length)} item(s) unprocessed after ${String(MAX_BATCH_ATTEMPTS)} tries`,
-          )
-        }
-        if (attempt > 1) await wait(attempt - 1)
-        const result = await client.send(
-          new BatchWriteCommand({ RequestItems: { [tableName]: pending } }),
+  /** One batch of up to 25, retrying unprocessed items with backoff. */
+  async function writeBatch(batch: Item[]): Promise<void> {
+    let pending = batch
+    for (let attempt = 1; pending.length > 0; attempt += 1) {
+      if (attempt > MAX_BATCH_ATTEMPTS) {
+        throw new Error(
+          `Batch write left ${String(pending.length)} item(s) unprocessed after ${String(MAX_BATCH_ATTEMPTS)} tries`,
         )
-        pending = result.UnprocessedItems?.[tableName] ?? []
+      }
+      if (attempt > 1) await wait(attempt - 1)
+      const result = await client.send(
+        new BatchWriteCommand({ RequestItems: { [tableName]: pending } }),
+      )
+      pending = result.UnprocessedItems?.[tableName] ?? []
+    }
+  }
+
+  /** Writes in batches of 25, `concurrency` batches at a time. */
+  async function batchWrite(requests: Item[], concurrency = 1): Promise<void> {
+    const batches: Item[][] = []
+    for (let start = 0; start < requests.length; start += BATCH_WRITE_LIMIT) {
+      batches.push(requests.slice(start, start + BATCH_WRITE_LIMIT))
+    }
+    let next = 0
+    const worker = async () => {
+      while (next < batches.length) {
+        const batch = batches[next]
+        next += 1
+        if (batch) await writeBatch(batch)
       }
     }
+    await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, worker))
   }
 
   return {
@@ -558,6 +581,49 @@ export function createDynamoRecordRepository({
         startKey = page.LastEvaluatedKey
       } while (startKey)
       return found
+    },
+
+    async clearTree(treeId) {
+      const meta = await readMeta(treeId)
+      if (meta === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
+      if (meta.importing) throw new ImportInProgressError(`Tree ${treeId} is importing`)
+
+      const prefixes = [...Object.values(PREFIXES), RAW_PREFIX, IMPORT_PREFIX]
+      const [people, families, sources, rawRecords, jobs] = await Promise.all(
+        prefixes.map((prefix) => keysUnder(treeId, prefix)),
+      )
+      const keys = [people, families, sources, rawRecords, jobs].flatMap((found = []) => found)
+      let treeVersion: number
+      try {
+        await batchWrite(
+          keys.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })),
+          CLEAR_CONCURRENCY,
+        )
+      } finally {
+        // Even after a partial clear, so browsers load what is left (ADR 0009).
+        const result = await client.send(
+          new UpdateCommand({
+            TableName: tableName,
+            Key: { PK: treeKey(treeId), SK: 'META' },
+            UpdateExpression: 'SET #version = #version + :one, updatedAt = :now',
+            ConditionExpression: 'attribute_exists(PK)',
+            ExpressionAttributeNames: { '#version': 'version' },
+            ExpressionAttributeValues: { ':one': 1, ':now': now().toISOString() },
+            ReturnValues: 'UPDATED_NEW',
+          }),
+        )
+        treeVersion = metaVersionSchema.parse(result.Attributes).version
+      }
+      return {
+        treeVersion,
+        deleted: {
+          people: people?.length ?? 0,
+          families: families?.length ?? 0,
+          sources: sources?.length ?? 0,
+          rawRecords: rawRecords?.length ?? 0,
+          imports: jobs?.length ?? 0,
+        },
+      }
     },
 
     async deleteRawRecords(treeId) {

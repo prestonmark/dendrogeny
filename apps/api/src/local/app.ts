@@ -6,6 +6,7 @@ import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import { createS3UploadSigner } from '../imports/uploads.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
+import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import { readTestSignIn } from './test-sign-in.ts'
 
 /** A table in DynamoDB Local, and a client for it. */
@@ -29,6 +30,7 @@ export function createLocalApp({ client, tableName }: LocalTable) {
   return createApp({
     memberships: createDynamoMembershipRepository({ client, tableName }),
     records: createDynamoRecordRepository({ client, tableName }),
+    trees: createDynamoTreeRepository({ client, tableName }),
     imports: createDynamoImportRepository({ client, tableName }),
     uploads: createS3UploadSigner({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET }),
     getClaims: readTestSignIn,

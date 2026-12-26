@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { describe, expect, it } from 'vitest'
 import { createApp } from './app.ts'
 import { createMemoryMembershipRepository, type MemoryMembershipData } from './members/memory.ts'
-import { unusedImports, unusedRecords } from './testing/records.ts'
+import { unusedDependencies, unusedRecords } from './testing/records.ts'
 
 const USER = 'user-1'
 const CLAIMS = { sub: USER, token_use: 'access', client_id: 'web-client' }
@@ -14,7 +14,7 @@ function appWith(data?: MemoryMembershipData) {
   return createApp({
     memberships: createMemoryMembershipRepository(data),
     records: unusedRecords(),
-    ...unusedImports(),
+    ...unusedDependencies(),
     getClaims,
   })
 }

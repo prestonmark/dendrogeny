@@ -1,6 +1,7 @@
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
 import type { RecordRepository } from '../records/repository.ts'
+import type { TreeRepository } from '../trees/repository.ts'
 
 /** For unit tests of routes that don't read family data: every call fails. */
 export function unusedRecords(): RecordRepository {
@@ -16,13 +17,22 @@ export function unusedRecords(): RecordRepository {
     putRawRecords: unused,
     listRawRecords: unused,
     deleteRawRecords: unused,
+    clearTree: unused,
   }
 }
 
-/** For unit tests of routes other than imports: spread into createApp's dependencies. */
-export function unusedImports(): { imports: ImportRepository; uploads: UploadSigner } {
-  const unused = () => Promise.reject(new Error('This test does not use imports'))
+/**
+ * For unit tests of routes that use only memberships and records: spread into createApp's
+ * dependencies. Every call fails.
+ */
+export function unusedDependencies(): {
+  trees: TreeRepository
+  imports: ImportRepository
+  uploads: UploadSigner
+} {
+  const unused = () => Promise.reject(new Error('This test does not use these dependencies'))
   return {
+    trees: { listTreeIds: unused, getTree: unused, createTreeWithOwner: unused },
     imports: {
       create: unused,
       get: unused,

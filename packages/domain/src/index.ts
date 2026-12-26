@@ -130,3 +130,9 @@ export {
   type StartImportRequest,
   type StartImportResponse,
 } from './imports.ts'
+export {
+  clearTreeRequestSchema,
+  clearTreeResponseSchema,
+  type ClearTreeRequest,
+  type ClearTreeResponse,
+} from './clear.ts'

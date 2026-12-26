@@ -1,4 +1,11 @@
-import type { Family, Person, RawGedcom, RecordType, Source } from '@dendrogeny/domain'
+import type {
+  ClearTreeResponse,
+  Family,
+  Person,
+  RawGedcom,
+  RecordType,
+  Source,
+} from '@dendrogeny/domain'
 
 /*
  * Storage for a tree's people, families and sources (ADR 0002, ADR 0009). Route handlers and
@@ -99,6 +106,14 @@ export interface RecordRepository {
 
   /** For import clean-up and clearing a tree: deletes every record kept raw. Not atomic. */
   deleteRawRecords(treeId: string): Promise<void>
+
+  /**
+   * Deletes every person, family, source, record kept raw and import job in the tree, keeping
+   * its META item and members, then increases the tree version. Not atomic: the version
+   * increases even if deleting fails partway, so browsers reload what is left. Throws
+   * TreeNotFoundError, or ImportInProgressError while an import runs.
+   */
+  clearTree(treeId: string): Promise<ClearTreeResponse>
 }
 
 /** The largest record stored, as UTF-8 JSON: well under DynamoDB's 400 KB item limit. */
