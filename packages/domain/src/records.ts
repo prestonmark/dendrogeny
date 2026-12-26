@@ -65,6 +65,7 @@ export const citationSchema = z.object({
   date: genealogicalDateSchema.optional(),
   text: longText.optional(),
   notes: z.array(longText).optional(),
+  raw: z.array(rawGedcomSchema).optional(),
 })
 
 const annotations = {
@@ -246,7 +247,14 @@ export const sourceSchema = z.object({
   publication: mediumText.optional(),
   abbreviation: shortText.optional(),
   text: longText.optional(),
-  repository: z.object({ name: shortText.min(1), callNumber: shortText.optional() }).optional(),
+  /** Copied from the repository record, which import keeps raw under its GEDCOM ID. */
+  repository: z
+    .object({
+      gedcomId: gedcomIdSchema.optional(),
+      name: shortText.min(1),
+      callNumber: shortText.optional(),
+    })
+    .optional(),
   notes: annotations.notes,
   raw: annotations.raw,
   version: versionSchema,

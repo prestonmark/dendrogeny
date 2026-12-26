@@ -17,10 +17,11 @@ The records are Zod schemas in `packages/domain` (`records.ts`), shared by the w
 - **Children have a relationship to each partner:** birth, adopted, step, foster, other or unknown. A missing entry means birth, as in GEDCOM. This covers a child adopted by a step-parent but born to the other partner.
 - **Events and attributes share one shape:** type, date (`dates.ts`), place, description, cause, age, notes and citations. Attributes also have a value. Anything not in the fixed lists is `custom` with a label. Ages are kept as written, such as `74y`.
 - **Places are text**, with optional latitude and longitude. There are no place records until maps arrive.
-- **Shared notes are copied** into each record that uses them, and exported inline.
+- **Shared notes are copied** into each record that uses them, and exported inline. A shared note that nothing uses is kept raw.
+- **Sources** have a title, author, publication, abbreviation, text and notes, and the name and call number of their repository. Repository records are kept raw; a source keeps its repository's GEDCOM ID so export can link them again. A GEDCOM 5.5.1 citation that describes its source in text instead of pointing to one becomes a new source.
 - **Citations** point to a source and carry page or detail text, a quality from 0 to 3, a date, text and notes. In a real file most source detail sits in citations, not sources.
-- **Unmapped GEDCOM is kept raw** on the nearest record, as tags, values and pointers, and is written back on export. This covers media links, submitters, associations and extension tags. The app doesn't show it.
-- **Change stamps are dropped** on import: `CHAN` holds the old program's last-edited time, not family data. The app keeps its own change times.
+- **Unmapped GEDCOM is kept raw** on the nearest record, name, event or citation, as tags, values and pointers, and is written back on export. This covers media links, associations, restrictions and extension tags. Records the model doesn't hold, such as repositories, media and submitters, are kept whole. The app doesn't show any of it.
+- **Change stamps are dropped** on import, from records of every type: `CHAN` holds the old program's last-edited time, not family data. The app keeps its own change times.
 - **Dates:** Hebrew and French Republican dates are shown as written but not sorted; relationship names are in English only; export writes GEDCOM 5.5.1.
 - **Text limits:** 500 characters for short text such as names, places and titles; 2,000 for page details, descriptions and values; 20,000 for notes and transcriptions.
 

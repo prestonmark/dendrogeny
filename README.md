@@ -70,4 +70,4 @@ To check a real GEDCOM file kept outside the repository, run:
 pnpm gedcom-report <path to .ged file>
 ```
 
-It prints the GEDCOM version, encoding and exporting program, counts of records and tags, extension tags and any problems with their line numbers. It shows nothing about the people in the file, so the output can go into an issue. The file is only read.
+It prints the GEDCOM version, encoding and exporting program, counts of records and tags, extension tags and any problems with their line numbers. Then it imports the file in memory and prints the import report: what was imported, what was kept as raw GEDCOM, restricted records, and warnings with their line numbers. It shows nothing about the people in the file, so the output can go into an issue. The file is only read; nothing is saved.

@@ -31,9 +31,10 @@ export default defineConfig([
     rules: { '@typescript-eslint/no-unused-vars': ['error', { varsIgnorePattern: '^handler$' }] },
   },
   {
-    // Pure logic (CLAUDE.md): no file system, network or process access. Tests may read fixtures.
+    // Pure logic (CLAUDE.md): no file system, network or process access. Tests and their
+    // shared helpers may read fixtures.
     files: ['packages/domain/src/**/*.ts', 'packages/gedcom/src/**/*.ts'],
-    ignores: ['**/*.test.ts'],
+    ignores: ['**/*.test.ts', '**/test-helpers.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
