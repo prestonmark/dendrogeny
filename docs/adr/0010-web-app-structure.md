@@ -113,7 +113,7 @@ Pages and components are grouped by feature under `apps/web/src`, such as `tree/
 
 - **Unit and component tests** run in Vitest with Testing Library and the fake API in `apps/web/src/testing`, as now. Routes are tested with the router's memory history.
 - **Pure functions** for the tree layout, search and changes are written test-first, as the domain code is.
-- **End to end** (#82): Playwright at a phone size and a desktop size, in Chromium, against the built web app, the local API server and DynamoDB Local. Each page a scenario visits is checked with axe. Each Milestone 4 issue adds its own scenario.
+- **End to end** (#82): Playwright at a phone size and a desktop size, in Chromium, against the built web app, the local API server and DynamoDB Local. The phone runs in dark mode and the desktop in light, so axe checks both colour schemes on each page a scenario visits. Each Milestone 4 issue adds its own scenario. The local server stands in for the transfers bucket, checking presigned links as S3 does and running the import when a file arrives, so imports and exports run end to end without AWS.
 - **Sign-in for end-to-end tests**: a build in Vite's `e2e` mode swaps the Cognito sign-in for a test one that picks a seeded user and sends the local server's `x-test-user` header. The choice is made on `import.meta.env.MODE`, which Vite replaces at build time, so a production build doesn't contain the test code at all, and the build fails if it finds the header's name in the output, as the API bundle check does.
 
 ## Consequences

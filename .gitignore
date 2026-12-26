@@ -2,6 +2,10 @@
 node_modules/
 dist/
 coverage/
+# The web app's end-to-end build and Playwright's results (pnpm test:e2e)
+dist-e2e/
+playwright-report/
+test-results/
 *.tsbuildinfo
 .vite/
 

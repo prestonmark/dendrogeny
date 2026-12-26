@@ -58,10 +58,13 @@ The API's integration tests and local server use [DynamoDB Local](https://docs.a
 pnpm dynamodb:start     # DynamoDB Local on 127.0.0.1:8000, in memory
 pnpm test:integration   # API tests against it; CI runs them too
 pnpm api:local          # the API on http://127.0.0.1:3001, with a sample tree
+pnpm test:e2e           # Playwright against the web app's e2e build and the local API
 pnpm dynamodb:stop
 ```
 
-The local server signs callers in with an `x-test-user` header instead of a token, as `local-owner`, `local-editor` or `local-viewer`. It refuses any DynamoDB endpoint that isn't on this machine, and the build refuses a Lambda bundle that contains it.
+The local server signs callers in with an `x-test-user` header instead of a token, as `local-owner`, `local-editor` or `local-viewer`. It refuses any DynamoDB endpoint that isn't on this machine, and the build refuses a Lambda bundle that contains it. It also stands in for the transfers bucket at `/local-transfers/`, so imports and exports work locally: upload and download links are signed as for S3 but name the local server, which checks them and runs the import when a file arrives.
+
+With `pnpm api:local` running, `pnpm --filter @dendrogeny/web dev` passes `/api` on to it. The end-to-end tests need Playwright's browser once: `pnpm --filter @dendrogeny/web exec playwright install chromium`. They build the web app in Vite's `e2e` mode, which signs in as a user the test names instead of through Cognito; the production build fails if it contains that code.
 
 Terraform 1.11 or later is needed for the infrastructure. Setting up AWS is described in [infra/bootstrap/README.md](infra/bootstrap/README.md).
 

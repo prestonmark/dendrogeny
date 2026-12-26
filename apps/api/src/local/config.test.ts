@@ -7,6 +7,7 @@ describe('readLocalConfig', () => {
       endpoint: 'http://localhost:8000',
       tableName: 'dendrogeny-local-main',
       port: 3001,
+      transfersUrl: 'http://127.0.0.1:3001',
     })
   })
 
@@ -16,12 +17,37 @@ describe('readLocalConfig', () => {
         DYNAMODB_ENDPOINT: 'http://127.0.0.1:8100',
         TABLE_NAME: 'dendrogeny-local-other',
         PORT: '4000',
+        LOCAL_TRANSFERS_URL: 'http://127.0.0.1:4173',
       }),
     ).toEqual({
       endpoint: 'http://127.0.0.1:8100',
       tableName: 'dendrogeny-local-other',
       port: 4000,
+      transfersUrl: 'http://127.0.0.1:4173',
     })
+  })
+
+  // Upload and download links name the local server itself, unless the web app's server
+  // passes them on from its own address, as the end-to-end tests' does.
+  it('links transfers to the local server on its own port by default', () => {
+    expect(readLocalConfig({ PORT: '4000' }).transfersUrl).toBe('http://127.0.0.1:4000')
+  })
+
+  it.each(['http://localhost:4173', 'http://127.0.0.1:4173', 'http://[::1]:4173'])(
+    'accepts the loopback transfers address %s',
+    (address) => {
+      expect(readLocalConfig({ LOCAL_TRANSFERS_URL: address }).transfersUrl).toBe(address)
+    },
+  )
+
+  it.each([
+    'https://example.com',
+    'http://192.168.1.20:4173',
+    'http://127.0.0.1:4173/files',
+    'http://127.0.0.1:4173/',
+    'not a url',
+  ])('refuses the transfers address %s', (address) => {
+    expect(() => readLocalConfig({ LOCAL_TRANSFERS_URL: address })).toThrow(LocalConfigError)
   })
 
   it.each(['http://localhost:8000', 'http://127.0.0.1:8000', 'http://[::1]:8000'])(

@@ -20,7 +20,10 @@ async function main(): Promise<void> {
   }
   const table = { client: DynamoDBDocumentClient.from(dynamo), tableName: config.tableName }
   const tree = await seedLocalTree(table)
-  const server = await startLocalServer(createLocalApp(table), config.port)
+  const server = await startLocalServer(
+    createLocalApp(table, { transfersUrl: config.transfersUrl }),
+    config.port,
+  )
 
   console.log(`Local API at ${server.url}/api, using table ${config.tableName}`)
   console.log(`Sample tree ${tree.treeId}, with users ${Object.values(tree.users).join(', ')}`)

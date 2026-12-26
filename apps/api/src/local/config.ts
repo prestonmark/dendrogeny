@@ -9,6 +9,11 @@ export interface LocalConfig {
   endpoint: string
   tableName: string
   port: number
+  /**
+   * The address upload and download links name, where the local server stands in for the
+   * transfers bucket: the server itself by default, or a web server that passes them on to it.
+   */
+  transfersUrl: string
 }
 
 export class LocalConfigError extends Error {
@@ -44,7 +49,25 @@ export function readLocalConfig(env: Record<string, string | undefined>): LocalC
     throw new LocalConfigError('PORT must be a number from 1 to 65535')
   }
 
-  return { endpoint, tableName, port }
+  const transfersUrl = env.LOCAL_TRANSFERS_URL ?? `http://127.0.0.1:${portText}`
+  if (!isLoopbackOrigin(transfersUrl)) {
+    throw new LocalConfigError(
+      'LOCAL_TRANSFERS_URL must be an address on this machine with no path, such as http://127.0.0.1:4174',
+    )
+  }
+
+  return { endpoint, tableName, port, transfersUrl }
+}
+
+/** Whether the text is exactly an http origin on this machine, such as http://localhost:5173. */
+export function isLoopbackOrigin(text: string): boolean {
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return false
+  }
+  return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname) && url.origin === text
 }
 
 /** A DynamoDB client for DynamoDB Local, with fake credentials so your AWS profile is unused. */

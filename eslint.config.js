@@ -5,7 +5,14 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig([
-  globalIgnores(['**/dist/', '**/coverage/', '**/.terraform/']),
+  globalIgnores([
+    '**/dist/',
+    '**/dist-e2e/',
+    '**/playwright-report/',
+    '**/test-results/',
+    '**/coverage/',
+    '**/.terraform/',
+  ]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

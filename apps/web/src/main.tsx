@@ -1,8 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createApi } from './api.ts'
+import { createApi, type Api } from './api.ts'
 import { App } from './App.tsx'
-import { createCognitoAuthClient } from './auth/auth-client.ts'
+import { createCognitoAuthClient, type AuthClient } from './auth/auth-client.ts'
 import { loadConfig } from './config.ts'
 import '@fontsource-variable/figtree'
 import './index.css'
@@ -11,17 +11,39 @@ const element = document.getElementById('root')
 if (!element) throw new Error('Missing #root element')
 const root = createRoot(element)
 
-try {
+interface Startup {
+  siteName: string
+  contactEmail: string
+  auth: AuthClient
+  api: Api
+}
+
+async function startup(): Promise<Startup> {
+  // The end-to-end build signs in with a user the test names, against the local API (#82).
+  // Vite replaces MODE, so other builds drop this branch and its chunk; the build checks.
+  if (import.meta.env.MODE === 'e2e') {
+    const e2e = await import('./testing/e2e-sign-in.ts')
+    return {
+      ...e2e.TEST_SITE,
+      auth: e2e.createTestAuthClient(window.sessionStorage),
+      api: createApi(e2e.createTestFetch()),
+    }
+  }
   const config = await loadConfig()
-  document.title = config.siteName
+  return {
+    siteName: config.siteName,
+    contactEmail: config.contactEmail,
+    auth: createCognitoAuthClient(config),
+    api: createApi(),
+  }
+}
+
+try {
+  const { siteName, contactEmail, auth, api } = await startup()
+  document.title = siteName
   root.render(
     <StrictMode>
-      <App
-        siteName={config.siteName}
-        contactEmail={config.contactEmail}
-        auth={createCognitoAuthClient(config)}
-        api={createApi()}
-      />
+      <App siteName={siteName} contactEmail={contactEmail} auth={auth} api={api} />
     </StrictMode>,
   )
 } catch (error) {

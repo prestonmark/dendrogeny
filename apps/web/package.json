@@ -7,8 +7,9 @@
   "scripts": {
     "dev": "vite",
     "config:dev": "node ../../scripts/web-config.ts dev public/config.json",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-bundle.ts dist",
     "preview": "vite preview",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -23,6 +24,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
