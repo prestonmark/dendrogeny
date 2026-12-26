@@ -37,6 +37,8 @@ Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use t
 | `POST /api/trees/:treeId/exports`     | viewer | Writes a GEDCOM file and returns a download link (#64)        |
 | `POST /api/trees/:treeId/clears`      | owner  | Starts deleting every person, family, source and import (#63) |
 | `GET /api/trees/:treeId/clears/:id`   | owner  | A clear's state and counts (#63)                              |
+| `PUT /api/trees/:treeId/home-person`  | owner  | Sets or clears the tree's home person (#83, ADR 0010)         |
+| `PUT /api/trees/:treeId/my-person`    | viewer | Sets or clears the caller's own person (#83, ADR 0010)        |
 
 Roles are ordered: an owner can do everything an editor can, and an editor everything a viewer can. Any member may export, because members can already see everything. Member management (Milestone 5) and tree settings such as the home person (Milestone 4) will follow the same pattern.
 

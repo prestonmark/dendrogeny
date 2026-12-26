@@ -3,6 +3,7 @@ import type { ClearStarter } from '../clear/starter.ts'
 import type { ExportStore } from '../exports/files.ts'
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
+import type { PersonLinkRepository } from '../links/repository.ts'
 import type { RecordRepository } from '../records/repository.ts'
 import type { TreeRepository } from '../trees/repository.ts'
 
@@ -36,6 +37,7 @@ export function unusedDependencies(): {
   exportStore: ExportStore
   clears: ClearRepository
   clearStarter: ClearStarter
+  links: PersonLinkRepository
 } {
   const unused = () => Promise.reject(new Error('This test does not use these dependencies'))
   return {
@@ -52,5 +54,6 @@ export function unusedDependencies(): {
     exportStore: { save: unused, signDownload: unused },
     clears: { start: unused, get: unused, finish: unused, fail: unused },
     clearStarter: { start: unused },
+    links: { setHomePerson: unused, setOwnPerson: unused },
   }
 }
