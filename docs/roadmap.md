@@ -69,10 +69,24 @@ Member management moves to Milestone 5, with the invitation screens.
 
 ### 4. Browsing and editing
 
-- Tree view centred on one person, with ancestors above and descendants below.
-- Person pages, instant search and a relationship finder.
-- Forms to add people and relationships, so starting from scratch feels natural.
-- Phone-first layout and keyboard access.
+Done when members can explore the tree on a phone or a computer, and owners and editors can start a tree from scratch and add or edit people and relationships. Every screen is tested end to end at phone and desktop sizes. The design is in ADR 0010.
+
+- [ ] Web app structure: routes, data loading, tree view rendering, forms and accessibility rules, ADR 0010 (#80)
+- [ ] App shell with routes and a tree layout (#81)
+- [ ] Playwright end-to-end tests in CI at phone and desktop sizes (#82)
+- [ ] Home person and "This is me" (#83)
+- [ ] Tree view layout: 3 generations up and 2 down, with partners and missing parents (#84)
+- [ ] Tree view screen: recentre, pan, zoom and keyboard access (#85)
+- [ ] Person page with a timeline, family links and sources (#86)
+- [ ] Search by name, ignoring accents and narrowing by year (#87)
+- [ ] Relationship finder in plain English (#88)
+- [ ] Start from scratch with the first person (#89)
+- [ ] Edit or delete a person, with conflict checks (#90)
+- [ ] Add a parent, partner, child or sibling (#91)
+- [ ] Link and unlink relatives, and set each child's relationship to each parent (#92)
+- [ ] Print the tree view or save it as an image (#93)
+
+Editing sources and citations comes after this milestone. Change history and photos come later, and member management is in Milestone 5.
 
 ### 5. Launch to relatives
 
