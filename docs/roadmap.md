@@ -72,7 +72,7 @@ Member management moves to Milestone 5, with the invitation screens.
 Done when members can explore the tree on a phone or a computer, and owners and editors can start a tree from scratch and add or edit people and relationships. Every screen is tested end to end at phone and desktop sizes. The design is in ADR 0010.
 
 - [x] Web app structure: routes, data loading, tree view rendering, forms and accessibility rules, ADR 0010 (#80)
-- [ ] App shell with routes and a tree layout (#81)
+- [x] App shell with routes and a tree layout (#81)
 - [ ] Playwright end-to-end tests in CI at phone and desktop sizes (#82)
 - [ ] Home person and "This is me" (#83)
 - [ ] Tree view layout: 3 generations up and 2 down, with partners and missing parents (#84)

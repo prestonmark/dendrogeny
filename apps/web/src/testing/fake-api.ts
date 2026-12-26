@@ -1,4 +1,4 @@
-import type { ClearJob, ImportJob, ImportJobReport } from '@dendrogeny/domain'
+import type { ClearJob, ImportJob, ImportJobReport, TreeGraph } from '@dendrogeny/domain'
 import { vi } from 'vitest'
 import type { Api } from '../api.ts'
 
@@ -13,6 +13,7 @@ export function fakeApi(overrides: Partial<Api> = {}) {
   const unused = () => Promise.reject(new Error('This test does not use this call'))
   return {
     fetchMe: vi.fn<Api['fetchMe']>(overrides.fetchMe ?? unused),
+    fetchGraph: vi.fn<Api['fetchGraph']>(overrides.fetchGraph ?? unused),
     startImport: vi.fn<Api['startImport']>(overrides.startImport ?? unused),
     uploadImport: vi.fn<Api['uploadImport']>(overrides.uploadImport ?? unused),
     fetchImport: vi.fn<Api['fetchImport']>(overrides.fetchImport ?? unused),
@@ -21,6 +22,37 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     fetchClear: vi.fn<Api['fetchClear']>(overrides.fetchClear ?? unused),
   }
 }
+
+export const PARENT_A = '33333333-3333-4333-8333-333333333331'
+export const PARENT_B = '33333333-3333-4333-8333-333333333332'
+export const CHILD = '33333333-3333-4333-8333-333333333333'
+export const UNNAMED = '33333333-3333-4333-8333-333333333334'
+export const FAMILY = '44444444-4444-4444-8444-444444444441'
+
+/** A made-up family: two partners, their child, and someone with no recorded name. */
+export const GRAPH: TreeGraph = {
+  treeVersion: 7,
+  people: [
+    {
+      id: PARENT_A,
+      sex: 'female',
+      name: 'Ivy Larkspur',
+      birth: { type: 'birth', date: 'about 1850', year: 1850 },
+      death: { type: 'death', date: '1921', year: 1921 },
+    },
+    {
+      id: PARENT_B,
+      sex: 'male',
+      name: 'Rowan Larkspur',
+      birth: { type: 'birth', date: '1848', year: 1848 },
+    },
+    { id: CHILD, sex: 'unknown', name: 'Wren Larkspur' },
+    { id: UNNAMED, sex: 'unknown', name: '' },
+  ],
+  families: [{ id: FAMILY, partners: [PARENT_A, PARENT_B], children: [{ personId: CHILD }] }],
+}
+
+export const EMPTY_GRAPH: TreeGraph = { treeVersion: 0, people: [], families: [] }
 
 /** Answers with each result in turn, then keeps giving the last. */
 export function inTurn<T>(...results: (T | Error)[]): () => Promise<T> {

@@ -36,13 +36,21 @@ export interface ImportSectionProps {
   treeId: string
   /** How long to wait between checks on the job. */
   pollMs?: number
+  /** Called once when an import finishes, done or failed, as either changes the tree. */
+  onTreeChanged?: () => void
 }
 
 /**
  * Choosing a GEDCOM file, uploading it straight to storage, then following the import job
  * until it is done (ADR 0009).
  */
-export function ImportSection({ api, accessToken, treeId, pollMs = 2000 }: ImportSectionProps) {
+export function ImportSection({
+  api,
+  accessToken,
+  treeId,
+  pollMs = 2000,
+  onTreeChanged,
+}: ImportSectionProps) {
   const [state, setState] = useState<State>({ kind: 'choosing' })
   const [file, setFile] = useState<File | undefined>()
   const isAlive = useAlive()
@@ -82,6 +90,7 @@ export function ImportSection({ api, accessToken, treeId, pollMs = 2000 }: Impor
         return
       }
       if (!isAlive()) return
+      if (job.state === 'done' || job.state === 'failed') onTreeChanged?.()
       if (job.state === 'done') {
         setState({ kind: 'done', report: job.report })
         return
@@ -141,9 +150,9 @@ export function ImportSection({ api, accessToken, treeId, pollMs = 2000 }: Impor
       )}
       {state.kind === 'done' && (
         <section aria-labelledby={`${inputId}-done`} className="flex flex-col gap-3">
-          <h4 id={`${inputId}-done`} className="text-lg font-medium text-stone-900">
+          <h3 id={`${inputId}-done`} className="text-lg font-medium text-stone-900">
             Imported
-          </h4>
+          </h3>
           <ImportReport report={state.report} />
         </section>
       )}

@@ -92,9 +92,9 @@ function CodeList({
   const headingId = useId()
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h5 id={headingId} className="font-medium text-stone-900">
+      <h4 id={headingId} className="font-medium text-stone-900">
         {title}
-      </h5>
+      </h4>
       {items.length === 0 ? (
         children
       ) : (

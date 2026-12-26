@@ -1,6 +1,6 @@
 import type { ClearJob } from '@dendrogeny/domain'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api.ts'
 import { clearJobs, fakeApi, inTurn, JOB, TOKEN, TREE } from '../testing/fake-api.ts'
 import { ClearSection } from './ClearSection.tsx'
@@ -10,10 +10,18 @@ afterEach(cleanup)
 const NAME = 'Ash Family'
 
 function setUp(api = fakeApi()) {
+  const onTreeChanged = vi.fn<() => void>()
   const view = render(
-    <ClearSection api={api} accessToken={TOKEN} treeId={TREE} treeName={NAME} pollMs={1} />,
+    <ClearSection
+      api={api}
+      accessToken={TOKEN}
+      treeId={TREE}
+      treeName={NAME}
+      pollMs={1}
+      onTreeChanged={onTreeChanged}
+    />,
   )
-  return { api, view }
+  return { api, view, onTreeChanged }
 }
 
 const field = () => screen.getByLabelText(`Type the tree's name, ${NAME}, to confirm`)
@@ -118,5 +126,36 @@ describe('clearing', () => {
     type(NAME)
     fireEvent.click(button())
     expect((await screen.findByRole('alert')).textContent).toBe(message)
+  })
+})
+
+describe('telling the page the tree changed', () => {
+  it.each([
+    ['done', clearJobs.done],
+    ['failed', clearJobs.failed('timed_out')],
+  ])('happens once when a clear finishes %s, so the tree is loaded again', async (_, job) => {
+    const { onTreeChanged } = setUp(clearing(clearJobs.running, job))
+    type(NAME)
+    fireEvent.click(button())
+    await waitFor(() => {
+      expect(onTreeChanged).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it("doesn't happen while the clear runs, or when the API refuses it", async () => {
+    const running = setUp(clearing(clearJobs.running))
+    type(NAME)
+    fireEvent.click(button())
+    await screen.findByText(/^Clearing…/)
+    expect(running.onTreeChanged).not.toHaveBeenCalled()
+    cleanup()
+
+    const refused = setUp(
+      fakeApi({ startClear: () => Promise.reject(new ApiError(409, 'busy', 'clear_in_progress')) }),
+    )
+    type(NAME)
+    fireEvent.click(button())
+    await screen.findByRole('alert')
+    expect(refused.onTreeChanged).not.toHaveBeenCalled()
   })
 })

@@ -10,6 +10,8 @@ import {
   type ImportUpload,
   type Me,
   type StartImportResponse,
+  treeGraphSchema,
+  type TreeGraph,
 } from '@dendrogeny/domain'
 import { z } from 'zod'
 
@@ -31,6 +33,11 @@ export class ApiError extends Error {
 
 export interface Api {
   fetchMe(accessToken: string): Promise<Me>
+  /**
+   * The tree's graph. Given the copy the caller has, it asks whether that is still current
+   * and returns the same copy when the API answers 304 (ADR 0009).
+   */
+  fetchGraph(accessToken: string, treeId: string, known?: TreeGraph): Promise<TreeGraph>
   /** Starts an import with the file's size, for an upload link. */
   startImport(accessToken: string, treeId: string, size: number): Promise<StartImportResponse>
   /** Uploads the file straight to storage with the link startImport gave. */
@@ -65,21 +72,21 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
     path: string,
     accessToken: string,
     schema: z.ZodType<T>,
-    options: { method?: 'POST'; body?: unknown } = {},
+    options: { method?: 'POST'; body?: unknown; ifNoneMatch?: string; known?: T } = {},
   ): Promise<T> {
     const method = options.method ?? 'GET'
     const label = `${method} ${path}`
+    const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` }
+    if (options.ifNoneMatch !== undefined) headers['If-None-Match'] = options.ifNoneMatch
     const init: RequestInit =
       options.body === undefined
-        ? { headers: { Authorization: `Bearer ${accessToken}` } }
+        ? { headers }
         : {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
+            headers: { ...headers, 'Content-Type': 'application/json' },
             body: JSON.stringify(options.body),
           }
     const response = await fetchFn(path, options.method ? { method, ...init } : init)
+    if (response.status === 304 && options.known !== undefined) return options.known
     if (!response.ok) {
       const code = await errorCode(response)
       throw new ApiError(response.status, `${label}: ${String(response.status)}`, code)
@@ -92,6 +99,12 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
   return {
     fetchMe: (accessToken) => call('/api/me', accessToken, meSchema),
+
+    fetchGraph: (accessToken, treeId, known) =>
+      call(treePath(treeId, 'graph'), accessToken, treeGraphSchema, {
+        // The graph's ETag is its tree version (ADR 0009).
+        ...(known && { ifNoneMatch: `W/"${String(known.treeVersion)}"`, known }),
+      }),
 
     startImport: (accessToken, treeId, size) =>
       call(treePath(treeId, 'imports'), accessToken, startImportResponseSchema, {
