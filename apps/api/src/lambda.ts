@@ -4,6 +4,7 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { handle } from '@hono/aws-lambda'
 import { z } from 'zod'
 import { createApp } from './app.ts'
+import { createS3ExportStore } from './exports/files.ts'
 import { createDynamoImportRepository } from './imports/dynamodb.ts'
 import { createS3UploadSigner } from './imports/uploads.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
@@ -29,13 +30,15 @@ const transfersBucket = process.env.TRANSFERS_BUCKET
 if (!transfersBucket) throw new Error('TRANSFERS_BUCKET is not set')
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
+const s3 = new S3Client({})
 
 const app = createApp({
   memberships: createDynamoMembershipRepository({ client, tableName }),
   records: createDynamoRecordRepository({ client, tableName }),
   trees: createDynamoTreeRepository({ client, tableName }),
   imports: createDynamoImportRepository({ client, tableName }),
-  uploads: createS3UploadSigner({ client: new S3Client({}), bucket: transfersBucket }),
+  uploads: createS3UploadSigner({ client: s3, bucket: transfersBucket }),
+  exportStore: createS3ExportStore({ client: s3, bucket: transfersBucket }),
   getClaims: (c) =>
     claimsFromRequestContext((c.env as { requestContext?: unknown } | undefined)?.requestContext),
 })

@@ -4,6 +4,8 @@ import { compress } from 'hono/compress'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
 import { changeRoutes } from './changes/route.ts'
 import { clearRoutes } from './clear/route.ts'
+import type { ExportStore } from './exports/files.ts'
+import { exportRoutes } from './exports/routes.ts'
 import { graphRoutes } from './graph/route.ts'
 import type { ImportRepository } from './imports/repository.ts'
 import { importRoutes } from './imports/routes.ts'
@@ -20,6 +22,8 @@ export interface AppDependencies {
   imports: ImportRepository
   /** Makes upload links for the transfers bucket. */
   uploads: UploadSigner
+  /** Saves exports in the transfers bucket and makes their download links. */
+  exportStore: ExportStore
   /** How to read the verified token claims; differs between Lambda and a local server. */
   getClaims: ClaimsReader
 }
@@ -31,7 +35,15 @@ export const handleError: ErrorHandler = (error, c) => {
 }
 
 /** Routes served under /api. */
-function apiRoutes({ memberships, records, trees, imports, uploads, getClaims }: AppDependencies) {
+function apiRoutes({
+  memberships,
+  records,
+  trees,
+  imports,
+  uploads,
+  exportStore,
+  getClaims,
+}: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
   const api = new Hono<AuthEnv>()
 
@@ -65,6 +77,7 @@ function apiRoutes({ memberships, records, trees, imports, uploads, getClaims }:
   api.route('/', changeRoutes(records, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ records, trees }, auth))
+  api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))
 
   return api
 }

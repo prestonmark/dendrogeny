@@ -1,0 +1,64 @@
+import { randomUUID } from 'node:crypto'
+import type { Family, Person, Source } from '@dendrogeny/domain'
+import { describe, expect, it } from 'vitest'
+import { treeToWrite } from './tree.ts'
+
+// Made-up records (CLAUDE.md).
+const person = (gedcomId?: string): Person => ({
+  id: randomUUID(),
+  ...(gedcomId === undefined ? {} : { gedcomId }),
+  sex: 'unknown',
+  names: [],
+  version: 1,
+})
+
+describe('treeToWrite', () => {
+  it('orders records by GEDCOM ID, numbers as numbers, so a file keeps its order', () => {
+    const people = ['I10', 'I2', 'I1', 'I100'].map(person)
+    const written = treeToWrite({ people, families: [], sources: [], rawRecords: [] })
+    expect(written.people.map((record) => record.gedcomId)).toEqual(['I1', 'I2', 'I10', 'I100'])
+  })
+
+  it('puts records made in the app last, in a fixed order', () => {
+    const made = [person(), person()]
+    const people = [made[0], person('I1'), made[1]].filter((p): p is Person => p !== undefined)
+    const once = treeToWrite({ people, families: [], sources: [], rawRecords: [] })
+    const again = treeToWrite({
+      people: [...people].reverse(),
+      families: [],
+      sources: [],
+      rawRecords: [],
+    })
+    expect(once.people[0]?.gedcomId).toBe('I1')
+    expect(once.people.map((p) => p.id)).toEqual(again.people.map((p) => p.id))
+  })
+
+  it('orders families and sources the same way, and keeps records kept raw in file order', () => {
+    const family = (gedcomId: string): Family => ({
+      id: randomUUID(),
+      gedcomId,
+      partners: [],
+      children: [],
+      version: 1,
+    })
+    const source = (gedcomId: string): Source => ({
+      id: randomUUID(),
+      gedcomId,
+      title: gedcomId,
+      version: 1,
+    })
+    const raw = [
+      { tag: 'SUBM', xref: '@U1@', children: [] },
+      { tag: 'REPO', xref: '@R1@', children: [] },
+    ]
+    const written = treeToWrite({
+      people: [],
+      families: [family('F11'), family('F3')],
+      sources: [source('S2'), source('S1')],
+      rawRecords: raw,
+    })
+    expect(written.families.map((f) => f.gedcomId)).toEqual(['F3', 'F11'])
+    expect(written.sources.map((s) => s.gedcomId)).toEqual(['S1', 'S2'])
+    expect(written.otherRecords).toEqual(raw)
+  })
+})

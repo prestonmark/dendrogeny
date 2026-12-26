@@ -1,3 +1,4 @@
+import type { ExportStore } from '../exports/files.ts'
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
 import type { RecordRepository } from '../records/repository.ts'
@@ -29,6 +30,7 @@ export function unusedDependencies(): {
   trees: TreeRepository
   imports: ImportRepository
   uploads: UploadSigner
+  exportStore: ExportStore
 } {
   const unused = () => Promise.reject(new Error('This test does not use these dependencies'))
   return {
@@ -42,5 +44,6 @@ export function unusedDependencies(): {
       fail: unused,
     },
     uploads: { signImportUpload: unused },
+    exportStore: { save: unused, signDownload: unused },
   }
 }

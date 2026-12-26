@@ -45,13 +45,21 @@ resource "aws_iam_role_policy" "table" {
   policy = data.aws_iam_policy_document.table.json
 }
 
-# Upload links are presigned POSTs signed with this role's credentials, so the role needs
-# s3:PutObject; S3 still enforces each link's own key, size and expiry. Only imports/: the
-# API never reads uploads, and exports (#64) will add exports/.
+# Links are signed with this role's credentials, so the role needs what each link allows.
+# Upload links are presigned POSTs, so imports/ needs s3:PutObject only: S3 still enforces
+# each link's own key, size and expiry, and the API never reads uploads. Exports are
+# written to exports/ and downloaded with presigned GETs.
 data "aws_iam_policy_document" "transfers" {
   statement {
+    sid       = "SignUploads"
     actions   = ["s3:PutObject"]
     resources = ["${var.transfers_bucket_arn}/imports/*"]
+  }
+
+  statement {
+    sid       = "WriteAndSignExports"
+    actions   = ["s3:PutObject", "s3:GetObject"]
+    resources = ["${var.transfers_bucket_arn}/exports/*"]
   }
 }
 
