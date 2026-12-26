@@ -136,3 +136,4 @@ export {
   type ClearTreeRequest,
   type ClearTreeResponse,
 } from './clear.ts'
+export { exportResponseSchema, type ExportResponse } from './exports.ts'
