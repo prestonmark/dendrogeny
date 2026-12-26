@@ -203,44 +203,46 @@ export const familyChildSchema = z.object({
   relationships: z.record(recordIdSchema, z.enum(CHILD_RELATIONSHIPS)).optional(),
 })
 
-export const familySchema = z
-  .object({
-    id: recordIdSchema,
-    gedcomId: gedcomIdSchema.optional(),
-    /** At most two, of any sex. Empty or one when parents are unknown. */
-    partners: z.array(recordIdSchema).max(2),
-    events: z.array(familyEventSchema).optional(),
-    /** In birth order, as the tree shows them. */
-    children: z.array(familyChildSchema),
-    ...annotations,
-    version: versionSchema,
-  })
-  .superRefine((family, context) => {
-    const fail = (message: string, path: (string | number)[]) => {
-      context.addIssue({ code: 'custom', message, path })
+const familyShape = z.object({
+  id: recordIdSchema,
+  gedcomId: gedcomIdSchema.optional(),
+  /** At most two, of any sex. Empty or one when parents are unknown. */
+  partners: z.array(recordIdSchema).max(2),
+  events: z.array(familyEventSchema).optional(),
+  /** In birth order, as the tree shows them. */
+  children: z.array(familyChildSchema),
+  ...annotations,
+})
+
+/** The checks every family must pass, with or without its version. */
+function checkFamily(family: z.infer<typeof familyShape>, context: z.RefinementCtx): void {
+  const fail = (message: string, path: (string | number)[]) => {
+    context.addIssue({ code: 'custom', message, path })
+  }
+  if (new Set(family.partners).size !== family.partners.length) {
+    fail('The same person is both partners', ['partners'])
+  }
+  const seen = new Set<string>()
+  family.children.forEach((child, index) => {
+    if (family.partners.includes(child.personId)) {
+      fail('A child cannot also be a partner', ['children', index, 'personId'])
     }
-    if (new Set(family.partners).size !== family.partners.length) {
-      fail('The same person is both partners', ['partners'])
+    if (seen.has(child.personId)) fail('A child is listed twice', ['children', index, 'personId'])
+    seen.add(child.personId)
+    for (const partnerId of Object.keys(child.relationships ?? {})) {
+      if (!family.partners.includes(partnerId)) {
+        fail('A relationship names someone who is not a partner', [
+          'children',
+          index,
+          'relationships',
+          partnerId,
+        ])
+      }
     }
-    const seen = new Set<string>()
-    family.children.forEach((child, index) => {
-      if (family.partners.includes(child.personId)) {
-        fail('A child cannot also be a partner', ['children', index, 'personId'])
-      }
-      if (seen.has(child.personId)) fail('A child is listed twice', ['children', index, 'personId'])
-      seen.add(child.personId)
-      for (const partnerId of Object.keys(child.relationships ?? {})) {
-        if (!family.partners.includes(partnerId)) {
-          fail('A relationship names someone who is not a partner', [
-            'children',
-            index,
-            'relationships',
-            partnerId,
-          ])
-        }
-      }
-    })
   })
+}
+
+export const familySchema = familyShape.extend({ version: versionSchema }).superRefine(checkFamily)
 
 // --- Sources ---
 
@@ -264,6 +266,14 @@ export const sourceSchema = z.object({
   raw: annotations.raw,
   version: versionSchema,
 })
+
+/*
+ * Records as edited (ADR 0009): without the version, which the API sets and each change
+ * carries separately.
+ */
+export const personContentSchema = personSchema.omit({ version: true })
+export const familyContentSchema = familyShape.superRefine(checkFamily)
+export const sourceContentSchema = sourceSchema.omit({ version: true })
 
 export type Place = z.infer<typeof placeSchema>
 export type Citation = z.infer<typeof citationSchema>

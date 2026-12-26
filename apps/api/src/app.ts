@@ -2,6 +2,7 @@ import type { Me } from '@dendrogeny/domain'
 import { Hono, type ErrorHandler } from 'hono'
 import { compress } from 'hono/compress'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
+import { changeRoutes } from './changes/route.ts'
 import { graphRoutes } from './graph/route.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import type { RecordRepository } from './records/repository.ts'
@@ -52,6 +53,7 @@ function apiRoutes({ memberships, records, getClaims }: AppDependencies) {
   // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>) (ADR 0009).
   api.route('/', graphRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
+  api.route('/', changeRoutes(records, auth))
 
   return api
 }

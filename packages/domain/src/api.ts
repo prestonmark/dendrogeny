@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { recordIdSchema } from './records.ts'
+import { RECORD_TYPES, recordIdSchema } from './records.ts'
 
 /**
  * Request and response shapes the API and the web app share (ADR 0009), other than the
@@ -14,10 +14,27 @@ export const validationIssueSchema = z.object({
   message: z.string().optional(),
 })
 
+/** A record a change couldn't be applied to, because it changed or is missing (ADR 0009). */
+export const conflictSchema = z.object({
+  type: z.enum(RECORD_TYPES),
+  id: recordIdSchema,
+  /**
+   * changed: its version is no longer the one given. deleted: it has gone. exists: a record to
+   * create already exists. missing: a record the change links to doesn't exist in the tree.
+   */
+  reason: z.enum(['changed', 'deleted', 'exists', 'missing']),
+  /** The stored version, when there is a stored record. */
+  currentVersion: z.number().int().min(1).optional(),
+})
+
 /** Every API error: a stable code the web app turns into words, with details for some. */
 export const apiErrorSchema = z.object({
   error: z.string(),
   issues: z.array(validationIssueSchema).optional(),
+  /** For `conflict`: each record that stopped the change. */
+  conflicts: z.array(conflictSchema).optional(),
+  /** For `record_too_large`: which record. */
+  record: z.object({ type: z.enum(RECORD_TYPES), id: recordIdSchema }).optional(),
 })
 
 /** One source in the list for choosing a citation's source. */
@@ -28,5 +45,6 @@ export const sourceListSchema = z.object({ sources: z.array(sourceSummarySchema)
 
 export type ValidationIssue = z.infer<typeof validationIssueSchema>
 export type ApiError = z.infer<typeof apiErrorSchema>
+export type Conflict = z.infer<typeof conflictSchema>
 export type SourceSummary = z.infer<typeof sourceSummarySchema>
 export type SourceList = z.infer<typeof sourceListSchema>
