@@ -1,0 +1,28 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
+import { S3Client } from '@aws-sdk/client-s3'
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
+import { createDynamoRecordRepository } from '../records/dynamodb.ts'
+import { createDynamoImportRepository } from './dynamodb.ts'
+import { uploadsFromEvent } from './event.ts'
+import { createS3UploadStore } from './files.ts'
+import { runImport } from './run.ts'
+
+const tableName = process.env.TABLE_NAME
+if (!tableName) throw new Error('TABLE_NAME is not set')
+const transfersBucket = process.env.TRANSFERS_BUCKET
+if (!transfersBucket) throw new Error('TRANSFERS_BUCKET is not set')
+
+const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
+const dependencies = {
+  records: createDynamoRecordRepository({ client, tableName }),
+  imports: createDynamoImportRepository({ client, tableName }),
+  files: createS3UploadStore({ client: new S3Client({}), bucket: transfersBucket }),
+}
+
+/**
+ * Entry point for the import Lambda, invoked by S3 when a file arrives under imports/. An
+ * error before a job starts lets Lambda retry the event; starting a job is idempotent.
+ */
+export async function handler(event: unknown): Promise<void> {
+  for (const upload of uploadsFromEvent(event)) await runImport(dependencies, upload)
+}

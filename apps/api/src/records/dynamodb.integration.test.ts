@@ -18,6 +18,7 @@ import {
   InvalidRecordError,
   InvalidStoredRecordError,
   MAX_RECORD_BYTES,
+  RawRecordTooLargeError,
   RecordTooLargeError,
   TreeNotFoundError,
   type Unversioned,
@@ -516,5 +517,70 @@ describe('validation and limits, against DynamoDB Local', () => {
     expect((error as InvalidStoredRecordError).key).toEqual({ type: 'person', id })
     expect((error as Error).message).not.toContain('Zebedee')
     await expect(records.list(treeId, 'person')).rejects.toBeInstanceOf(InvalidStoredRecordError)
+  })
+})
+
+describe('records kept raw, against DynamoDB Local', () => {
+  // Made-up repository and submitter records, as importGedcom keeps them (ADR 0008).
+  const repository: RawGedcom = {
+    tag: 'REPO',
+    xref: '@R1@',
+    children: [{ tag: 'NAME', value: 'County archive', children: [] }],
+  }
+  const submitter: RawGedcom = {
+    tag: 'SUBM',
+    xref: '@U1@',
+    children: [{ tag: 'NAME', value: 'A clerk', children: [] }],
+  }
+
+  it('stores them in order, and reads them back in that order', async () => {
+    const treeId = await newTree()
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      tag: '_EXT',
+      value: String(index),
+      children: [],
+    }))
+    await records.putRawRecords(treeId, [repository, ...many, submitter])
+    expect(await records.listRawRecords(treeId)).toEqual([repository, ...many, submitter])
+    expect(await records.listRawRecords(await newTree())).toEqual([])
+  })
+
+  it('keeps raw GEDCOM nested deeper than DynamoDB allows', async () => {
+    const treeId = await newTree()
+    await records.putRawRecords(treeId, [deepRaw(40)])
+    expect(await records.listRawRecords(treeId)).toEqual([deepRaw(40)])
+  })
+
+  it('counts them as records, so an import needs them gone too', async () => {
+    const treeId = await newTree()
+    await records.putRawRecords(treeId, [submitter])
+    expect(await records.hasRecords(treeId)).toBe(true)
+  })
+
+  it('deletes them all, and only this tree’s', async () => {
+    const treeId = await newTree()
+    const otherId = await newTree()
+    await records.putRawRecords(treeId, [repository, submitter])
+    await records.putRawRecords(otherId, [submitter])
+    await records.deleteRawRecords(treeId)
+
+    expect(await records.listRawRecords(treeId)).toEqual([])
+    expect(await records.listRawRecords(otherId)).toEqual([submitter])
+  })
+
+  it('refuses one too large to store, with RawRecordTooLargeError', async () => {
+    const treeId = await newTree()
+    // Within the schema's text limits, but more than a record may hold in all.
+    const huge: RawGedcom = {
+      tag: 'OBJE',
+      children: Array.from({ length: Math.ceil(MAX_RECORD_BYTES / 30_000) + 1 }, () => ({
+        tag: 'NOTE',
+        value: textOfBytes(30_000),
+        children: [],
+      })),
+    }
+    await expect(records.putRawRecords(treeId, [huge])).rejects.toBeInstanceOf(
+      RawRecordTooLargeError,
+    )
   })
 })

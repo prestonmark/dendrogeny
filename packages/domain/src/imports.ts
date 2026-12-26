@@ -20,6 +20,7 @@ export const IMPORT_FAILURES = [
   'unsupported_encoding',
   'tree_not_empty',
   'file_too_large',
+  'record_too_large',
   'not_uploaded',
   'timed_out',
   'internal_error',

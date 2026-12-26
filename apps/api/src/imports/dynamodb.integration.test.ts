@@ -163,3 +163,115 @@ describe('whether a tree has records, against DynamoDB Local', () => {
     expect(await records.hasRecords(tree.treeId)).toBe(false)
   })
 })
+
+describe('moving a job on, against DynamoDB Local', () => {
+  const at = (iso: string) => new Date(iso)
+  const meta = async (treeId: string) =>
+    (
+      await table.client.send(
+        new GetCommand({ TableName: table.tableName, Key: { PK: `TREE#${treeId}`, SK: 'META' } }),
+      )
+    ).Item
+
+  it('starts a waiting job once, marking the tree as importing until the timeout', async () => {
+    const { tree } = await seedWorld(table)
+    const job = waitingJob(tree.treeId)
+    await imports.create(job)
+
+    expect(await imports.start(tree.treeId, job.id, at('2026-12-26T10:01:00.000Z'))).toBe('started')
+    expect(await imports.get(tree.treeId, job.id)).toMatchObject({
+      state: 'running',
+      startedAt: '2026-12-26T10:01:00.000Z',
+    })
+    expect(await meta(tree.treeId)).toMatchObject({
+      importRunning: job.id,
+      importRunningUntil: Date.parse('2026-12-26T10:06:00.000Z'),
+      version: 0,
+    })
+    expect(await imports.start(tree.treeId, job.id, at('2026-12-26T10:01:01.000Z'))).toBe(
+      'not_waiting',
+    )
+    expect(await imports.start(tree.treeId, randomUUID(), at('2026-12-26T10:01:01.000Z'))).toBe(
+      'not_waiting',
+    )
+  })
+
+  it("won't start a job while another runs, until that one's time is up", async () => {
+    const { tree } = await seedWorld(table)
+    const first = waitingJob(tree.treeId)
+    const second = waitingJob(tree.treeId)
+    await imports.create(first)
+    await imports.create(second)
+    await imports.start(tree.treeId, first.id, at('2026-12-26T10:01:00.000Z'))
+
+    expect(await imports.start(tree.treeId, second.id, at('2026-12-26T10:02:00.000Z'))).toBe(
+      'tree_busy',
+    )
+    expect((await imports.get(tree.treeId, second.id))?.state).toBe('waiting')
+    expect(await imports.start(tree.treeId, second.id, at('2026-12-26T10:06:00.000Z'))).toBe(
+      'started',
+    )
+  })
+
+  it('finishes a run with its report, clearing the mark and increasing the tree version', async () => {
+    const { tree } = await seedWorld(table)
+    const job = waitingJob(tree.treeId)
+    await imports.create(job)
+    await imports.start(tree.treeId, job.id, at('2026-12-26T10:01:00.000Z'))
+    await imports.finish(tree.treeId, job.id, report, at('2026-12-26T10:02:00.000Z'))
+
+    expect(await imports.get(tree.treeId, job.id)).toEqual({
+      treeId: tree.treeId,
+      id: job.id,
+      state: 'done',
+      createdBy: job.createdBy,
+      size: job.size,
+      createdAt: job.createdAt,
+      startedAt: '2026-12-26T10:01:00.000Z',
+      finishedAt: '2026-12-26T10:02:00.000Z',
+      report,
+    })
+    const item = await meta(tree.treeId)
+    expect(item?.version).toBe(1)
+    expect(item).not.toHaveProperty('importRunning')
+    expect(item).not.toHaveProperty('importRunningUntil')
+    await expect(
+      imports.finish(tree.treeId, job.id, report, at('2026-12-26T10:03:00.000Z')),
+    ).rejects.toThrow()
+  })
+
+  it('fails a run with a code, clearing the mark and increasing the tree version', async () => {
+    const { tree } = await seedWorld(table)
+    const job = waitingJob(tree.treeId)
+    await imports.create(job)
+    await imports.start(tree.treeId, job.id, at('2026-12-26T10:01:00.000Z'))
+    await imports.fail(tree.treeId, job.id, 'unreadable_file', at('2026-12-26T10:02:00.000Z'))
+
+    expect(await imports.get(tree.treeId, job.id)).toMatchObject({
+      state: 'failed',
+      startedAt: '2026-12-26T10:01:00.000Z',
+      finishedAt: '2026-12-26T10:02:00.000Z',
+      failure: 'unreadable_file',
+    })
+    const item = await meta(tree.treeId)
+    expect(item?.version).toBe(1)
+    expect(item).not.toHaveProperty('importRunning')
+  })
+
+  it("fails a job that never started without touching another run's mark", async () => {
+    const { tree } = await seedWorld(table)
+    const running = waitingJob(tree.treeId)
+    const refused = waitingJob(tree.treeId)
+    await imports.create(running)
+    await imports.create(refused)
+    await imports.start(tree.treeId, running.id, at('2026-12-26T10:01:00.000Z'))
+    await imports.fail(tree.treeId, refused.id, 'tree_not_empty', at('2026-12-26T10:02:00.000Z'))
+
+    expect(await imports.get(tree.treeId, refused.id)).toMatchObject({
+      state: 'failed',
+      failure: 'tree_not_empty',
+    })
+    expect(await imports.get(tree.treeId, refused.id)).not.toHaveProperty('startedAt')
+    expect(await meta(tree.treeId)).toMatchObject({ importRunning: running.id, version: 0 })
+  })
+})
