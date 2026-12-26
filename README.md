@@ -63,3 +63,11 @@ The first run in an environment needs `--name` and `--role owner`, and creates t
 ## Family data stays out of this repository
 
 This repository is public. Real family tree files must never be committed, because they hold personal details of living people. Git ignores GEDCOM and Gramps files, and CI fails if one is committed anyway. The only exception is made-up test data in a `fixtures/synthetic/` folder.
+
+To check a real GEDCOM file kept outside the repository, run:
+
+```sh
+pnpm gedcom-report <path to .ged file>
+```
+
+It prints the GEDCOM version, encoding and exporting program, counts of records and tags, extension tags and any problems with their line numbers. It shows nothing about the people in the file, so the output can go into an issue. The file is only read.

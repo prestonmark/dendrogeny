@@ -11,3 +11,11 @@ export {
   type ReadGedcomError,
   type ReadGedcomResult,
 } from './read.ts'
+export {
+  formatGedcomReport,
+  summariseGedcom,
+  type ExtensionTagCount,
+  type GedcomProgram,
+  type GedcomSummary,
+  type ProblemCount,
+} from './report.ts'
