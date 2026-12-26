@@ -38,6 +38,7 @@ const fullPerson: Person = {
       suffix: 'Jr.',
       nickname: 'Cherry',
       citations: [{ sourceId: SOURCE_ID, page: 'folio 3' }],
+      raw: [{ tag: 'ROMN', value: 'Charity Bramblewick', children: [] }],
     },
     { type: 'married', given: 'Charity Ann', surname: 'Quillfeather' },
   ],

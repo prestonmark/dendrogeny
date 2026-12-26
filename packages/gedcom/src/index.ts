@@ -19,3 +19,11 @@ export {
   type GedcomSummary,
   type ProblemCount,
 } from './report.ts'
+export {
+  IMPORT_WARNING_CODES,
+  importPeopleAndFamilies,
+  type ImportOptions,
+  type ImportWarning,
+  type ImportWarningCode,
+  type ImportedPeopleAndFamilies,
+} from './import-people.ts'
