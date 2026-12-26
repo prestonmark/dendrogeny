@@ -1,0 +1,519 @@
+0 HEAD
+1 SOUR DENDROGENY
+2 NAME Dendrogeny synthetic fixtures
+2 VERS 1
+1 DEST ANY
+1 DATE 25 DEC 2026
+1 SUBM @U1@
+1 FILE sample-family-5.5.1.ged
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+1 LANG English
+1 NOTE A made-up family for automated tests. Every person, place and source is
+2 CONT invented. See fixtures/synthetic/README.md.
+0 @U1@ SUBM
+1 NAME Fixture Author
+0 @I1@ INDI
+1 NAME Josiah /Quillfeather/
+2 GIVN Josiah
+2 SURN Quillfeather
+1 SEX M
+1 _UID 6F1C2A9E0B7D4E3A9C5B8D7E6F1A2B3C
+1 BIRT
+2 DATE 15 MAR 1700/01
+2 PLAC Little Mossbury, Quarrel County, Esterland
+3 MAP
+4 LATI N45.1234
+4 LONG W12.3456
+2 SOUR @S1@
+3 PAGE Baptisms 1701, folio 3
+3 QUAY 2
+1 DEAT
+2 DATE @#DJULIAN@ 3 FEB 1749
+2 PLAC Little Mossbury, Quarrel County, Esterland
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Prudence /Ottermere/
+1 SEX F
+1 BIRT
+2 DATE ABT 1705
+1 DEAT
+2 DATE BEF 1760
+1 NOTE @N1@
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Ezekiel /Bramblewick/
+1 SEX M
+1 BIRT
+2 DATE EST 1702
+1 DEAT
+2 DATE 1771
+1 NOTE @N1@
+1 FAMS @F2@
+0 @I4@ INDI
+1 NAME Mercy /Fernsby/
+1 SEX F
+1 BIRT
+2 DATE CAL 1706
+1 DEAT
+2 DATE 1780
+2 AGE 74y
+1 FAMS @F2@
+0 @I5@ INDI
+1 NAME Nathaniel /Quillfeather/
+1 SEX M
+1 BIRT
+2 DATE 12 APR 1725
+2 PLAC Little Mossbury, Quarrel County, Esterland
+1 OCCU Miller
+2 DATE FROM 1750 TO 1785
+2 PLAC Mossbury Mill, Little Mossbury, Quarrel County, Esterland
+1 DEAT
+2 DATE 1790
+1 NOTE Nathaniel ran the mill at Mossbury for thirty-five years and rebuilt the wh
+2 CONC eel after the flood of 1771.
+2 CONT He kept the mill accounts himself, in a hand nobody else could read.
+1 FAMC @F1@
+1 FAMS @F3@
+1 FAMS @F5@
+0 @I6@ INDI
+1 NAME Hester /Quillfeather/
+1 SEX F
+1 BIRT
+2 DATE 1728
+1 DEAT
+2 DATE AFT 1790
+1 FAMC @F1@
+1 FAMS @F4@
+0 @I7@ INDI
+1 NAME Charity /Bramblewick/
+2 TYPE birth
+1 NAME Charity /Quillfeather/
+2 TYPE married
+1 SEX F
+1 BIRT
+2 DATE BET 1727 AND 1730
+1 DEAT
+2 DATE 1755
+1 BURI
+2 DATE MAR 1755
+2 PLAC Little Mossbury, Quarrel County, Esterland
+1 FAMC @F2@
+1 FAMS @F3@
+0 @I8@ INDI
+1 NAME Jonas /Marrowdale/
+1 SEX M
+1 BIRT
+2 DATE ABT 1724
+1 FAMS @F4@
+0 @I9@ INDI
+1 NAME Rosalind /Thistlecombe/
+1 SEX F
+1 BIRT
+2 DATE 1735
+1 FAMS @F15@
+1 FAMS @F5@
+0 @I10@ INDI
+1 NAME Rev. Silas /Quillfeather/
+2 NPFX Rev.
+2 GIVN Silas
+2 SURN Quillfeather
+1 SEX M
+1 _UID 0A9B8C7D6E5F40312A3B4C5D6E7F8091
+1 BIRT
+2 DATE MAR 1752
+1 CHR
+2 DATE @#DJULIAN@ 2 SEP 1752
+2 PLAC Little Mossbury, Quarrel County, Esterland
+1 OCCU Clergyman
+1 DEAT
+2 DATE 1820
+1 FAMC @F3@
+1 FAMS @F6@
+0 @I11@ INDI
+1 NAME Agnes /Quillfeather/
+1 SEX F
+1 BIRT
+2 DATE 1754
+1 DEAT
+2 DATE 1760
+1 FAMC @F3@
+0 @I12@ INDI
+1 NAME Temperance /Marrowdale/
+1 SEX F
+1 BIRT
+2 DATE 1753
+1 DEAT
+2 DATE INT 1825 (shortly after the mill fire)
+1 FAMC @F4@
+1 FAMS @F6@
+0 @I13@ INDI
+1 NAME Barnaby /Marrowdale/
+1 SEX M
+1 BIRT
+2 DATE 1756
+1 FAMC @F4@
+1 FAMS @F7@
+0 @I14@ INDI
+1 NAME Edmund /Quillfeather/
+1 SEX M
+1 BIRT
+2 DATE 1758
+1 OCCU Schoolmaster
+1 FAMC @F5@
+1 FAMS @F10@
+0 @I15@ INDI
+1 NAME Winifred /Hollyhock/
+2 TYPE birth
+1 NAME Winifred /Pennywhistle/
+2 TYPE married
+1 SEX F
+1 BIRT
+2 DATE 1760
+1 FAMS @F7@
+1 FAMS @F8@
+0 @I16@ INDI
+1 NAME Cuthbert /Pennywhistle/
+1 SEX M
+1 BIRT
+2 DATE 1755
+1 FAMS @F9@
+1 FAMS @F8@
+0 @I17@ INDI
+1 NAME Abel /Quillfeather/
+1 SEX M
+1 BIRT
+2 DATE 1775
+1 FAMC @F6@
+1 FAMS @F11@
+0 @I18@ INDI
+1 NAME Patience /Quillfeather/
+1 SEX F
+1 BIRT
+2 DATE 1778
+1 FAMC @F6@
+1 FAMS @F12@
+0 @I19@ INDI
+1 NAME Oswin /Marrowdale/
+1 SEX M
+1 BIRT
+2 DATE 1782
+1 ADOP
+2 DATE 1788
+2 FAMC @F8@
+3 ADOP HUSB
+1 RESI
+2 DATE BET 1800 AND 1805
+2 PLAC Saint-Émile-sur-Lac, Esterland
+1 FAMC @F7@
+2 PEDI birth
+1 FAMC @F8@
+2 PEDI adopted
+1 FAMS @F13@
+0 @I20@ INDI
+1 NAME Marigold /Pennywhistle/
+1 SEX F
+1 BIRT
+2 DATE 1780
+1 OBJE
+2 FILE marigold-portrait.jpg
+3 FORM jpg
+4 MEDI photo
+3 TITL Portrait of Marigold
+1 FAMC @F9@
+2 PEDI birth
+1 FAMC @F8@
+0 @I21@ INDI
+1 NAME Linnea /Pennywhistle/
+1 SEX F
+1 BIRT
+2 DATE 1789
+1 FAMC @F8@
+1 FAMS @F14@
+0 @I22@ INDI
+1 NAME Lydia /Fernsby/
+1 SEX F
+1 BIRT
+2 DATE 1777
+1 FAMS @F11@
+0 @I23@ INDI
+1 NAME Ambrose /Wickersham/
+1 SEX M
+1 BIRT
+2 DATE 1776
+1 FAMS @F12@
+0 @I24@ INDI
+1 NAME Zoë /de Larkspur/
+2 GIVN Zoë
+2 SPFX de
+2 SURN Larkspur
+1 SEX F
+1 BIRT
+2 DATE @#DFRENCH R@ 12 BRUM 2
+2 PLAC Saint-Émile-sur-Lac, Esterland
+1 FAMS @F13@
+0 @I25@ INDI
+1 NAME Cornelius /Dunmarrow/
+1 SEX M
+1 BIRT
+2 DATE 1760
+1 FAMS @F10@
+0 @I26@ INDI
+1 NAME Tobias /Underhill/
+1 SEX M
+1 BIRT
+2 DATE ABT 1790
+1 FAMC @F10@
+2 PEDI foster
+0 @I27@ INDI
+1 NAME Horatio /Fernsby/
+1 SEX M
+1 BIRT
+2 DATE 1785
+1 FAMS @F14@
+0 @I28@ INDI
+1 NAME Gideon /Quillfeather/
+2 GIVN Gideon
+2 SURN Quillfeather
+2 NICK Gid
+1 SEX M
+1 _UID 1D2C3B4A59687F6E5D4C3B2A19080706
+1 BIRT
+2 DATE 2 JAN 1801
+2 PLAC Little Mossbury, Quarrel County, Esterland
+2 SOUR Family Bible of Abel Quillfeather, page of births
+1 EVEN
+2 TYPE Apprenticeship
+2 DATE 1815
+2 PLAC Mossbury Mill, Little Mossbury, Quarrel County, Esterland
+1 ASSO @I37@
+2 RELA Godparent
+1 FAMC @F11@
+0 @I29@ INDI
+1 NAME Clementine /Quillfeather/
+1 SEX F
+1 BIRT
+2 DATE 3 OCT 1803
+1 FAMC @F11@
+0 @I30@ INDI
+1 NAME Cordelia /Quillfeather/
+1 SEX F
+1 BIRT
+2 DATE 3 OCT 1803
+1 FAMC @F11@
+0 @I31@ INDI
+1 NAME Rupert /Quillfeather/ Esq.
+2 GIVN Rupert
+2 SURN Quillfeather
+2 NSFX Esq.
+1 SEX M
+1 BIRT
+2 DATE (during the great frost)
+1 FAMC @F11@
+0 @I32@ INDI
+1 NAME Honora /Wickersham/
+1 SEX F
+1 BIRT
+2 DATE 1800
+1 FAMC @F12@
+0 @I33@ INDI
+1 NAME Felix /Wickersham/
+1 SEX M
+1 BIRT
+2 DATE 1803
+1 FAMC @F12@
+0 @I34@ INDI
+1 NAME Aurelie /Marrowdale/
+1 SEX F
+1 BIRT
+2 DATE 1812
+1 FAMC @F13@
+0 @I35@ INDI
+1 NAME Lucien /Marrowdale/
+1 SEX M
+1 BIRT
+2 DATE 1815
+1 EMIG
+2 DATE 1840
+2 PLAC Port Wending, Esterland
+1 FAMC @F13@
+0 @I36@ INDI
+1 NAME Posy /Fernsby/
+1 SEX F
+1 RESN privacy
+1 BIRT
+2 DATE 1815
+1 FAMC @F14@
+0 @I37@ INDI
+1 NAME Margery /Tinderbox/
+1 SEX F
+1 BIRT
+2 DATE ABT 1760
+1 OCCU Midwife
+0 @I38@ INDI
+1 NAME /Wickersham/
+1 SEX U
+1 BIRT
+2 DATE 4 JUN 1805
+1 DEAT
+2 DATE 4 JUN 1805
+1 FAMC @F12@
+0 @I39@ INDI
+1 NAME Wren
+1 SEX U
+1 FAMC @F10@
+2 PEDI foster
+0 @I40@ INDI
+1 NAME Jasper /Thistlecombe/
+1 SEX M
+1 BIRT
+2 DATE 1754
+1 FAMC @F15@
+2 PEDI birth
+1 FAMC @F5@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 MARR
+2 DATE 1724
+2 PLAC Little Mossbury, Quarrel County, Esterland
+1 CHIL @I5@
+1 CHIL @I6@
+0 @F2@ FAM
+1 HUSB @I3@
+1 WIFE @I4@
+1 MARR
+2 DATE ABT 1726
+1 CHIL @I7@
+0 @F3@ FAM
+1 HUSB @I5@
+1 WIFE @I7@
+1 MARR
+2 DATE 2 MAY 1748
+2 PLAC Little Mossbury, Quarrel County, Esterland
+2 SOUR @S2@
+3 PAGE Bond 117
+3 QUAY 3
+3 DATA
+4 DATE 1 MAY 1748
+4 TEXT Nathaniel Quillfeather, miller, and Charity Bramblewick, of this parish.
+1 CHIL @I10@
+1 CHIL @I11@
+0 @F4@ FAM
+1 HUSB @I8@
+1 WIFE @I6@
+1 MARR
+2 DATE 1750
+1 CHIL @I12@
+1 CHIL @I13@
+0 @F5@ FAM
+1 HUSB @I5@
+1 WIFE @I9@
+1 MARR
+2 DATE 1757
+1 CHIL @I40@
+2 _FREL Step
+2 _MREL Natural
+1 CHIL @I14@
+0 @F6@ FAM
+1 HUSB @I10@
+1 WIFE @I12@
+1 MARR
+2 DATE 6 JUN 1774
+2 PLAC Little Mossbury, Quarrel County, Esterland
+2 SOUR @S1@
+3 PAGE Marriages 1774, entry 9
+1 NOTE Silas and Temperance were first cousins.
+1 CHIL @I17@
+1 CHIL @I18@
+0 @F7@ FAM
+1 HUSB @I13@
+1 WIFE @I15@
+1 MARR
+2 DATE 1780
+1 DIV
+2 DATE 1785
+1 CHIL @I19@
+0 @F8@ FAM
+1 HUSB @I16@
+1 WIFE @I15@
+1 MARR
+2 DATE 1787
+1 CHIL @I20@
+2 _FREL Natural
+2 _MREL Step
+1 CHIL @I19@
+2 _FREL Adopted
+2 _MREL Natural
+1 CHIL @I21@
+2 _FREL Natural
+2 _MREL Natural
+0 @F9@ FAM
+1 HUSB @I16@
+1 CHIL @I20@
+0 @F10@ FAM
+1 HUSB @I14@
+1 WIFE @I25@
+1 EVEN
+2 TYPE Partnership
+2 DATE FROM 1788
+1 CHIL @I26@
+2 _FREL Foster
+2 _MREL Foster
+1 CHIL @I39@
+2 _FREL Foster
+2 _MREL Foster
+0 @F11@ FAM
+1 HUSB @I17@
+1 WIFE @I22@
+1 MARR
+2 DATE 12 JUN 1799
+1 CHIL @I28@
+1 CHIL @I29@
+1 CHIL @I30@
+1 CHIL @I31@
+0 @F12@ FAM
+1 HUSB @I23@
+1 WIFE @I18@
+1 MARR
+2 DATE 1799
+1 CHIL @I32@
+1 CHIL @I33@
+1 CHIL @I38@
+0 @F13@ FAM
+1 HUSB @I19@
+1 WIFE @I24@
+1 MARR
+2 DATE 1810
+1 CHIL @I34@
+1 CHIL @I35@
+0 @F14@ FAM
+1 HUSB @I27@
+1 WIFE @I21@
+1 MARR
+2 DATE 1812
+1 CHIL @I36@
+0 @F15@ FAM
+1 WIFE @I9@
+1 CHIL @I40@
+0 @N1@ NOTE The Ottermere and Bramblewick households shared the lease on Mossbury Mill
+1 CONT before either family owned it.
+0 @S1@ SOUR
+1 TITL Parish registers of Little Mossbury
+1 AUTH Little Mossbury parish clerk
+1 PUBL Manuscript registers, 1690 to 1812
+1 ABBR Mossbury registers
+1 REPO @R1@
+2 CALN MR/1/4
+0 @S2@ SOUR
+1 TITL Quarrel County marriage bonds
+1 AUTH Quarrel County clerk of the peace
+1 REPO @R1@
+2 CALN QB/1748
+1 TEXT Bonds are filed by year, then by number. Bonds before 1750 are faded
+2 CONT and some names are hard to read.
+0 @R1@ REPO
+1 NAME Quarrel County Record Office
+0 TRLR

@@ -32,8 +32,20 @@ Each milestone ends with something working and is delivered as small pull reques
 
 ### 2. Family data core
 
-- `packages/domain` and `packages/gedcom`, test-first.
-- Cover half-siblings, remarriage, adoption, cousins marrying, partial dates, older text encodings and malformed files.
+Pure TypeScript, test-first, with no AWS code or UI. Done when the owner's real file parses locally with an understood report, and the synthetic files survive export and re-import.
+
+- [ ] Synthetic sample family in `fixtures/synthetic/`, covering half-siblings, remarriage, adoption, step-children, cousins who married and every date form (#35)
+- [ ] Read a GEDCOM 5.5.1 or 7.0 file into records: encodings, line endings, continuation lines, problems with line numbers (#36)
+- [ ] `pnpm gedcom-report`: check a real file locally, printing counts and problem codes but never its contents (#37)
+- [ ] Genealogical dates: read, sort, display and write (#38)
+- [ ] Data model for people, families and sources, and ADR 0008 (#39)
+- [ ] Import people and families from GEDCOM (#40)
+- [ ] Import sources, notes and everything else, with an import report (#41)
+- [ ] Export as GEDCOM 5.5.1, with a round-trip test (#42)
+- [ ] Family graph: relatives, ancestors and descendants (#43)
+- [ ] Relationship finder in plain English (#44)
+
+Not supported: files in the old ANSEL encoding, which are refused with a clear error.
 
 ### 3. API and import
 
