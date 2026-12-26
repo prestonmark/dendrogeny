@@ -17,7 +17,8 @@ module "function" {
   timeout                  = 10
 
   environment_variables = {
-    TABLE_NAME = var.table_name
+    TABLE_NAME       = var.table_name
+    TRANSFERS_BUCKET = var.transfers_bucket_name
   }
 }
 
@@ -42,6 +43,22 @@ resource "aws_iam_role_policy" "table" {
   name   = "main-table"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.table.json
+}
+
+# Upload links are presigned POSTs signed with this role's credentials, so the role needs
+# s3:PutObject; S3 still enforces each link's own key, size and expiry. Only imports/: the
+# API never reads uploads, and exports (#64) will add exports/.
+data "aws_iam_policy_document" "transfers" {
+  statement {
+    actions   = ["s3:PutObject"]
+    resources = ["${var.transfers_bucket_arn}/imports/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "transfers" {
+  name   = "transfers-bucket"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.transfers.json
 }
 
 resource "aws_apigatewayv2_api" "this" {

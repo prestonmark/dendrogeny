@@ -59,6 +59,9 @@ export interface RecordRepository {
   /** Every record of one type in the tree, in no particular order. */
   list<T extends RecordType>(treeId: string, type: T): Promise<RecordsByType[T][]>
 
+  /** Whether the tree has any person, family or source. Imports need an empty tree. */
+  hasRecords(treeId: string): Promise<boolean>
+
   /**
    * Applies the writes all together or not at all, checking each version, and increases the
    * tree version by one. Throws ConflictError, TreeNotFoundError, InvalidRecordError,

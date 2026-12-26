@@ -113,3 +113,20 @@ export {
   type ChangesResponse,
   type ParsedChanges,
 } from './changes.ts'
+export {
+  IMPORT_FAILURES,
+  IMPORT_STATES,
+  MAX_IMPORT_BYTES,
+  importJobSchema,
+  importReportSchema,
+  importUploadSchema,
+  startImportRequestSchema,
+  startImportResponseSchema,
+  type ImportFailure,
+  type ImportJob,
+  type ImportJobReport,
+  type ImportState,
+  type ImportUpload,
+  type StartImportRequest,
+  type StartImportResponse,
+} from './imports.ts'

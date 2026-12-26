@@ -33,6 +33,16 @@ variable "table_arn" {
   type        = string
 }
 
+variable "transfers_bucket_name" {
+  description = "Bucket the API signs upload links for."
+  type        = string
+}
+
+variable "transfers_bucket_arn" {
+  description = "ARN of the transfers bucket."
+  type        = string
+}
+
 variable "issuer" {
   description = "Cognito token issuer the JWT authorizer trusts."
   type        = string
