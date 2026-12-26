@@ -1,0 +1,114 @@
+# 0010. Web app structure
+
+- Status: Accepted
+- Date: 2026-12-26
+
+## Context
+
+Milestone 4 turns the web app from a sign-in page and an owner page into the place where relatives explore and edit the tree: a tree view, person pages, search, a relationship finder and forms (#81 to #93). Until now `App.tsx` has checked addresses by hand and each component has fetched its own data, which won't stretch to a dozen screens that share one tree.
+
+What shapes it:
+
+- Most visitors will be on phones, and some won't use a mouse or will use a screen reader.
+- The browser holds the whole tree as a compact graph and works from it (ADR 0002). The graph's ETag is the tree's version, which member and settings changes don't affect (ADR 0009).
+- All edits go through one atomic `changes` endpoint, with record versions and 409 conflicts (ADR 0009).
+- The repository is public and the content security policy is strict: `script-src 'self'` and `style-src 'self'`.
+- Family data stays out of the browser's disk: API responses are `no-store` and sign-in state lives in sessionStorage (ADR 0003, ADR 0009).
+
+## Decision
+
+### Routes and addresses
+
+[TanStack Router](https://tanstack.com/router), with routes defined in code rather than generated from files, since there are only a few. Search parameters are validated with Zod, so a mistyped or old address falls back to defaults instead of breaking a page.
+
+| Address                                 | Page                                         | Issue |
+| --------------------------------------- | -------------------------------------------- | ----- |
+| `/`                                     | Your trees; straight to the tree if only one | #81   |
+| `/trees/<treeId>?person=<id>&up=&down=` | Tree view, centred on a person               | #85   |
+| `/trees/<treeId>/people/<id>`           | Person page                                  | #86   |
+| `/trees/<treeId>/people/<id>/edit`      | Edit a person                                | #90   |
+| `/trees/<treeId>/people/new?…`          | Add the first person, or a relative          | #89   |
+| `/trees/<treeId>/relationship?a=&b=`    | Relationship finder                          | #88   |
+| `/trees/<treeId>/manage`                | Owner page (exists)                          | #65   |
+| `/privacy`, `/auth/callback`            | Public pages, as now                         |       |
+
+- Addresses hold only IDs, never names, so a shared link says nothing to someone who isn't a member. The API refuses them anyway.
+- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, and a menu with Manage for owners and Sign out.
+- Page titles name the page and the site, such as "Person · Site", **not the person**: browser history is kept on disk, and the reason for `no-store` applies to it too.
+- Moving between pages puts focus on the new page's heading and announces it.
+
+### Data
+
+[TanStack Query](https://tanstack.com/query) holds what the API returns, in memory only. Nothing is saved to localStorage, IndexedDB or a service worker, and signing out empties the cache.
+
+| Query                  | Source                            | Kept fresh by                                           |
+| ---------------------- | --------------------------------- | ------------------------------------------------------- |
+| `me`                   | `GET /api/me`                     | Fetched again after home person or "This is me" changes |
+| `graph`, per tree      | `GET /graph` with `If-None-Match` | Checked on returning to the tab, and after every edit   |
+| Person, family, source | `GET /people/:id` and so on       | Fetched when a page opens; dropped after an edit        |
+| Source list, per tree  | `GET /sources`                    | For citation titles on person pages                     |
+
+- **The graph** is checked with `If-None-Match`, and a 304 keeps the copy in memory. After an edit, the app fetches it again rather than patching its copy: one download of a few hundred KB compressed, in exchange for one source of truth. If that turns out slow on phones, the app can patch its copy when the change's `treeVersion` is exactly one more than its own.
+- **Derived structures** are built once per graph version and shared by every page: the family graph from `packages/domain` (`buildFamilyGraph`), which the tree view and the relationship finder use, and the search index (#87). If building them takes more than about 100 ms on a mid-range phone with 10,000 people, they move to a web worker.
+- **Person pages** use the graph for family links, names and years, the full person for events, notes and citations, and the source list for citation titles, so a page needs at most two requests.
+
+### Home person and "This is me"
+
+- The tree's **home person** is `homePersonId` on its `META` item. Only the owner sets it.
+- Each member's **own person** is `personId` on their member item. Each member sets their own. Two members may link the same person: it's a starting point for that member's views, not an identity or a permission, so nothing needs to be unique.
+- **Neither is in the graph.** `GET /api/me` already reads each tree's `META` item and the caller's member item, so each tree in its answer gains `homePersonId` and `personId` when set. The graph's ETag stays the tree's version, and one member's link never shows up in another member's data.
+- `PUT /api/trees/:treeId/home-person` (owner) and `PUT /api/trees/:treeId/my-person` (any member) take `{ "personId": "<id>" | null }`. They refuse a person who isn't in the tree with 400 `invalid_reference`, and answer 409 while an import or clear runs, like other writes. They don't change the tree version.
+- Deleting a person removes them as home person and from every member's link in the same transaction; clearing the tree removes all of them. A link to someone the graph doesn't hold is treated as unset, so a race between setting and deleting can't break a page.
+- Pages that start from a person use the address first, then your own person, then the home person, then the first person in the graph.
+
+### Tree view
+
+- **Our own layout, as pure functions** (#84), not `d3-hierarchy`, which the project's first plan named. An hourglass of ancestors and descendants, with partners beside each person, several partner families, children in more than one family, and cousins who married, isn't one hierarchy. Pure functions with no React or DOM can be tested on their own, as the domain code is. They return boxes and connectors with positions.
+- **React draws it in SVG.** At 3 generations up and 2 down there are tens of boxes, or a few hundred with "more generations", which SVG handles well and keeps sharp at any zoom.
+- **[d3-zoom](https://d3js.org/d3-zoom) handles gestures only**: pinch, drag, wheel and double-tap, which are fiddly to get right on touch screens. It reports a transform; React applies it. On-screen buttons zoom and recentre too.
+- **Keyboard:** the focused person's box is the one tab stop in the tree. Arrow keys move to a parent, child or partner, and Enter opens the person page. A visually hidden outline of the people shown, as nested lists, gives screen readers the same information.
+- Boxes show the display name and life years from the graph. Adopted, step and foster links are drawn with dashed or dotted lines **and** labelled, not told apart by colour alone.
+- **Saving as an image** (#93) writes the SVG with presentation attributes and a system font stack instead of CSS classes, so the file looks the same on its own. **Printing** uses a print style sheet.
+
+### Forms
+
+- **Plain React state** with a reducer per form; no form library. The forms are few, and the person form's nested lists of names and events are easier to follow in a reducer.
+- **Validation uses the schemas in `packages/domain`**, the same ones the API checks. Zod issue paths map to fields, and errors sit next to their fields, linked with `aria-describedby`, with a summary at the top that takes focus when saving fails.
+- **Whole records go back.** An edit form loads the full record and sends back everything it doesn't show, including `gedcomId`, citations and raw GEDCOM, unchanged (ADR 0009). Tests check this for every form.
+- **Each save is one `changes` request.** Functions that build the list of changes for adding, linking and unlinking relatives are pure and live in `packages/domain`, tested first.
+- **On a 409 `conflict`**, the form says someone else changed or deleted the record, loads the latest copy, and keeps what the editor typed alongside it so nothing is lost. On `import_in_progress` or `clear_in_progress` it explains that the tree is busy and keeps the form as it was.
+- **Controls follow the role**: viewers see no edit buttons, editors see editing, and owners also see Manage and Make home person. The API's role checks remain the guard.
+- Forms are full pages, on phones and computers alike. Native `<dialog>` is used only for confirmations, such as deleting a person.
+
+### Look and accessibility
+
+The aim is WCAG 2.2 level AA.
+
+- **Phone first**: every page works at 360 pixels wide with no sideways scrolling, except inside the tree view's drawing.
+- **Touch targets** are at least 44 by 44 pixels.
+- **Keyboard**: everything works with it, with a visible focus ring and no keyboard traps.
+- **Text** meets AA contrast, and nothing relies on colour alone.
+- **Labels**: every control has a visible label or an accessible name, and the search box follows the ARIA combobox pattern.
+- **Motion**: animation, such as recentring the tree, is skipped when the system asks for reduced motion.
+- **Loading and errors** are announced through a live region.
+- English only, with dates shown as written or as `packages/domain` formats them.
+
+### Code layout
+
+Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/` and `manage/`, each with its tests beside it. The owner page and the editing forms are loaded only when opened, so a viewer's phone downloads only what browsing needs.
+
+### Tests
+
+- **Unit and component tests** run in Vitest with Testing Library and the fake API in `apps/web/src/testing`, as now. Routes are tested with the router's memory history.
+- **Pure functions** for the tree layout, search and changes are written test-first, as the domain code is.
+- **End to end** (#82): Playwright at a phone size and a desktop size, in Chromium, against the built web app, the local API server and DynamoDB Local. Each page a scenario visits is checked with axe. Each Milestone 4 issue adds its own scenario.
+- **Sign-in for end-to-end tests**: a build in Vite's `e2e` mode swaps the Cognito sign-in for a test one that picks a seeded user and sends the local server's `x-test-user` header. The choice is made on `import.meta.env.MODE`, which Vite replaces at build time, so a production build doesn't contain the test code at all, and the build fails if it finds the header's name in the output, as the API bundle check does.
+
+## Consequences
+
+- TanStack Router and Query, and d3-zoom, are new dependencies, adding tens of KB compressed to the first load (#81 measures it). Loading the owner page and forms only when opened makes up some of it.
+- Every edit downloads the graph again. With 10,000 people that is a few hundred KB compressed for each save.
+- The home person and "This is me" travel in `GET /api/me`, which every page already loads, rather than the graph, so caching the graph stays simple.
+- Page titles and the browser's history don't say whose page it was, which makes history less useful on a computer the member doesn't share.
+- Without a form library, the forms carry a little more code, kept small by sharing one person form.
+- The layout is ours to maintain, but it is pure and tested, and does what a family tree needs.
