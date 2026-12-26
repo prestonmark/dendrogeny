@@ -1,0 +1,354 @@
+import type { Me, TreeGraph, TreeSummary } from '@dendrogeny/domain'
+import { createMemoryHistory } from '@tanstack/react-router'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { App } from '../App.tsx'
+import type { AuthClient } from '../auth/auth-client.ts'
+import { createQueryClient } from '../query-client.ts'
+import { fakeApi, inTurn } from '../testing/fake-api.ts'
+
+// The tree view (ADR 0010, #85), in the whole app so addresses and Back are real.
+
+const TREE = 'tree-a'
+const IVY = '33333333-3333-4333-8333-333333333331'
+const ROWAN = '33333333-3333-4333-8333-333333333332'
+const WREN = '33333333-3333-4333-8333-333333333333'
+const ASH = '33333333-3333-4333-8333-333333333334'
+const MOSS = '33333333-3333-4333-8333-333333333335'
+const UNNAMED = '33333333-3333-4333-8333-333333333336'
+
+/** A made-up family: Ivy and Rowan, their daughter Wren, her partner Ash and their son Moss. */
+const GRAPH: TreeGraph = {
+  treeVersion: 3,
+  people: [
+    {
+      id: IVY,
+      sex: 'female',
+      name: 'Ivy Larkspur',
+      birth: { type: 'birth', date: 'about 1850', year: 1850 },
+      death: { type: 'death', date: '1921', year: 1921 },
+    },
+    {
+      id: ROWAN,
+      sex: 'male',
+      name: 'Rowan Larkspur',
+      birth: { type: 'birth', date: '1848', year: 1848 },
+    },
+    { id: WREN, sex: 'female', name: 'Wren Larkspur' },
+    { id: ASH, sex: 'male', name: 'Ash Thistlewood' },
+    { id: MOSS, sex: 'male', name: 'Moss Thistlewood' },
+    { id: UNNAMED, sex: 'unknown', name: '' },
+  ],
+  families: [
+    {
+      id: '44444444-4444-4444-8444-444444444441',
+      partners: [IVY, ROWAN],
+      children: [{ personId: WREN }],
+    },
+    {
+      id: '44444444-4444-4444-8444-444444444442',
+      partners: [WREN, ASH],
+      children: [{ personId: MOSS, relationships: { [ASH]: 'adopted' } }, { personId: UNNAMED }],
+    },
+  ],
+}
+
+function treeWith(links: Partial<Pick<TreeSummary, 'personId' | 'homePersonId'>> = {}): Me {
+  return {
+    userId: 'user-1',
+    trees: [{ treeId: TREE, name: 'Ash Family', role: 'viewer', ...links }],
+  }
+}
+
+function renderTree(path: string, me: Me = treeWith()) {
+  const history = createMemoryHistory({ initialEntries: [path] })
+  const auth: AuthClient = {
+    getUser: () => Promise.resolve({ email: undefined, accessToken: 'access-token-1' }),
+    signIn: () => Promise.resolve(),
+    completeSignIn: () => Promise.reject(new Error('unused')),
+    signOut: () => Promise.resolve(),
+    addPasskeyUrl: () => 'https://auth.example.com/passkeys/add',
+  }
+  const api = fakeApi({ fetchMe: inTurn(me), fetchGraph: inTurn(GRAPH) })
+  render(
+    <App
+      siteName="Example Family Tree"
+      contactEmail="privacy@example.com"
+      auth={auth}
+      api={api}
+      history={history}
+      queryClient={createQueryClient({ retry: false })}
+    />,
+  )
+  return { history }
+}
+
+/** The drawing of the tree, once it has loaded. */
+const drawing = () => screen.findByRole('group', { name: /^Family tree centred on/ })
+
+/** The box the tree is centred on. */
+async function centre() {
+  const tree = await drawing()
+  const current = tree.querySelector('[aria-current="true"]')
+  if (!current) throw new Error('No box is the centre')
+  return current
+}
+
+const box = async (name: string | RegExp) => within(await drawing()).getByRole('button', { name })
+const searchOf = (history: ReturnType<typeof createMemoryHistory>) =>
+  new URLSearchParams(history.location.search)
+
+/** The scale in the drawing's transform, such as 1 for translate(200,300) scale(1). */
+async function scale() {
+  const viewport = (await drawing()).querySelector('[data-viewport]')
+  const match = /scale\(([\d.]+)\)/.exec(viewport?.getAttribute('transform') ?? '')
+  return Number(match?.[1])
+}
+
+beforeEach(() => {
+  // Reduced motion, so zooming and recentring happen at once in these tests.
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query.includes('reduce'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  )
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('the tree view', () => {
+  describe('opens on', () => {
+    it('the person in the address', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`, treeWith({ personId: MOSS, homePersonId: IVY }))
+      expect((await centre()).getAttribute('aria-label')).toBe('Wren Larkspur')
+      expect((await drawing()).getAttribute('aria-label')).toBe(
+        'Family tree centred on Wren Larkspur',
+      )
+    })
+
+    it('you, when the address names no one', async () => {
+      renderTree(`/trees/${TREE}`, treeWith({ personId: MOSS, homePersonId: IVY }))
+      expect((await centre()).getAttribute('aria-label')).toBe('Moss Thistlewood')
+    })
+
+    it('the home person, when you have said who you are in no tree', async () => {
+      renderTree(`/trees/${TREE}`, treeWith({ homePersonId: IVY }))
+      expect((await centre()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
+    })
+
+    it('the first person, when there is no home person either', async () => {
+      renderTree(`/trees/${TREE}`)
+      expect((await centre()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
+    })
+
+    it('you, when the address names someone no longer in the tree', async () => {
+      renderTree(
+        `/trees/${TREE}?person=99999999-9999-4999-8999-999999999999`,
+        treeWith({ personId: MOSS }),
+      )
+      expect((await centre()).getAttribute('aria-label')).toBe('Moss Thistlewood')
+    })
+  })
+
+  it('names each box by the name and life years it shows', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    expect(await box('Ivy Larkspur, about 1850 – 1921')).toBeDefined()
+    expect(await box('Rowan Larkspur, born 1848')).toBeDefined()
+    expect(await box('Ash Thistlewood')).toBeDefined()
+    expect(await box('No name recorded')).toBeDefined()
+  })
+
+  describe('tapping someone', () => {
+    it('recentres the tree on them and puts them in the address', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      fireEvent.click(await box('Ivy Larkspur, about 1850 – 1921'))
+      await waitFor(async () => {
+        expect((await centre()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
+      })
+      expect(searchOf(history).get('person')).toBe(IVY)
+    })
+
+    it('can be undone with Back', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      fireEvent.click(await box('Moss Thistlewood'))
+      await waitFor(() => {
+        expect(searchOf(history).get('person')).toBe(MOSS)
+      })
+      act(() => {
+        history.back()
+      })
+      await waitFor(async () => {
+        expect((await centre()).getAttribute('aria-label')).toBe('Wren Larkspur')
+      })
+    })
+
+    it('keeps the generations shown', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}&up=4&down=1`)
+      fireEvent.click(await box('Moss Thistlewood'))
+      await waitFor(() => {
+        expect(searchOf(history).get('person')).toBe(MOSS)
+      })
+      expect(searchOf(history).get('up')).toBe('4')
+      expect(searchOf(history).get('down')).toBe('1')
+    })
+  })
+
+  describe('with a keyboard', () => {
+    it('has one tab stop in the tree: the person it is centred on', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      const stops = within(await drawing())
+        .getAllByRole('button')
+        .filter((each) => each.getAttribute('tabindex') === '0')
+      expect(stops.map((each) => each.getAttribute('aria-label'))).toEqual(['Wren Larkspur'])
+    })
+
+    it('moves between relatives with the arrow keys', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      const wren = await box('Wren Larkspur')
+      wren.focus()
+      fireEvent.keyDown(wren, { key: 'ArrowUp' })
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(
+        'Ivy Larkspur, about 1850 – 1921',
+      )
+      fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowRight' })
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Rowan Larkspur, born 1848')
+      fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' })
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Wren Larkspur')
+      fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowRight' })
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Ash Thistlewood')
+      fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' })
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Moss Thistlewood')
+      // The box with focus is now the tab stop.
+      expect(document.activeElement?.getAttribute('tabindex')).toBe('0')
+    })
+
+    it('opens the person page with Enter', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      const moss = await box('Moss Thistlewood')
+      moss.focus()
+      fireEvent.keyDown(moss, { key: 'Enter' })
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Moss Thistlewood' }),
+      ).toBeDefined()
+    })
+
+    it('recentres on the box with focus with Space', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      const ash = await box('Ash Thistlewood')
+      ash.focus()
+      fireEvent.keyDown(ash, { key: ' ' })
+      await waitFor(() => {
+        expect(searchOf(history).get('person')).toBe(ASH)
+      })
+    })
+
+    it('says how to use it', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      await drawing()
+      expect(screen.getByText(/arrow keys/i)).toBeDefined()
+    })
+  })
+
+  it('lists the people shown for screen readers, nested by family, each centring the tree', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    const outline = await screen.findByRole('region', { name: 'People shown' })
+    const wren = within(outline).getByRole('link', { name: 'Wren Larkspur' })
+    expect(wren.getAttribute('href')).toBe(`/trees/${TREE}?person=${WREN}`)
+    const top = wren.closest('li') as HTMLElement
+    const parents = within(top).getByRole('list', { name: 'Parents' })
+    expect(
+      within(parents)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Ivy Larkspur, about 1850 – 1921', 'Rowan Larkspur, born 1848'])
+    const partners = within(top).getByRole('list', { name: 'Partners and children' })
+    expect(within(partners).getByRole('link', { name: 'Ash Thistlewood' })).toBeDefined()
+    expect(within(partners).getByText(/adopted/)).toBeDefined()
+    expect(within(partners).getByRole('link', { name: 'Moss Thistlewood' })).toBeDefined()
+  })
+
+  it('draws adopted, step and foster links differently, and labels them', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    const tree = await drawing()
+    const links = [...tree.querySelectorAll('[data-relationship]')]
+    const adopted = links.filter((link) => link.getAttribute('data-relationship') === 'adopted')
+    const birth = links.filter((link) => link.getAttribute('data-relationship') === 'birth')
+    expect(adopted).toHaveLength(1)
+    expect(adopted[0]?.getAttribute('stroke-dasharray')).toBeTruthy()
+    expect(birth.length).toBeGreaterThan(0)
+    expect(birth.every((link) => !link.hasAttribute('stroke-dasharray'))).toBe(true)
+    expect(within(tree).getByText('adopted')).toBeDefined()
+  })
+
+  it("shows placeholders for parents who aren't recorded, which aren't buttons", async () => {
+    renderTree(`/trees/${TREE}?person=${IVY}`)
+    const tree = await drawing()
+    expect(tree.querySelectorAll('[data-missing-parent]')).toHaveLength(2)
+    expect(within(tree).queryAllByRole('button', { name: /not recorded/i })).toEqual([])
+  })
+
+  describe('more generations', () => {
+    it('shows further up, keeping the person', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}`)
+      fireEvent.click(await screen.findByRole('button', { name: 'More generations above' }))
+      await waitFor(() => {
+        expect(searchOf(history).get('up')).toBe('4')
+      })
+      expect(searchOf(history).get('person')).toBe(MOSS)
+    })
+
+    it('shows further down', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${IVY}&down=1`)
+      expect(within(await drawing()).queryByRole('button', { name: 'Moss Thistlewood' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'More generations below' }))
+      await waitFor(() => {
+        expect(searchOf(history).get('down')).toBe('2')
+      })
+      expect(await box('Moss Thistlewood')).toBeDefined()
+    })
+
+    it('stops at 10', async () => {
+      renderTree(`/trees/${TREE}?person=${MOSS}&up=10&down=10`)
+      await drawing()
+      expect(
+        screen.getByRole('button', { name: 'More generations above' }).hasAttribute('disabled'),
+      ).toBe(true)
+      expect(
+        screen.getByRole('button', { name: 'More generations below' }).hasAttribute('disabled'),
+      ).toBe(true)
+    })
+  })
+
+  describe('zooming', () => {
+    it('zooms in and out with the buttons', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      expect(await scale()).toBe(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+      await waitFor(async () => {
+        expect(await scale()).toBeGreaterThan(1)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+      await waitFor(async () => {
+        expect(await scale()).toBeLessThan(1)
+      })
+    })
+
+    it('recentres at the usual size with the centre button', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      await drawing()
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Centre the tree' }))
+      await waitFor(async () => {
+        expect(await scale()).toBe(1)
+      })
+    })
+  })
+})

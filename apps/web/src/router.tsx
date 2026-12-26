@@ -32,6 +32,9 @@ export const treeSearchSchema = z.object({
   down: z.number().int().min(0).max(10).optional().catch(undefined),
 })
 
+/** The tree page's search parameters, once read. */
+export type TreeSearch = z.infer<typeof treeSearchSchema>
+
 export const relationshipSearchSchema = z.object({ a: personParam, b: personParam })
 
 function PrivacyPage() {

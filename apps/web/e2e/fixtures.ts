@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { E2E_SIGNED_IN_KEY, E2E_USER_KEY, TEST_SITE } from '../src/testing/e2e-sign-in.ts'
@@ -35,7 +36,7 @@ export async function signInAs(page: Page, role: Role, { signedIn = true } = {})
 }
 
 /** The page's heading, which every page has once. */
-export function heading(page: Page, name: string) {
+export function heading(page: Page, name: string | RegExp) {
   return page.getByRole('heading', { level: 1, name })
 }
 
@@ -61,4 +62,42 @@ export async function emptyTree(request: APIRequestContext) {
   })
   // The local server clears within the request, so the tree is empty when it answers.
   expect(response.status()).toBe(202)
+}
+
+/**
+ * Imports the sample family into the emptied tree through the API and its real upload link,
+ * as the owner. Returns the IDs of the people, by name.
+ */
+export async function importSample(request: APIRequestContext): Promise<Map<string, string>> {
+  const owner = { 'x-test-user': USERS.owner }
+  const file = await readFile(SAMPLE_FILE)
+  const started = await request.post(`${API_URL}/api/trees/${TREE.treeId}/imports`, {
+    headers: owner,
+    data: { size: file.length },
+  })
+  expect(started.status()).toBe(201)
+  const { upload } = (await started.json()) as {
+    upload: { url: string; fields: Record<string, string> }
+  }
+  // The local server runs the import as part of the upload, as the bucket's event does.
+  const uploaded = await request.post(upload.url, {
+    multipart: {
+      ...upload.fields,
+      file: { name: 'sample.ged', mimeType: 'text/plain', buffer: file },
+    },
+  })
+  expect(uploaded.status()).toBe(204)
+
+  const graph = await request.get(`${API_URL}/api/trees/${TREE.treeId}/graph`, { headers: owner })
+  const { people } = (await graph.json()) as { people: { id: string; name: string }[] }
+  return new Map(people.map((person) => [person.name, person.id]))
+}
+
+/** Says which person a member is ("This is me"), through the API. */
+export async function setMyPerson(request: APIRequestContext, role: Role, personId: string) {
+  const response = await request.put(`${API_URL}/api/trees/${TREE.treeId}/my-person`, {
+    headers: { 'x-test-user': USERS[role] },
+    data: { personId },
+  })
+  expect(response.status()).toBe(200)
 }
