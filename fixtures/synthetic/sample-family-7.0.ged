@@ -1,0 +1,148 @@
+0 HEAD
+1 GEDC
+2 VERS 7.0
+1 SCHMA
+2 TAG _HOBBY https://example.com/dendrogeny/fixtures/_HOBBY
+1 SOUR DENDROGENY
+2 NAME Dendrogeny synthetic fixtures
+2 VERS 1
+1 DATE 25 DEC 2026
+1 LANG en
+1 NOTE A made-up family for automated tests. Every person, place and source is
+2 CONT invented. See fixtures/synthetic/README.md.
+0 @I1@ INDI
+1 NAME Augustin /Vellacourt/
+1 SEX M
+1 UID 5a0f3c2e-8b1d-4e6f-9a7c-2d4b6e8f0a1c
+1 BIRT
+2 DATE JULIAN 5 JAN 1850
+2 PLAC Novo Brindle, Esterland
+1 DEAT
+2 DATE 1915
+3 PHRASE In the winter of the long frost
+1 NOTE Augustin kept bees.
+2 CONT His notebooks on them run to eleven volumes.
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Ilse /Morrowfield/
+2 TYPE BIRTH
+1 NAME Ilse /Vellacourt/
+2 TYPE MARRIED
+1 SEX F
+1 BIRT
+2 DATE HEBREW 14 NSN 5614
+2 PLAC Brindle-Østervik, Esterland
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Konstantin /Vellacourt/
+1 SEX M
+1 BIRT
+2 DATE ABT 1876
+1 DEAT
+2 DATE AFT 1920
+1 FAMC @F1@
+1 FAMS @F2@
+0 @I4@ INDI
+1 NAME Jory /Vellacourt/
+1 SEX X
+1 BIRT
+2 DATE 1879
+1 RESI
+2 DATE FROM 1900 TO 1910
+2 PLAC Novo Brindle, Esterland
+1 FACT Collector of buttons
+2 TYPE Hobby
+1 _HOBBY Kite flying
+1 FAMC @F1@
+1 FAMS @F3@
+0 @I5@ INDI
+1 NAME Mila /Vellacourt/
+1 SEX F
+1 BIRT
+2 DATE BET 1900 AND 1902
+1 ADOP
+2 DATE 1906
+2 FAMC @F3@
+3 ADOP BOTH
+2 SOUR @S1@
+3 PAGE Adoption entry 9
+1 FAMC @F2@
+2 PEDI BIRTH
+1 FAMC @F3@
+2 PEDI ADOPTED
+0 @I6@ INDI
+1 NAME Theodora /Quist/
+1 SEX F
+1 BIRT
+2 DATE 1881
+1 SNOTE @N1@
+1 FAMC @F5@
+1 FAMS @F3@
+0 @I7@ INDI
+1 NAME Bram /Quist/
+1 SEX M
+1 BIRT
+2 DATE 3 MAR 1903
+1 FAMC @F4@
+2 PEDI BIRTH
+1 FAMC @F3@
+2 PEDI OTHER
+3 PHRASE Raised by his aunt
+0 @I8@ INDI
+1 NAME Anselm /Quist/
+1 SEX M
+1 BIRT
+2 DATE 1878
+1 DEAT
+2 DATE BEF 1905
+1 SNOTE @N1@
+1 FAMC @F5@
+1 FAMS @F4@
+0 @I9@ INDI
+1 NAME Liesl /Harrowgate/
+1 SEX F
+1 DEAT
+2 DATE CAL 1904
+1 FAMS @F4@
+0 @I10@ INDI
+1 NAME Ottilie /Quist/
+1 SEX F
+1 BIRT
+2 DATE EST 1850
+1 FAMS @F5@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 MARR
+2 DATE 12 MAY 1875
+2 PLAC Novo Brindle, Esterland
+1 CHIL @I3@
+1 CHIL @I4@
+0 @F2@ FAM
+1 HUSB @I3@
+1 WIFE @VOID@
+2 PHRASE Mother not recorded
+1 CHIL @I5@
+0 @F3@ FAM
+1 HUSB @I4@
+1 WIFE @I6@
+1 MARR
+2 DATE 1904
+1 CHIL @I5@
+1 CHIL @I7@
+0 @F4@ FAM
+1 HUSB @I8@
+1 WIFE @I9@
+1 CHIL @I7@
+0 @F5@ FAM
+1 WIFE @I10@
+1 CHIL @I8@
+1 CHIL @I6@
+0 @N1@ SNOTE The Quist family kept a household ledger from 1870 to 1930.
+0 @S1@ SOUR
+1 TITL Brindle civil registers
+1 REPO @R1@
+2 CALN BR-12
+0 @R1@ REPO
+1 NAME Brindle Town Archive
+0 TRLR

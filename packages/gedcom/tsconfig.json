@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Tests read the shared fixtures from disk. ESLint keeps Node out of the package's own code.
+    "types": ["node"]
+  },
   "include": ["src"]
 }
