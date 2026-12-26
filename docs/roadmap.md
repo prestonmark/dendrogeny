@@ -47,21 +47,23 @@ Pure TypeScript, test-first, with no AWS code or UI. Done when the owner's real 
 
 Not supported: files in the old ANSEL encoding, which are refused with a clear error.
 
-### 3. API and import
+### 3. API and import (done)
 
 Done when the synthetic sample can be imported into dev, browsed through the API, edited with conflicts detected, exported and cleared. The design is in ADR 0009.
 
-- [ ] API design: routes, errors, versions and the import flow, ADR 0009 (#55)
-- [ ] Local API server and DynamoDB Local integration tests (#56)
-- [ ] Store people, families and sources in DynamoDB (#57)
-- [ ] Tree graph endpoint, with the tree version as ETag (#58)
-- [ ] Read a person, family or source (#59)
-- [ ] Edit people, families and sources, with conflict checks (#60)
-- [ ] Upload bucket and import jobs (#61)
-- [ ] Background GEDCOM import into an empty tree, with counts and warnings (#62)
-- [ ] Clear a tree, for the owner only (#63)
-- [ ] Download the tree as GEDCOM, which doubles as a long-term backup (#64)
-- [ ] Owner page to import, export and clear the tree (#65)
+- [x] API design: routes, errors, versions and the import flow, ADR 0009 (#55)
+- [x] Local API server and DynamoDB Local integration tests (#56)
+- [x] Store people, families and sources in DynamoDB (#57)
+- [x] Tree graph endpoint, with the tree version as ETag (#58)
+- [x] Read a person, family or source (#59)
+- [x] Edit people, families and sources, with conflict checks (#60)
+- [x] Upload bucket and import jobs (#61)
+- [x] Background GEDCOM import into an empty tree, with counts and warnings (#62)
+- [x] Clear a tree, for the owner only (#63)
+- [x] Download the tree as GEDCOM, which doubles as a long-term backup (#64)
+- [x] Owner page to import, export and clear the tree (#65)
+
+Testing in dev with 10,000 people led to two changes: the API function has 1024 MB so exports finish in time (#76), and clearing runs in its own background function, as one tree's partition takes about 1,000 writes a second (#77).
 
 Member management moves to Milestone 5, with the invitation screens.
 
