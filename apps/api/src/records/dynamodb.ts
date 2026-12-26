@@ -24,19 +24,22 @@ import {
   ChangeTooLargeError,
   ConflictError,
   DuplicateWriteError,
-  ImportInProgressError,
+  BatchWriteIncompleteError,
+  DeadlineReachedError,
   InvalidRecordError,
   InvalidStoredRawRecordError,
   InvalidStoredRecordError,
   MAX_RECORD_BYTES,
   RawRecordTooLargeError,
   RecordTooLargeError,
+  TreeBusyError,
   TreeNotFoundError,
   type Conflict,
   type RecordKey,
   type RecordRepository,
   type RecordWrite,
   type RecordsByType,
+  type RunningJobKind,
   type WriteResult,
 } from './repository.ts'
 
@@ -52,8 +55,9 @@ import {
  * `data` is the record without its version, as JSON. A string rather than DynamoDB maps,
  * because raw GEDCOM can nest deeper than the 32 levels DynamoDB allows, and so the size
  * limit measures exactly what is stored. Every write increases `version` on the tree's META
- * item in the same transaction, unless META marks an import running: `importRunning` and
- * `importRunningUntil`, in milliseconds (imports/dynamodb.ts).
+ * item in the same transaction, unless META marks a background job running: `runningJob`,
+ * its ID; `runningJobKind`, import or clear; and `runningUntil`, when the mark lapses, in
+ * milliseconds (imports/dynamodb.ts, clear/dynamodb.ts).
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -86,31 +90,43 @@ const MAX_TRANSACTION_ITEMS = 100
 /** DynamoDB allows 4 MB in a transaction; this leaves room for keys and attribute names. */
 const MAX_TRANSACTION_BYTES = 3_500_000
 const BATCH_WRITE_LIMIT = 25
-const MAX_BATCH_ATTEMPTS = 5
+/** Tries at one batch write: enough to wait out throttling on one tree's partition. */
+const MAX_BATCH_ATTEMPTS = 10
+/** The longest pause between tries. */
+export const BATCH_RETRY_LIMIT_MS = 1000
 /** Attempts at a write that keeps losing the race for the tree version to other writes. */
 const MAX_WRITE_ATTEMPTS = 5
 
 const storedItemSchema = z.object({ version: z.number().int().min(1), data: z.string() })
 const metaVersionSchema = z.object({
   version: z.number().int().min(0),
-  importRunningUntil: z.number().optional(),
+  runningUntil: z.number().optional(),
+  runningJobKind: z.enum(['import', 'clear']).optional(),
 })
 const rawItemSchema = z.object({ data: z.string() })
 
 const RAW_PREFIX = 'RAW#'
 /** Import jobs (imports/dynamodb.ts), which clearing a tree deletes too. */
 const IMPORT_PREFIX = 'IMPORT#'
-/** Batch deletes sent at once when clearing, to clear 10,000 records within the API's time. */
-const CLEAR_CONCURRENCY = 8
+/**
+ * Batch deletes sent at once when clearing. One tree is one partition, which takes about
+ * 1,000 writes a second, and one batch at a time comes close; more would only be throttled.
+ */
+const CLEAR_CONCURRENCY = 2
 /** Enough digits for any file's records kept raw, so they sort in file order. */
 const RAW_DIGITS = 7
 
 type Item = Record<string, unknown>
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number]
 
-/** Exponential backoff with jitter, as DynamoDB recommends. */
+/** The longest pause before try `attempt + 1`: doubling from 100 ms, up to a second. */
+export function batchRetryDelayLimit(attempt: number): number {
+  return Math.min(BATCH_RETRY_LIMIT_MS, 50 * 2 ** attempt)
+}
+
+/** Exponential backoff with full jitter, as DynamoDB recommends. */
 function backoff(attempt: number): Promise<void> {
-  const delay = Math.random() * 50 * 2 ** attempt
+  const delay = Math.random() * batchRetryDelayLimit(attempt)
   return new Promise((resolve) => setTimeout(resolve, delay))
 }
 
@@ -193,22 +209,25 @@ export function createDynamoRecordRepository({
   wait = backoff,
   now = () => new Date(),
 }: DynamoRecordOptions): RecordRepository {
-  /** The tree's version, and whether an import is filling it now. */
+  /** The tree's version, and the background job holding it now, if any. */
   async function readMeta(treeId: string) {
     const result = await client.send(
       new GetCommand({
         TableName: tableName,
         Key: { PK: treeKey(treeId), SK: 'META' },
-        ProjectionExpression: '#version, importRunningUntil',
+        ProjectionExpression: '#version, runningUntil, runningJobKind',
         ExpressionAttributeNames: { '#version': 'version' },
         ConsistentRead: true,
       }),
     )
     if (!result.Item) return undefined
-    const { version, importRunningUntil } = metaVersionSchema.parse(result.Item)
+    const { version, runningUntil, runningJobKind } = metaVersionSchema.parse(result.Item)
     // A mark past its time belongs to a run that died; it no longer holds edits up.
-    const importing = importRunningUntil !== undefined && importRunningUntil > now().getTime()
-    return { version, importing }
+    const busy: RunningJobKind | undefined =
+      runningUntil !== undefined && runningUntil > now().getTime()
+        ? (runningJobKind ?? 'import')
+        : undefined
+    return { version, busy }
   }
 
   async function getTreeVersion(treeId: string): Promise<number | undefined> {
@@ -351,9 +370,9 @@ export function createDynamoRecordRepository({
             TableName: tableName,
             Key: { PK: treeKey(treeId), SK: 'META' },
             UpdateExpression: 'SET #version = :next, updatedAt = :now',
-            // Not while an import runs, unless its mark has lapsed.
+            // Not while a background job holds the tree, unless its mark has lapsed.
             ConditionExpression:
-              '#version = :read AND (attribute_not_exists(importRunningUntil) OR importRunningUntil <= :nowMs)',
+              '#version = :read AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)',
             ExpressionAttributeNames: { '#version': 'version' },
             ExpressionAttributeValues: {
               ':read': read,
@@ -393,7 +412,7 @@ export function createDynamoRecordRepository({
     let pending = batch
     for (let attempt = 1; pending.length > 0; attempt += 1) {
       if (attempt > MAX_BATCH_ATTEMPTS) {
-        throw new Error(
+        throw new BatchWriteIncompleteError(
           `Batch write left ${String(pending.length)} item(s) unprocessed after ${String(MAX_BATCH_ATTEMPTS)} tries`,
         )
       }
@@ -405,8 +424,14 @@ export function createDynamoRecordRepository({
     }
   }
 
-  /** Writes in batches of 25, `concurrency` batches at a time. */
-  async function batchWrite(requests: Item[], concurrency = 1): Promise<void> {
+  /**
+   * Writes in batches of 25, `concurrency` batches at a time. With `stopAt`, throws
+   * DeadlineReachedError instead of starting a batch once that time has come.
+   */
+  async function batchWrite(
+    requests: Item[],
+    { concurrency = 1, stopAt }: { concurrency?: number; stopAt?: Date } = {},
+  ): Promise<void> {
     const batches: Item[][] = []
     for (let start = 0; start < requests.length; start += BATCH_WRITE_LIMIT) {
       batches.push(requests.slice(start, start + BATCH_WRITE_LIMIT))
@@ -414,6 +439,9 @@ export function createDynamoRecordRepository({
     let next = 0
     const worker = async () => {
       while (next < batches.length) {
+        if (stopAt && now().getTime() >= stopAt.getTime()) {
+          throw new DeadlineReachedError('Stopped deleting at the stop time')
+        }
         const batch = batches[next]
         next += 1
         if (batch) await writeBatch(batch)
@@ -492,7 +520,7 @@ export function createDynamoRecordRepository({
         if (read === undefined) {
           const meta = await readMeta(treeId)
           if (meta === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
-          if (meta.importing) throw new ImportInProgressError(`Tree ${treeId} is importing`)
+          if (meta.busy) throw new TreeBusyError(meta.busy)
           read = meta.version
         }
         try {
@@ -507,7 +535,7 @@ export function createDynamoRecordRepository({
           if (treeFailed && options.treeVersion !== undefined) {
             const meta = await readMeta(treeId)
             if (meta === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
-            if (meta.importing) throw new ImportInProgressError(`Tree ${treeId} is importing`)
+            if (meta.busy) throw new TreeBusyError(meta.busy)
             throw new ConflictError([], true)
           }
           const raced =
@@ -583,46 +611,25 @@ export function createDynamoRecordRepository({
       return found
     },
 
-    async clearTree(treeId) {
-      const meta = await readMeta(treeId)
-      if (meta === undefined) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
-      if (meta.importing) throw new ImportInProgressError(`Tree ${treeId} is importing`)
+    async runningJob(treeId) {
+      return (await readMeta(treeId))?.busy
+    },
 
+    async deleteAll(treeId, { stopAt }) {
       const prefixes = [...Object.values(PREFIXES), RAW_PREFIX, IMPORT_PREFIX]
-      const [people, families, sources, rawRecords, jobs] = await Promise.all(
-        prefixes.map((prefix) => keysUnder(treeId, prefix)),
+      const [people = [], families = [], sources = [], rawRecords = [], jobs = []] =
+        await Promise.all(prefixes.map((prefix) => keysUnder(treeId, prefix)))
+      const keys = [people, families, sources, rawRecords, jobs].flat()
+      await batchWrite(
+        keys.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })),
+        { concurrency: CLEAR_CONCURRENCY, stopAt },
       )
-      const keys = [people, families, sources, rawRecords, jobs].flatMap((found = []) => found)
-      let treeVersion: number
-      try {
-        await batchWrite(
-          keys.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })),
-          CLEAR_CONCURRENCY,
-        )
-      } finally {
-        // Even after a partial clear, so browsers load what is left (ADR 0009).
-        const result = await client.send(
-          new UpdateCommand({
-            TableName: tableName,
-            Key: { PK: treeKey(treeId), SK: 'META' },
-            UpdateExpression: 'SET #version = #version + :one, updatedAt = :now',
-            ConditionExpression: 'attribute_exists(PK)',
-            ExpressionAttributeNames: { '#version': 'version' },
-            ExpressionAttributeValues: { ':one': 1, ':now': now().toISOString() },
-            ReturnValues: 'UPDATED_NEW',
-          }),
-        )
-        treeVersion = metaVersionSchema.parse(result.Attributes).version
-      }
       return {
-        treeVersion,
-        deleted: {
-          people: people?.length ?? 0,
-          families: families?.length ?? 0,
-          sources: sources?.length ?? 0,
-          rawRecords: rawRecords?.length ?? 0,
-          imports: jobs?.length ?? 0,
-        },
+        people: people.length,
+        families: families.length,
+        sources: sources.length,
+        rawRecords: rawRecords.length,
+        imports: jobs.length,
       }
     },
 

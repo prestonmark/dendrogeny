@@ -43,6 +43,16 @@ variable "transfers_bucket_arn" {
   type        = string
 }
 
+variable "clear_function_name" {
+  description = "Name of the clear function, which the API invokes for each clear job."
+  type        = string
+}
+
+variable "clear_function_arn" {
+  description = "ARN of the clear function."
+  type        = string
+}
+
 variable "issuer" {
   description = "Cognito token issuer the JWT authorizer trusts."
   type        = string

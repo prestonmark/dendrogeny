@@ -9,7 +9,12 @@ describe('Lambda bundles', () => {
   it('include every function', () => {
     const outputs = result.outputFiles.map((file) => file.path.replace(/^.*\/dist\//, ''))
     expect(outputs).toEqual(
-      expect.arrayContaining(['api/index.mjs', 'import/index.mjs', 'pre-sign-up/index.mjs']),
+      expect.arrayContaining([
+        'api/index.mjs',
+        'clear/index.mjs',
+        'import/index.mjs',
+        'pre-sign-up/index.mjs',
+      ]),
     )
   })
 

@@ -5,8 +5,8 @@ import type { AuthEnv, createAuth } from '../auth/middleware.ts'
 import {
   ChangeTooLargeError,
   ConflictError,
-  ImportInProgressError,
   RecordTooLargeError,
+  TreeBusyError,
   TreeNotFoundError,
   type RecordRepository,
 } from '../records/repository.ts'
@@ -96,8 +96,8 @@ export function changeRoutes(records: RecordRepository, auth: ReturnType<typeof 
             return c.json({ error: 'change_too_large' }, 413)
           }
           if (error instanceof TreeNotFoundError) return c.json({ error: 'not_found' }, 404)
-          if (error instanceof ImportInProgressError) {
-            return c.json({ error: 'import_in_progress' }, 409)
+          if (error instanceof TreeBusyError) {
+            return c.json({ error: `${error.job}_in_progress` }, 409)
           }
           throw error
         }

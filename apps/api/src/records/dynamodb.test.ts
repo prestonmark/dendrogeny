@@ -8,8 +8,13 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb'
 import { describe, expect, it, vi } from 'vitest'
-import { createDynamoRecordRepository, type RecordDocumentClient } from './dynamodb.ts'
-import { ConflictError } from './repository.ts'
+import {
+  BATCH_RETRY_LIMIT_MS,
+  batchRetryDelayLimit,
+  createDynamoRecordRepository,
+  type RecordDocumentClient,
+} from './dynamodb.ts'
+import { BatchWriteIncompleteError, ConflictError, DeadlineReachedError } from './repository.ts'
 
 // What DynamoDB Local can't be made to do: leave batch items unprocessed, or lose races
 // over and over. The integration tests cover everything else.
@@ -71,7 +76,7 @@ describe('putMany', () => {
     expect(wait.mock.calls).toEqual([[1], [2]])
   })
 
-  it('gives up when items stay unprocessed, naming only a count', async () => {
+  it('gives up after 10 tries when items stay unprocessed, naming only a count', async () => {
     const { client } = fakeClient((command) =>
       command instanceof BatchWriteCommand
         ? { UnprocessedItems: { [TABLE]: command.input.RequestItems?.[TABLE] ?? [] } }
@@ -79,8 +84,17 @@ describe('putMany', () => {
     )
     const { records, wait } = repository(client)
 
-    await expect(records.putMany(TREE, [person()])).rejects.toThrow(/1 item/)
-    expect(wait).toHaveBeenCalledTimes(4)
+    const writing = records.putMany(TREE, [person()])
+    await expect(writing).rejects.toBeInstanceOf(BatchWriteIncompleteError)
+    await expect(writing).rejects.toThrow(/1 item/)
+    expect(wait).toHaveBeenCalledTimes(9)
+  })
+})
+
+describe('the pause between batch tries', () => {
+  it('doubles from 100 ms, up to a second, so throttling one tree has time to pass', () => {
+    expect([1, 2, 3, 4, 5, 9].map(batchRetryDelayLimit)).toEqual([100, 200, 400, 800, 1000, 1000])
+    expect(BATCH_RETRY_LIMIT_MS).toBe(1000)
   })
 })
 
@@ -154,33 +168,66 @@ describe('write, when it keeps losing races for the tree version', () => {
   })
 })
 
-describe('clearTree, when deleting fails partway', () => {
-  it('still increases the tree version, then reports the failure', async () => {
-    const keys = Array.from({ length: 60 }, (_, index) => ({
+describe('deleteAll', () => {
+  const keysFor = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
       PK: `TREE#${TREE}`,
-      SK: `PERSON#${String(index)}`,
+      SK: `${prefix}${String(index)}`,
     }))
-    let batches = 0
-    const { client, send } = fakeClient((command) => {
-      if (command instanceof GetCommand) return { Item: { version: 3 } }
+  const found: Record<string, number> = {
+    'PERSON#': 30,
+    'FAMILY#': 10,
+    'SOURCE#': 2,
+    'RAW#': 1,
+    'IMPORT#': 1,
+  }
+
+  function treeClient() {
+    return fakeClient((command) => {
       if (command instanceof QueryCommand) {
-        return {
-          Items: command.input.ExpressionAttributeValues?.[':prefix'] === 'PERSON#' ? keys : [],
-        }
+        const prefix = String(command.input.ExpressionAttributeValues?.[':prefix'])
+        return { Items: keysFor(prefix, found[prefix] ?? 0) }
       }
-      if (command instanceof BatchWriteCommand) {
-        batches += 1
-        return batches === 2 ? new Error('Throttled') : {}
-      }
-      if (command instanceof UpdateCommand) return { Attributes: { version: 4 } }
       return {}
     })
+  }
 
-    await expect(repository(client).records.clearTree(TREE)).rejects.toThrow('Throttled')
-    const updates = send.mock.calls
+  it('deletes records, records kept raw and import jobs by key, and counts each kind', async () => {
+    const { client, send } = treeClient()
+    const counts = await repository(client).records.deleteAll(TREE, {
+      stopAt: new Date(Date.now() + 60_000),
+    })
+
+    expect(counts).toEqual({ people: 30, families: 10, sources: 2, rawRecords: 1, imports: 1 })
+    expect(batchSizes(send).reduce((sum, size) => sum + size, 0)).toBe(44)
+    const prefixes = send.mock.calls
       .map(([command]) => command)
-      .filter((command) => command instanceof UpdateCommand)
-    expect(updates).toHaveLength(1)
-    expect(updates[0]?.input.UpdateExpression).toContain('#version = #version + :one')
+      .filter((command) => command instanceof QueryCommand)
+      .map((command) => String(command.input.ExpressionAttributeValues?.[':prefix']))
+    // Never META, members or clear jobs.
+    expect(prefixes.sort()).toEqual(['FAMILY#', 'IMPORT#', 'PERSON#', 'RAW#', 'SOURCE#'])
+  })
+
+  it("doesn't touch the tree's version or mark: the clear job does", async () => {
+    const { client, send } = treeClient()
+    await repository(client).records.deleteAll(TREE, { stopAt: new Date(Date.now() + 60_000) })
+    const writes = send.mock.calls
+      .map(([command]) => command)
+      .filter(
+        (command) => command instanceof UpdateCommand || command instanceof TransactWriteCommand,
+      )
+    expect(writes).toEqual([])
+  })
+
+  it('stops before a batch once the stop time has come, naming no records', async () => {
+    const { client, send } = treeClient()
+    const stopAt = new Date('2026-12-26T10:04:40.000Z')
+    let calls = 0
+    // The stop time comes after the first batch.
+    const now = () => new Date(stopAt.getTime() + (calls++ < 1 ? -1000 : 0))
+    const records = createDynamoRecordRepository({ client, tableName: TABLE, wait: vi.fn(), now })
+
+    await expect(records.deleteAll(TREE, { stopAt })).rejects.toBeInstanceOf(DeadlineReachedError)
+    expect(batchSizes(send)).toEqual([25])
   })
 })

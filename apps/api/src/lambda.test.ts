@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.hoisted(() => {
   process.env.TABLE_NAME = 'test-table'
   process.env.TRANSFERS_BUCKET = 'test-transfers'
+  process.env.CLEAR_FUNCTION_NAME = 'test-clear'
 })
 
 const { claimsFromRequestContext, handler } = await import('./lambda.ts')

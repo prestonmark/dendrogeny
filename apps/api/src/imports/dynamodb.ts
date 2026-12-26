@@ -27,8 +27,9 @@ import { IMPORT_TIMEOUT_SECONDS } from './state.ts'
  *           treeId, id, state, createdBy, size, createdAt, the state's own times,
  *           report or failure, ttl
  *   Tree    PK TREE#<treeId>  SK META
- *           importRunning: the running job's ID; importRunningUntil: when its mark lapses,
- *           in milliseconds. Record writes wait while the mark holds (records/dynamodb.ts).
+ *           runningJob: the running job's ID; runningJobKind: import, or clear for a clear
+ *           job (clear/dynamodb.ts); runningUntil: when the mark lapses, in milliseconds.
+ *           Record writes wait while the mark holds (records/dynamodb.ts).
  */
 
 /** How long DynamoDB keeps a job after it was created, through the table's TTL. */
@@ -102,8 +103,8 @@ export function createDynamoImportRepository({
         TableName: tableName,
         Key: metaKey(treeId),
         UpdateExpression:
-          'SET #version = #version + :one, updatedAt = :now REMOVE importRunning, importRunningUntil',
-        ConditionExpression: 'importRunning = :id',
+          'SET #version = #version + :one, updatedAt = :now REMOVE runningJob, runningJobKind, runningUntil',
+        ConditionExpression: 'runningJob = :id',
         ExpressionAttributeNames: { '#version': 'version' },
         ExpressionAttributeValues: { ':one': 1, ':now': finishedAt.toISOString(), ':id': importId },
       },
@@ -169,12 +170,14 @@ export function createDynamoImportRepository({
                   Update: {
                     TableName: tableName,
                     Key: metaKey(treeId),
-                    UpdateExpression: 'SET importRunning = :id, importRunningUntil = :until',
+                    UpdateExpression:
+                      'SET runningJob = :id, runningJobKind = :import, runningUntil = :until',
                     // A mark past its time belongs to a run that died.
                     ConditionExpression:
-                      'attribute_exists(PK) AND (attribute_not_exists(importRunningUntil) OR importRunningUntil <= :now)',
+                      'attribute_exists(PK) AND (attribute_not_exists(runningUntil) OR runningUntil <= :now)',
                     ExpressionAttributeValues: {
                       ':id': importId,
+                      ':import': 'import',
                       ':until': until,
                       ':now': startedAt.getTime(),
                     },

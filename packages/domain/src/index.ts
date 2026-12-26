@@ -131,9 +131,15 @@ export {
   type StartImportResponse,
 } from './imports.ts'
 export {
+  CLEAR_FAILURES,
+  CLEAR_STATES,
+  clearCountsSchema,
+  clearJobSchema,
   clearTreeRequestSchema,
-  clearTreeResponseSchema,
+  type ClearCounts,
+  type ClearFailure,
+  type ClearJob,
+  type ClearState,
   type ClearTreeRequest,
-  type ClearTreeResponse,
 } from './clear.ts'
 export { exportResponseSchema, type ExportResponse } from './exports.ts'

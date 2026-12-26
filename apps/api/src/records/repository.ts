@@ -1,11 +1,4 @@
-import type {
-  ClearTreeResponse,
-  Family,
-  Person,
-  RawGedcom,
-  RecordType,
-  Source,
-} from '@dendrogeny/domain'
+import type { ClearCounts, Family, Person, RawGedcom, RecordType, Source } from '@dendrogeny/domain'
 
 /*
  * Storage for a tree's people, families and sources (ADR 0002, ADR 0009). Route handlers and
@@ -91,7 +84,7 @@ export interface RecordRepository {
     }[RecordType][],
   ): Promise<void>
 
-  /** For import clean-up and clearing a tree: deletes in batches. Not atomic. */
+  /** For import clean-up: deletes in batches. Not atomic. */
   deleteMany(treeId: string, keys: RecordKey[]): Promise<void>
 
   /**
@@ -104,17 +97,23 @@ export interface RecordRepository {
   /** The records kept raw, in the order they were stored. */
   listRawRecords(treeId: string): Promise<RawGedcom[]>
 
-  /** For import clean-up and clearing a tree: deletes every record kept raw. Not atomic. */
+  /** For import clean-up: deletes every record kept raw. Not atomic. */
   deleteRawRecords(treeId: string): Promise<void>
 
+  /** Which background job holds the tree now, if any (ADR 0009). */
+  runningJob(treeId: string): Promise<RunningJobKind | undefined>
+
   /**
-   * Deletes every person, family, source, record kept raw and import job in the tree, keeping
-   * its META item and members, then increases the tree version. Not atomic: the version
-   * increases even if deleting fails partway, so browsers reload what is left. Throws
-   * TreeNotFoundError, or ImportInProgressError while an import runs.
+   * For the clear function: deletes every person, family, source, record kept raw and import
+   * job in the tree, keeping its META item, members and clear jobs. Not atomic, and leaves the
+   * tree version and mark to the clear job. Throws DeadlineReachedError before a batch once
+   * `stopAt` has come, so the job can fail before its function times out.
    */
-  clearTree(treeId: string): Promise<ClearTreeResponse>
+  deleteAll(treeId: string, options: { stopAt: Date }): Promise<ClearCounts>
 }
+
+/** The background jobs that hold a tree while they run, refusing edits. */
+export type RunningJobKind = 'import' | 'clear'
 
 /** The largest record stored, as UTF-8 JSON: well under DynamoDB's 400 KB item limit. */
 export const MAX_RECORD_BYTES = 300_000
@@ -152,9 +151,25 @@ export class TreeNotFoundError extends Error {
   override name = 'TreeNotFoundError'
 }
 
-/** Nothing was written, because an import is filling the tree (ADR 0009). */
-export class ImportInProgressError extends Error {
-  override name = 'ImportInProgressError'
+/** Nothing was written, because an import or a clear holds the tree (ADR 0009). */
+export class TreeBusyError extends Error {
+  override name = 'TreeBusyError'
+  readonly job: RunningJobKind
+
+  constructor(job: RunningJobKind) {
+    super(`The tree is busy with a ${job}`)
+    this.job = job
+  }
+}
+
+/** Items stayed unprocessed through every try at a batch write. */
+export class BatchWriteIncompleteError extends Error {
+  override name = 'BatchWriteIncompleteError'
+}
+
+/** Deleting stopped because its stop time came. */
+export class DeadlineReachedError extends Error {
+  override name = 'DeadlineReachedError'
 }
 
 /** A path into the record and the Zod issue code: never the value. */

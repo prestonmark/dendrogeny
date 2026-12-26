@@ -3,7 +3,9 @@ import { Hono, type ErrorHandler } from 'hono'
 import { compress } from 'hono/compress'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
 import { changeRoutes } from './changes/route.ts'
+import type { ClearRepository } from './clear/repository.ts'
 import { clearRoutes } from './clear/route.ts'
+import type { ClearStarter } from './clear/starter.ts'
 import type { ExportStore } from './exports/files.ts'
 import { exportRoutes } from './exports/routes.ts'
 import { graphRoutes } from './graph/route.ts'
@@ -24,6 +26,9 @@ export interface AppDependencies {
   uploads: UploadSigner
   /** Saves exports in the transfers bucket and makes their download links. */
   exportStore: ExportStore
+  clears: ClearRepository
+  /** Starts the clear function for a stored job. */
+  clearStarter: ClearStarter
   /** How to read the verified token claims; differs between Lambda and a local server. */
   getClaims: ClaimsReader
 }
@@ -42,6 +47,8 @@ function apiRoutes({
   imports,
   uploads,
   exportStore,
+  clears,
+  clearStarter,
   getClaims,
 }: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
@@ -76,7 +83,7 @@ function apiRoutes({
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes(records, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
-  api.route('/', clearRoutes({ records, trees }, auth))
+  api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
   api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))
 
   return api

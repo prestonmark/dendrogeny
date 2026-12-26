@@ -11,11 +11,7 @@ import { importGedcom, readGedcom } from '@dendrogeny/gedcom'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createLocalApp } from '../local/app.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
-import {
-  ImportInProgressError,
-  type RecordRepository,
-  type Unversioned,
-} from '../records/repository.ts'
+import { TreeBusyError, type RecordRepository, type Unversioned } from '../records/repository.ts'
 import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/dynamodb.ts'
 import { createMemoryUploadStore } from '../testing/uploads.ts'
 import { createDynamoImportRepository } from './dynamodb.ts'
@@ -318,14 +314,16 @@ describe('events S3 delivers more than once, or for no job', () => {
 })
 
 describe('while an import runs', () => {
-  it('refuses edits: ImportInProgressError, and 409 import_in_progress from the API', async () => {
+  it('refuses edits: TreeBusyError naming the import, and 409 import_in_progress', async () => {
     const world = await seedWorld(table)
     const { importId } = await uploaded(world, tiny)
     expect(await imports.start(world.tree.treeId, importId, new Date())).toBe('started')
 
-    await expect(
-      records.write(world.tree.treeId, [{ action: 'create', type: 'person', record: newPerson() }]),
-    ).rejects.toBeInstanceOf(ImportInProgressError)
+    const write = records.write(world.tree.treeId, [
+      { action: 'create', type: 'person', record: newPerson() },
+    ])
+    await expect(write).rejects.toBeInstanceOf(TreeBusyError)
+    await expect(write).rejects.toMatchObject({ job: 'import' })
     const response = await callAs(app, world, 'editor', `/api/trees/${world.tree.treeId}/changes`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
