@@ -8,7 +8,9 @@ const result = await bundleFunctions({ write: false })
 describe('Lambda bundles', () => {
   it('include every function', () => {
     const outputs = result.outputFiles.map((file) => file.path.replace(/^.*\/dist\//, ''))
-    expect(outputs).toEqual(expect.arrayContaining(['api/index.mjs', 'pre-sign-up/index.mjs']))
+    expect(outputs).toEqual(
+      expect.arrayContaining(['api/index.mjs', 'import/index.mjs', 'pre-sign-up/index.mjs']),
+    )
   })
 
   it('leave out the local server, the test sign-in and test helpers', () => {

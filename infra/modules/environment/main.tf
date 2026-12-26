@@ -115,3 +115,17 @@ module "api" {
   issuer                = module.auth.issuer
   audience              = [module.auth.web_client_id]
 }
+
+module "import" {
+  source = "../import"
+
+  name_prefix              = local.name_prefix
+  lambda_dist_dir          = local.lambda_dist_dir
+  permissions_boundary_arn = local.permissions_boundary_arn
+  log_retention_days       = local.log_retention_days
+
+  table_name            = module.data.table_name
+  table_arn             = module.data.table_arn
+  transfers_bucket_name = module.transfers.bucket_name
+  transfers_bucket_arn  = module.transfers.bucket_arn
+}

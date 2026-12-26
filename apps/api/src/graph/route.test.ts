@@ -35,6 +35,9 @@ function fakeRecords(
     write: unused,
     putMany: unused,
     deleteMany: unused,
+    putRawRecords: unused,
+    listRawRecords: unused,
+    deleteRawRecords: unused,
   }
 }
 

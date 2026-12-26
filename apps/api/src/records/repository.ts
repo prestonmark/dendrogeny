@@ -1,4 +1,4 @@
-import type { Family, Person, RecordType, Source } from '@dendrogeny/domain'
+import type { Family, Person, RawGedcom, RecordType, Source } from '@dendrogeny/domain'
 
 /*
  * Storage for a tree's people, families and sources (ADR 0002, ADR 0009). Route handlers and
@@ -59,7 +59,10 @@ export interface RecordRepository {
   /** Every record of one type in the tree, in no particular order. */
   list<T extends RecordType>(treeId: string, type: T): Promise<RecordsByType[T][]>
 
-  /** Whether the tree has any person, family or source. Imports need an empty tree. */
+  /**
+   * Whether the tree has any person, family, source or record kept raw. Imports need an
+   * empty tree.
+   */
   hasRecords(treeId: string): Promise<boolean>
 
   /**
@@ -83,6 +86,19 @@ export interface RecordRepository {
 
   /** For import clean-up and clearing a tree: deletes in batches. Not atomic. */
   deleteMany(treeId: string, keys: RecordKey[]): Promise<void>
+
+  /**
+   * For import: stores records the model doesn't hold, such as repositories and submitters,
+   * whole and in file order, so export can write them back (ADR 0008). Not atomic, and
+   * doesn't change the tree version.
+   */
+  putRawRecords(treeId: string, records: RawGedcom[]): Promise<void>
+
+  /** The records kept raw, in the order they were stored. */
+  listRawRecords(treeId: string): Promise<RawGedcom[]>
+
+  /** For import clean-up and clearing a tree: deletes every record kept raw. Not atomic. */
+  deleteRawRecords(treeId: string): Promise<void>
 }
 
 /** The largest record stored, as UTF-8 JSON: well under DynamoDB's 400 KB item limit. */
@@ -119,6 +135,11 @@ export class ConflictError extends Error {
 
 export class TreeNotFoundError extends Error {
   override name = 'TreeNotFoundError'
+}
+
+/** Nothing was written, because an import is filling the tree (ADR 0009). */
+export class ImportInProgressError extends Error {
+  override name = 'ImportInProgressError'
 }
 
 /** A path into the record and the Zod issue code: never the value. */
@@ -160,6 +181,24 @@ export class RecordTooLargeError extends Error {
   constructor(key: RecordKey, bytes: number) {
     super(`${key.type} ${key.id} is ${String(bytes)} bytes as JSON`)
     this.key = key
+    this.bytes = bytes
+  }
+}
+
+/** A stored record kept raw fails its schema when read. */
+export class InvalidStoredRawRecordError extends Error {
+  override name = 'InvalidStoredRawRecordError'
+}
+
+/** A record kept raw is too large to store, by its place in the file's other records. */
+export class RawRecordTooLargeError extends Error {
+  override name = 'RawRecordTooLargeError'
+  readonly index: number
+  readonly bytes: number
+
+  constructor(index: number, bytes: number) {
+    super(`Raw record ${String(index)} is ${String(bytes)} bytes as JSON`)
+    this.index = index
     this.bytes = bytes
   }
 }
