@@ -245,6 +245,9 @@ importers:
       '@dendrogeny/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@dendrogeny/gedcom':
+        specifier: workspace:*
+        version: link:../../packages/gedcom
       oidc-client-ts:
         specifier: ^3.5.0
         version: 3.5.0

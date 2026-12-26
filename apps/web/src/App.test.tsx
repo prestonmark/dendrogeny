@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api } from './api.ts'
 import { App, LINKING_RETRY_KEY } from './App.tsx'
 import type { AuthClient, SignedInUser } from './auth/auth-client.ts'
+import { fakeApi as fakeTreeApi, inTurn } from './testing/fake-api.ts'
 
 afterEach(cleanup)
 
@@ -31,15 +32,7 @@ function fakeAuth(user: SignedInUser | null = null) {
 }
 
 function fakeApi(...results: (Me | Error)[]) {
-  const queue = [...results]
-  return {
-    fetchMe: vi.fn<Api['fetchMe']>(() => {
-      const next = queue.length > 1 ? queue.shift() : queue[0]
-      return next instanceof Error || next === undefined
-        ? Promise.reject(next ?? new Error('no result'))
-        : Promise.resolve(next)
-    }),
-  }
+  return fakeTreeApi({ fetchMe: vi.fn<Api['fetchMe']>(inTurn(...results)) })
 }
 
 function memoryStore(initial: Record<string, string> = {}) {
@@ -144,7 +137,10 @@ describe('signed in', () => {
     const { api } = renderApp({ auth: fakeAuth(USER) })
     expect(await screen.findByRole('heading', { name: 'Hello, person@example.com' })).toBeDefined()
     const items = await screen.findAllByRole('listitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Ash FamilyOwner', 'Birch FamilyViewer'])
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Ash FamilyOwnerManage',
+      'Birch FamilyViewer',
+    ])
     expect(api.fetchMe).toHaveBeenCalledWith('access-token-1')
   })
 
@@ -174,6 +170,39 @@ describe('signed in', () => {
   it('greets without an email when the token has none', async () => {
     renderApp({ auth: fakeAuth({ email: undefined, accessToken: 't' }) })
     expect(await screen.findByRole('heading', { name: 'Hello' })).toBeDefined()
+  })
+})
+
+describe('the page for managing a tree', () => {
+  it('links to it from each tree the user owns, and from no other', async () => {
+    renderApp({ auth: fakeAuth(USER) })
+    const link = await screen.findByRole('link', { name: 'Manage Ash Family' })
+    expect(link.getAttribute('href')).toBe('/trees/tree-a/manage')
+    expect(screen.queryByRole('link', { name: 'Manage Birch Family' })).toBeNull()
+  })
+
+  it('shows the owner the import, export and clear sections for that tree', async () => {
+    renderApp({ path: '/trees/tree-a/manage', auth: fakeAuth(USER) })
+    expect(await screen.findByRole('heading', { level: 2, name: 'Ash Family' })).toBeDefined()
+    for (const name of ['Import a GEDCOM file', 'Download a copy', 'Clear the tree']) {
+      expect(screen.getByRole('heading', { level: 3, name })).toBeDefined()
+    }
+    expect(screen.getByRole('link', { name: 'Back to your trees' }).getAttribute('href')).toBe('/')
+    expect(screen.queryByRole('heading', { name: 'Your family trees' })).toBeNull()
+  })
+
+  it.each([
+    ['a viewer of the tree', '/trees/tree-b/manage'],
+    ['someone outside the tree', '/trees/tree-z/manage'],
+  ])("doesn't show it to %s", async (_, path) => {
+    const api = fakeApi(ME)
+    renderApp({ path, auth: fakeAuth(USER), api })
+    expect(
+      await screen.findByText("Only the tree's owner can import, export or clear it."),
+    ).toBeDefined()
+    expect(screen.queryByRole('heading', { name: 'Import a GEDCOM file' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Back to your trees' })).toBeDefined()
+    expect(api.startImport).not.toHaveBeenCalled()
   })
 })
 

@@ -1,0 +1,100 @@
+import type { ClearJob, ImportJob, ImportJobReport } from '@dendrogeny/domain'
+import { vi } from 'vitest'
+import type { Api } from '../api.ts'
+
+// For component tests only: nothing in the app imports this.
+
+export const TREE = '11111111-1111-4111-8111-111111111111'
+export const JOB = '22222222-2222-4222-8222-222222222222'
+export const TOKEN = 'access-token-1'
+
+/** An Api of spies, whose every call fails unless the test gives its own. */
+export function fakeApi(overrides: Partial<Api> = {}) {
+  const unused = () => Promise.reject(new Error('This test does not use this call'))
+  return {
+    fetchMe: vi.fn<Api['fetchMe']>(overrides.fetchMe ?? unused),
+    startImport: vi.fn<Api['startImport']>(overrides.startImport ?? unused),
+    uploadImport: vi.fn<Api['uploadImport']>(overrides.uploadImport ?? unused),
+    fetchImport: vi.fn<Api['fetchImport']>(overrides.fetchImport ?? unused),
+    startExport: vi.fn<Api['startExport']>(overrides.startExport ?? unused),
+    startClear: vi.fn<Api['startClear']>(overrides.startClear ?? unused),
+    fetchClear: vi.fn<Api['fetchClear']>(overrides.fetchClear ?? unused),
+  }
+}
+
+/** Answers with each result in turn, then keeps giving the last. */
+export function inTurn<T>(...results: (T | Error)[]): () => Promise<T> {
+  const queue = [...results]
+  return () => {
+    const next = queue.length > 1 ? queue.shift() : queue[0]
+    if (next === undefined) return Promise.reject(new Error('no result'))
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next)
+  }
+}
+
+/** A promise that never settles: the call is still under way. */
+export function pending<T>(): Promise<T> {
+  return new Promise<T>(() => undefined)
+}
+
+export const STARTED = {
+  importId: JOB,
+  upload: { url: 'https://transfers.example.com/', fields: { key: `imports/${TREE}/${JOB}` } },
+  expiresAt: '2026-12-26T10:15:00.000Z',
+}
+
+/** The sample family's report, give or take. Made-up file; counts and codes only. */
+export const REPORT: ImportJobReport = {
+  counts: { people: 40, families: 15, sources: 3, citations: 12, notes: 4 },
+  unusedSharedNotes: 1,
+  restrictedRecords: 2,
+  droppedChangeStamps: 0,
+  keptRaw: [
+    { tag: 'REPO', count: 1 },
+    { tag: 'SUBM', count: 1 },
+  ],
+  warnings: [
+    { code: 'unrecognised-value', count: 6, lineNumbers: [6, 8, 10, 12, 14] },
+    { code: 'dropped-link', count: 1, lineNumbers: [18] },
+  ],
+  problems: [{ code: 'missing-trailer', count: 1, lineNumbers: [] }],
+}
+
+const base = { id: JOB, createdAt: '2026-12-26T10:00:00.000Z' }
+
+export const importJobs = {
+  waiting: { ...base, state: 'waiting', uploadExpiresAt: '2026-12-26T10:15:00.000Z' },
+  running: { ...base, state: 'running', startedAt: '2026-12-26T10:01:00.000Z' },
+  done: {
+    ...base,
+    state: 'done',
+    startedAt: '2026-12-26T10:01:00.000Z',
+    finishedAt: '2026-12-26T10:01:05.000Z',
+    report: REPORT,
+  },
+  failed: (failure: Extract<ImportJob, { state: 'failed' }>['failure']): ImportJob => ({
+    ...base,
+    state: 'failed',
+    startedAt: '2026-12-26T10:01:00.000Z',
+    finishedAt: '2026-12-26T10:01:05.000Z',
+    failure,
+  }),
+} satisfies Record<string, ImportJob | ((failure: never) => ImportJob)>
+
+const clearBase = { id: JOB, startedAt: '2026-12-26T10:00:00.000Z' }
+
+export const clearJobs = {
+  running: { ...clearBase, state: 'running' },
+  done: {
+    ...clearBase,
+    state: 'done',
+    finishedAt: '2026-12-26T10:00:20.000Z',
+    deleted: { people: 40, families: 15, sources: 3, rawRecords: 2, imports: 1 },
+  },
+  failed: (failure: Extract<ClearJob, { state: 'failed' }>['failure']): ClearJob => ({
+    ...clearBase,
+    state: 'failed',
+    finishedAt: '2026-12-26T10:00:20.000Z',
+    failure,
+  }),
+} satisfies Record<string, ClearJob | ((failure: never) => ClearJob)>

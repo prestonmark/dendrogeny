@@ -141,6 +141,16 @@ const WARNING_MEANINGS: Record<ImportWarningCode, string> = {
     'details with nowhere to go, such as a citation on a note, which were dropped',
 }
 
+/**
+ * What a warning code means, in words for the owner, or undefined for a code this version
+ * doesn't know. Starts lower case, to follow a count.
+ */
+export function importWarningMeaning(code: string): string | undefined {
+  return Object.hasOwn(WARNING_MEANINGS, code)
+    ? WARNING_MEANINGS[code as ImportWarningCode]
+    : undefined
+}
+
 export function formatImportReport(report: ImportReport): string {
   const { counts } = report
   const lines = [

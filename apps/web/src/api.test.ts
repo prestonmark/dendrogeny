@@ -27,3 +27,162 @@ describe('fetchMe', () => {
     await expect(createApi(fetchFn).fetchMe('token-1')).rejects.toThrow(/unexpected response/)
   })
 })
+
+const TREE = '11111111-1111-4111-8111-111111111111'
+const JOB = '22222222-2222-4222-8222-222222222222'
+
+/** The requests a fake fetch received, as [url, init]. */
+function fakeFetch(...responses: Response[]) {
+  const queue = [...responses]
+  return vi.fn<typeof fetch>(() => {
+    const next = queue.shift()
+    return next ? Promise.resolve(next) : Promise.reject(new Error('no response'))
+  })
+}
+
+function requestOf(fetchFn: ReturnType<typeof fakeFetch>, index = 0) {
+  const [url, init] = fetchFn.mock.calls[index] ?? []
+  return { url: typeof url === 'string' ? url : '', init: init ?? {} }
+}
+
+describe('startImport', () => {
+  it("posts the file's size, and only its size, with the access token", async () => {
+    const started = {
+      importId: JOB,
+      upload: { url: 'https://transfers.example.com/', fields: { key: `imports/${TREE}/${JOB}` } },
+      expiresAt: '2026-12-26T10:15:00.000Z',
+    }
+    const fetchFn = fakeFetch(Response.json(started, { status: 201 }))
+    expect(await createApi(fetchFn).startImport('token-1', TREE, 5000)).toEqual(started)
+
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/imports`)
+    expect(init.method).toBe('POST')
+    expect(init.headers).toEqual({
+      Authorization: 'Bearer token-1',
+      'Content-Type': 'application/json',
+    })
+    expect(init.body).toBe('{"size":5000}')
+  })
+
+  it("fails with the API's error code, so the page can explain it", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'tree_not_empty' }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .startImport('token-1', TREE, 5000)
+      .catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 409, code: 'tree_not_empty' })
+  })
+})
+
+describe('uploadImport', () => {
+  const upload = {
+    url: 'https://transfers.example.com/',
+    fields: { key: `imports/${TREE}/${JOB}`, Policy: 'policy', 'X-Amz-Signature': 'sig' },
+  }
+
+  it('posts the fields, then the file last, straight to storage, without the access token', async () => {
+    const fetchFn = fakeFetch(new Response(null, { status: 204 }))
+    const file = new File(['0 HEAD\n0 TRLR\n'], 'family.ged')
+    await createApi(fetchFn).uploadImport(upload, file)
+
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(upload.url)
+    expect(init.method).toBe('POST')
+    expect(init.headers).toBeUndefined()
+    const form = init.body as FormData
+    expect([...form.keys()]).toEqual(['key', 'Policy', 'X-Amz-Signature', 'file'])
+    expect(form.get('key')).toBe(upload.fields.key)
+    expect(await (form.get('file') as Blob).text()).toBe('0 HEAD\n0 TRLR\n')
+  })
+
+  it('fails with the status when storage refuses the file', async () => {
+    const fetchFn = fakeFetch(
+      new Response('<Error><Code>EntityTooLarge</Code></Error>', { status: 400 }),
+    )
+    await expect(
+      createApi(fetchFn).uploadImport(upload, new File(['x'], 'family.ged')),
+    ).rejects.toMatchObject({ status: 400 })
+  })
+})
+
+describe('fetchImport', () => {
+  it("reads an import job's state", async () => {
+    const job = {
+      id: JOB,
+      createdAt: '2026-12-26T10:00:00.000Z',
+      state: 'running',
+      startedAt: '2026-12-26T10:01:00.000Z',
+    }
+    const fetchFn = fakeFetch(Response.json(job))
+    expect(await createApi(fetchFn).fetchImport('token-1', TREE, JOB)).toEqual(job)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/imports/${JOB}`)
+    expect(init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it('fails when the job has the wrong shape', async () => {
+    const fetchFn = fakeFetch(Response.json({ id: JOB, state: 'lost' }))
+    await expect(createApi(fetchFn).fetchImport('token-1', TREE, JOB)).rejects.toThrow(
+      /unexpected response/,
+    )
+  })
+})
+
+describe('startExport', () => {
+  it('asks for an export and returns its download link and file name', async () => {
+    const exported = {
+      exportId: JOB,
+      url: 'https://transfers.example.com/exports/file?X-Amz-Signature=sig',
+      fileName: 'Ash Family 2026-12-26.ged',
+      expiresAt: '2026-12-26T10:15:00.000Z',
+    }
+    const fetchFn = fakeFetch(Response.json(exported))
+    expect(await createApi(fetchFn).startExport('token-1', TREE)).toEqual(exported)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/exports`)
+    expect(init.method).toBe('POST')
+  })
+})
+
+describe('startClear and fetchClear', () => {
+  const running = { id: JOB, state: 'running', startedAt: '2026-12-26T10:00:00.000Z' }
+
+  it('posts the typed name as confirmation and returns the running job', async () => {
+    const fetchFn = fakeFetch(Response.json(running, { status: 202 }))
+    expect(await createApi(fetchFn).startClear('token-1', TREE, 'Ash Family')).toEqual(running)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/clears`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"confirm":"Ash Family"}')
+  })
+
+  it("reads a clear job's state", async () => {
+    const done = {
+      ...running,
+      state: 'done',
+      finishedAt: '2026-12-26T10:00:20.000Z',
+      deleted: { people: 40, families: 15, sources: 3, rawRecords: 2, imports: 1 },
+    }
+    const fetchFn = fakeFetch(Response.json(done))
+    expect(await createApi(fetchFn).fetchClear('token-1', TREE, JOB)).toEqual(done)
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/clears/${JOB}`)
+  })
+
+  it("fails with the API's error code", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'import_in_progress' }, { status: 409 }))
+    await expect(
+      createApi(fetchFn).startClear('token-1', TREE, 'Ash Family'),
+    ).rejects.toMatchObject({ status: 409, code: 'import_in_progress' })
+  })
+})
+
+describe('tree IDs in paths', () => {
+  it('are encoded, so an odd ID cannot reach another route', async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'not_found' }, { status: 404 }))
+    await createApi(fetchFn)
+      .startExport('token-1', '../me')
+      .catch(() => undefined)
+    expect(requestOf(fetchFn).url).toBe('/api/trees/..%2Fme/exports')
+  })
+})
