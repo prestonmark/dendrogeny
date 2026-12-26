@@ -3,12 +3,19 @@
 // Run with: pnpm gedcom-report <path to .ged file>
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { formatGedcomReport, readGedcom, summariseGedcom } from '../src/index.ts'
+import {
+  formatGedcomReport,
+  formatImportReport,
+  importGedcom,
+  readGedcom,
+  summariseGedcom,
+} from '../src/index.ts'
 
 const USAGE = `Usage: pnpm gedcom-report <path to .ged file>
 
 Prints counts, tag names, line numbers and the exporting program for a GEDCOM file,
-and nothing about the people in it. The file is only read, never copied or changed.`
+then what importing it would do, and nothing about the people in it. The file is only
+read, never copied, changed or uploaded.`
 
 function main(args: string[]): number {
   if (args.includes('--help') || args.includes('-h')) {
@@ -32,9 +39,14 @@ function main(args: string[]): number {
     return 1
   }
 
-  const summary = summariseGedcom(readGedcom(bytes))
-  console.log(formatGedcomReport(summary))
-  return summary.readable ? 0 : 1
+  const result = readGedcom(bytes)
+  console.log(formatGedcomReport(summariseGedcom(result)))
+  if (!result.ok) return 1
+
+  // A trial import in memory: nothing is saved.
+  const imported = importGedcom(result.file, { newId: () => crypto.randomUUID() })
+  console.log('\n' + formatImportReport(imported.report))
+  return 0
 }
 
 process.exitCode = main(process.argv.slice(2))

@@ -33,6 +33,13 @@ describe('pnpm gedcom-report', () => {
     expect(stdout).toMatch(/INDI\s+40/)
   })
 
+  it('also imports the file and prints the import report', () => {
+    const { stdout } = run([FIXTURE])
+    expect(stdout).toContain('Import')
+    expect(stdout).toMatch(/People\s+40/)
+    expect(stdout).toMatch(/text-only-citation\s+1\s+line 286/)
+  })
+
   it('reads a relative path from the folder pnpm was started in', () => {
     const { status } = run([path.basename(FIXTURE)], { INIT_CWD: path.dirname(FIXTURE) })
     expect(status).toBe(0)

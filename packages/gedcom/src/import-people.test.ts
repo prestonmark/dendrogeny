@@ -1,61 +1,10 @@
-import { readFileSync } from 'node:fs'
-import {
-  familySchema,
-  personSchema,
-  SHORT_TEXT,
-  type Family,
-  type Person,
-} from '@dendrogeny/domain'
+import { familySchema, personSchema, SHORT_TEXT } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
-import { importPeopleAndFamilies, type ImportedPeopleAndFamilies } from './import-people.ts'
-import { readGedcom, type GedcomFile } from './read.ts'
+import type { ImportedTree } from './import.ts'
+import { codes, family, fixture, idOf, imported, person } from './test-helpers.ts'
 
-// --- Helpers ---
-
-/** Predictable UUIDs, so tests can name records. */
-function idMaker(): () => string {
-  let next = 0
-  return () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`
-}
-
-function fileFrom(lines: string[], version = '5.5.1'): GedcomFile {
-  const head = ['0 HEAD', '1 GEDC', `2 VERS ${version}`]
-  if (version !== '7.0') head.push('1 CHAR UTF-8')
-  const text = [...head, ...lines, '0 TRLR'].join('\n') + '\n'
-  const result = readGedcom(new TextEncoder().encode(text))
-  if (!result.ok) throw new Error(result.error)
-  return result.file
-}
-
-/** Line numbers in these files: HEAD takes lines 1–4, so the first body line is line 5. */
-function imported(lines: string[], version?: string): ImportedPeopleAndFamilies {
-  return importPeopleAndFamilies(fileFrom(lines, version), { newId: idMaker() })
-}
-
-function person(result: ImportedPeopleAndFamilies, gedcomId: string): Person {
-  const found = result.people.find((candidate) => candidate.gedcomId === gedcomId)
-  if (!found) throw new Error(`no person ${gedcomId}`)
-  return found
-}
-
-function family(result: ImportedPeopleAndFamilies, gedcomId: string): Family {
-  const found = result.families.find((candidate) => candidate.gedcomId === gedcomId)
-  if (!found) throw new Error(`no family ${gedcomId}`)
-  return found
-}
-
-const idOf = (result: ImportedPeopleAndFamilies, gedcomId: string) => person(result, gedcomId).id
-
-function codes(result: ImportedPeopleAndFamilies): string[] {
-  return result.warnings.map((warning) => warning.code)
-}
-
-function fixture(name: string): ImportedPeopleAndFamilies {
-  const bytes = readFileSync(new URL(`../../../fixtures/synthetic/${name}`, import.meta.url))
-  const result = readGedcom(new Uint8Array(bytes))
-  if (!result.ok) throw new Error(result.error)
-  return importPeopleAndFamilies(result.file, { newId: idMaker() })
-}
+// People and families (#40). Sources, notes, other records and the report are in
+// import-sources.test.ts and import-report.test.ts.
 
 // --- Records and IDs ---
 
@@ -82,13 +31,6 @@ describe('records and IDs', () => {
     ])
   })
 
-  it('ignores records other than people and families, which the next issue imports', () => {
-    const result = imported(['0 @S1@ SOUR', '1 TITL A source', '0 @N1@ NOTE A note', '0 @I1@ INDI'])
-    expect(result.people).toHaveLength(1)
-    expect(result.families).toEqual([])
-    expect(result.warnings).toEqual([])
-  })
-
   it('drops change stamps and counts them', () => {
     const result = imported([
       '0 @I1@ INDI',
@@ -101,7 +43,7 @@ describe('records and IDs', () => {
     ])
     expect(person(result, 'I1').raw).toBeUndefined()
     expect(family(result, 'F1').raw).toBeUndefined()
-    expect(result.droppedChangeStamps).toBe(2)
+    expect(result.report.droppedChangeStamps).toBe(2)
   })
 })
 
@@ -335,10 +277,16 @@ describe('person events', () => {
   })
 
   it('keeps unmapped event structures raw on the event', () => {
-    const result = imported(['0 @I1@ INDI', '1 BIRT', '2 AGNC Parish', '2 NOTE Born at home'])
+    const result = imported([
+      '0 @I1@ INDI',
+      '1 BIRT',
+      '2 AGNC Parish',
+      '2 OBJE @M1@',
+      '0 @M1@ OBJE',
+    ])
     expect(person(result, 'I1').events?.[0]?.raw).toEqual([
       { tag: 'AGNC', value: 'Parish', children: [] },
-      { tag: 'NOTE', value: 'Born at home', children: [] },
+      { tag: 'OBJE', pointer: 'M1', children: [] },
     ])
   })
 })
@@ -399,20 +347,12 @@ describe('structures kept raw on a person', () => {
     'RESN privacy',
     'ASSO @I2@',
     'OBJE @M1@',
-    'NOTE A note',
-    'SOUR @S1@',
     'IDNO 123',
     'SSN 123',
     'BAPL',
     '_MILT',
   ])('keeps %s', (line) => {
-    const result = imported([
-      '0 @I1@ INDI',
-      `1 ${line}`,
-      '0 @I2@ INDI',
-      '0 @M1@ OBJE',
-      '0 @S1@ SOUR',
-    ])
+    const result = imported(['0 @I1@ INDI', `1 ${line}`, '0 @I2@ INDI', '0 @M1@ OBJE'])
     expect(person(result, 'I1').raw?.[0]?.tag).toBe(line.split(' ')[0])
   })
 })
@@ -478,8 +418,8 @@ describe('families', () => {
   })
 
   it('keeps unmapped family structures raw', () => {
-    const result = imported(['0 @F1@ FAM', '1 NCHI 3', '1 _UID 1234', '1 NOTE A note'])
-    expect(family(result, 'F1').raw?.map((raw) => raw.tag)).toEqual(['NCHI', '_UID', 'NOTE'])
+    const result = imported(['0 @F1@ FAM', '1 NCHI 3', '1 _UID 1234', '1 RESN locked'])
+    expect(family(result, 'F1').raw?.map((raw) => raw.tag)).toEqual(['NCHI', '_UID', 'RESN'])
   })
 })
 
@@ -496,8 +436,7 @@ describe('child relationships', () => {
       ...famLines,
     ])
 
-  const relationships = (result: ImportedPeopleAndFamilies) =>
-    family(result, 'F1').children[0]?.relationships
+  const relationships = (result: ImportedTree) => family(result, 'F1').children[0]?.relationships
 
   it('stores nothing for a birth child', () => {
     expect(relationships(familyWith(['1 FAMC @F1@', '2 PEDI birth']))).toBeUndefined()
@@ -729,10 +668,11 @@ describe('the GEDCOM 5.5.1 sample family', () => {
   const result = fixture('sample-family-5.5.1.ged')
   const id = (gedcomId: string) => idOf(result, gedcomId)
 
-  it('imports every person and family with no warnings, and all of them are valid', () => {
+  it('imports every person and family, and all of them are valid', () => {
     expect(result.people).toHaveLength(40)
     expect(result.families).toHaveLength(15)
-    expect(result.warnings).toEqual([])
+    // The only warning is for Gideon's text-only citation (import-sources.test.ts).
+    expect(codes(result)).toEqual(['text-only-citation'])
     for (const record of result.people)
       expect(personSchema.safeParse(record).success, record.gedcomId).toBe(true)
     for (const record of result.families)
@@ -788,8 +728,9 @@ describe('the GEDCOM 5.5.1 sample family', () => {
     expect(family(result, 'F7').events?.map((event) => event.type)).toEqual(['marriage', 'divorce'])
   })
 
-  it('keeps what it does not map yet as raw GEDCOM', () => {
+  it('keeps what it does not map as raw GEDCOM', () => {
     expect(person(result, 'I1').raw?.map((raw) => raw.tag)).toEqual(['_UID'])
+    expect(person(result, 'I20').raw?.map((raw) => raw.tag)).toEqual(['OBJE'])
     expect(person(result, 'I28').raw?.map((raw) => raw.tag)).toEqual(['_UID', 'ASSO'])
     expect(person(result, 'I36').raw?.map((raw) => raw.tag)).toEqual(['RESN'])
   })

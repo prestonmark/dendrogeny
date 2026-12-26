@@ -21,9 +21,10 @@ export {
 } from './report.ts'
 export {
   IMPORT_WARNING_CODES,
-  importPeopleAndFamilies,
+  importGedcom,
+  type ImportedTree,
   type ImportOptions,
   type ImportWarning,
   type ImportWarningCode,
-  type ImportedPeopleAndFamilies,
-} from './import-people.ts'
+} from './import.ts'
+export { formatImportReport, type CodeCount, type ImportReport } from './import-report.ts'

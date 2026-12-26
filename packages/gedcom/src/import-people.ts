@@ -1,5 +1,4 @@
 import {
-  LONG_TEXT,
   MEDIUM_TEXT,
   SHORT_TEXT,
   parseDate,
@@ -13,52 +12,14 @@ import {
   type Place,
   type RawGedcom,
 } from '@dendrogeny/domain'
-import type { GedcomFile, GedcomNode } from './read.ts'
+import { clean, gedcomIdOf, resolve, shorten, toRaw, warn, type Context } from './import-context.ts'
+import { readAnnotation } from './import-sources.ts'
+import type { GedcomNode } from './read.ts'
 
 /**
  * Turns the individuals and families of a GEDCOM file into the data model (ADR 0008).
- *
  * Structures it doesn't map are kept as raw GEDCOM on the nearest record, event or name.
- * Warnings carry a code, the tag, the record's GEDCOM ID and a line number, never text from
- * the file. Sources, notes and other records are imported separately.
  */
-
-export const IMPORT_WARNING_CODES = [
-  'unrecognised-date',
-  'impossible-date',
-  'unsupported-calendar',
-  'unrecognised-value',
-  'dropped-link',
-  'one-sided-link',
-  'extra-partner',
-  'partner-twice',
-  'child-is-partner',
-  'child-twice',
-  'text-shortened',
-] as const
-
-export type ImportWarningCode = (typeof IMPORT_WARNING_CODES)[number]
-
-export interface ImportWarning {
-  code: ImportWarningCode
-  tag?: string
-  gedcomId?: string
-  lineNumber?: number
-}
-
-export interface ImportedPeopleAndFamilies {
-  people: Person[]
-  families: Family[]
-  /** In line order. */
-  warnings: ImportWarning[]
-  /** `CHAN` change stamps dropped: the old program's edit times, not family data. */
-  droppedChangeStamps: number
-}
-
-export interface ImportOptions {
-  /** Makes a new record ID; the import job passes a random UUID generator. */
-  newId: () => string
-}
 
 // --- Tag tables ---
 
@@ -162,15 +123,6 @@ const PARENT_RELATIONSHIPS: Record<string, ChildRelationship> = {
 
 // --- Working state ---
 
-interface Context {
-  warnings: ImportWarning[]
-  droppedChangeStamps: number
-  /** The GEDCOM ID of the record being read, for warnings. */
-  record?: string
-}
-
-type Target = { kind: 'INDI' | 'FAM'; id: string }
-
 interface PersonLinks {
   gedcomId?: string
   /** Families this person is a child of, with the pedigree from FAMC.PEDI. */
@@ -192,70 +144,37 @@ interface FamilyDraft {
   childLines: Map<string, GedcomNode>
 }
 
-export function importPeopleAndFamilies(
-  file: GedcomFile,
-  options: ImportOptions,
-): ImportedPeopleAndFamilies {
-  const context: Context = { warnings: [], droppedChangeStamps: 0 }
-
-  // Every person and family gets its ID first, so links can point forwards.
-  const targets = new Map<string, Target>()
-  const ids = new Map<GedcomNode, string>()
-  for (const record of file.records) {
-    if (record.tag !== 'INDI' && record.tag !== 'FAM') continue
-    const id = options.newId()
-    ids.set(record, id)
-    if (record.xref !== undefined && !targets.has(record.xref)) {
-      targets.set(record.xref, { kind: record.tag, id })
-    }
-  }
-
-  const resolve = (node: GedcomNode, kind: Target['kind']): string | undefined => {
-    if (node.pointer === undefined || node.pointer === 'VOID') return undefined
-    const target = targets.get(node.pointer)
-    if (target?.kind === kind) return target.id
-    warn(context, 'dropped-link', node)
-    return undefined
-  }
-
+/** Reads every person and family, then checks that their links agree. */
+export function readPeopleAndFamilies(
+  records: GedcomNode[],
+  context: Context,
+): { people: Person[]; families: Family[] } {
   const people: Person[] = []
   const links = new Map<string, PersonLinks>()
   const drafts = new Map<string, FamilyDraft>()
 
-  for (const record of file.records) {
-    const id = ids.get(record)
-    if (id === undefined) continue
+  for (const record of records) {
+    const id = context.recordIds.get(record)
+    if (id === undefined || (record.tag !== 'INDI' && record.tag !== 'FAM')) continue
     context.record = record.xref
     if (record.tag === 'INDI') {
-      const [person, personLinks] = readPerson(record, id, context, resolve)
+      const [person, personLinks] = readPerson(record, id, context)
       people.push(person)
       links.set(id, personLinks)
     } else {
-      drafts.set(id, readFamily(record, id, context, resolve))
+      drafts.set(id, readFamily(record, id, context))
     }
   }
   context.record = undefined
 
   reconcileLinks(people, links, drafts, context)
   for (const draft of drafts.values()) setRelationships(draft, links, context)
-
-  context.warnings.sort((a, b) => (a.lineNumber ?? Infinity) - (b.lineNumber ?? Infinity))
-  return {
-    people,
-    families: [...drafts.values()].map((draft) => draft.family),
-    warnings: context.warnings,
-    droppedChangeStamps: context.droppedChangeStamps,
-  }
+  return { people, families: [...drafts.values()].map((draft) => draft.family) }
 }
 
 // --- People ---
 
-function readPerson(
-  record: GedcomNode,
-  id: string,
-  context: Context,
-  resolve: (node: GedcomNode, kind: Target['kind']) => string | undefined,
-): [Person, PersonLinks] {
+function readPerson(record: GedcomNode, id: string, context: Context): [Person, PersonLinks] {
   const person: Person = { id, sex: 'unknown', names: [], version: 1 }
   const gedcomId = gedcomIdOf(record)
   if (gedcomId !== undefined) person.gedcomId = gedcomId
@@ -284,13 +203,13 @@ function readPerson(
     } else if (node.tag === 'CHAN') {
       context.droppedChangeStamps++
     } else if (node.tag === 'FAMC') {
-      const familyId = resolve(node, 'FAM')
+      const familyId = resolve(node, 'FAM', context)?.id
       if (familyId !== undefined && !personLinks.childOf.has(familyId)) {
         const pedigree = readPedigree(node, context)
         personLinks.childOf.set(familyId, pedigree ? { node, pedigree } : { node })
       }
     } else if (node.tag === 'FAMS') {
-      const familyId = resolve(node, 'FAM')
+      const familyId = resolve(node, 'FAM', context)?.id
       if (familyId !== undefined && !personLinks.partnerIn.has(familyId)) {
         personLinks.partnerIn.set(familyId, node)
       }
@@ -300,7 +219,7 @@ function readPerson(
       readEventDetails(node, event, context, (child) => {
         // ADOP.FAMC says which family adopted, and ADOP.FAMC.ADOP which partner.
         if (node.tag !== 'ADOP' || child.tag !== 'FAMC') return false
-        const familyId = resolve(child, 'FAM')
+        const familyId = resolve(child, 'FAM', context)?.id
         const who = child.children.find((grandchild) => grandchild.tag === 'ADOP')?.value
         const adopter = who?.trim().toUpperCase()
         if (familyId !== undefined) {
@@ -323,7 +242,7 @@ function readPerson(
       if (attributeType === undefined) attribute.label = customAttribute ?? 'Fact'
       readEventDetails(node, attribute, context)
       attributes.push(attribute)
-    } else {
+    } else if (!readAnnotation(node, person, context)) {
       raw.push(toRaw(node, context))
     }
   }
@@ -341,9 +260,8 @@ function readName(node: GedcomNode, context: Context): Name | undefined {
   const part = (tag: string) => node.children.find((child) => child.tag === tag)
 
   for (const child of node.children) {
-    if (!['NPFX', 'GIVN', 'NICK', 'SPFX', 'SURN', 'NSFX', 'TYPE'].includes(child.tag)) {
-      raw.push(toRaw(child, context))
-    }
+    if (['NPFX', 'GIVN', 'NICK', 'SPFX', 'SURN', 'NSFX', 'TYPE'].includes(child.tag)) continue
+    if (!readAnnotation(child, name, context)) raw.push(toRaw(child, context))
   }
 
   const prefix = clean(part('NPFX')?.value)
@@ -479,7 +397,7 @@ function readEventDetails(
         break
       }
       default:
-        raw.push(toRaw(child, context))
+        if (!readAnnotation(child, event, context)) raw.push(toRaw(child, context))
     }
   }
   if (raw.length > 0) event.raw = raw
@@ -532,12 +450,7 @@ function coordinate(
 
 // --- Families ---
 
-function readFamily(
-  record: GedcomNode,
-  id: string,
-  context: Context,
-  resolve: (node: GedcomNode, kind: Target['kind']) => string | undefined,
-): FamilyDraft {
+function readFamily(record: GedcomNode, id: string, context: Context): FamilyDraft {
   const family: Family = { id, partners: [], children: [], version: 1 }
   const gedcomId = gedcomIdOf(record)
   if (gedcomId !== undefined) family.gedcomId = gedcomId
@@ -554,7 +467,7 @@ function readFamily(
     const eventType = FAMILY_EVENTS[node.tag]
     const customEvent = FAMILY_CUSTOM_EVENTS[node.tag]
     if (node.tag === 'HUSB' || node.tag === 'WIFE') {
-      const personId = resolve(node, 'INDI')
+      const personId = resolve(node, 'INDI', context)?.id
       if (personId === undefined) continue
       draft.mentioned.add(personId)
       const role = node.tag === 'HUSB' ? 'husband' : 'wife'
@@ -567,7 +480,7 @@ function readFamily(
         draft.partnerLines.set(personId, node)
       }
     } else if (node.tag === 'CHIL') {
-      const personId = resolve(node, 'INDI')
+      const personId = resolve(node, 'INDI', context)?.id
       if (personId === undefined) continue
       draft.mentioned.add(personId)
       if (draft.childLines.has(personId)) {
@@ -582,7 +495,7 @@ function readFamily(
       if (eventType === undefined) event.label = customEvent ?? 'Event'
       readEventDetails(node, event, context)
       events.push(event)
-    } else {
+    } else if (!readAnnotation(node, family, context)) {
       raw.push(toRaw(node, context))
     }
   }
@@ -694,43 +607,4 @@ function setRelationships(
     if (Object.keys(relationships).length > 0) child.relationships = relationships
   }
   context.record = undefined
-}
-
-// --- Helpers ---
-
-function toRaw(node: GedcomNode, context: Context): RawGedcom {
-  const raw: RawGedcom = {
-    tag: node.tag,
-    children: node.children.map((child) => toRaw(child, context)),
-  }
-  if (node.xref !== undefined) raw.xref = node.xref
-  if (node.pointer !== undefined) raw.pointer = node.pointer
-  if (node.value !== undefined) raw.value = shorten(node.value, LONG_TEXT, node, context)
-  return raw
-}
-
-function gedcomIdOf(record: GedcomNode): string | undefined {
-  return record.xref !== undefined && record.xref.length <= 64 ? record.xref : undefined
-}
-
-function clean(text: string | undefined): string | undefined {
-  const trimmed = text?.trim()
-  return trimmed ? trimmed : undefined
-}
-
-function shorten(text: string, limit: number, node: GedcomNode, context: Context): string {
-  if (text.length <= limit) return text
-  warn(context, 'text-shortened', node)
-  return text.slice(0, limit)
-}
-
-function warn(
-  context: Context,
-  code: ImportWarningCode,
-  node: GedcomNode,
-  gedcomId: string | undefined = context.record,
-): void {
-  const warning: ImportWarning = { code, tag: node.tag, lineNumber: node.lineNumber }
-  if (gedcomId !== undefined) warning.gedcomId = gedcomId
-  context.warnings.push(warning)
 }
