@@ -227,6 +227,80 @@ describe('fetchGraph', () => {
   })
 })
 
+describe('fetchPerson, fetchFamily and fetchSource', () => {
+  const PERSON = '33333333-3333-4333-8333-333333333331'
+  const FAMILY = '44444444-4444-4444-8444-444444444441'
+  const SOURCE = '55555555-5555-4555-8555-555555555551'
+  const person = { id: PERSON, sex: 'female', names: [{ given: 'Ivy' }], version: 3 }
+  const family = { id: FAMILY, partners: [PERSON], children: [], version: 1 }
+  const source = { id: SOURCE, title: 'Parish register', version: 1 }
+
+  it('read one full record each, with the access token', async () => {
+    const fetchFn = fakeFetch(Response.json(person), Response.json(family), Response.json(source))
+    const api = createApi(fetchFn)
+    expect(await api.fetchPerson('token-1', TREE, PERSON)).toEqual(person)
+    expect(await api.fetchFamily('token-1', TREE, FAMILY)).toEqual(family)
+    expect(await api.fetchSource('token-1', TREE, SOURCE)).toEqual(source)
+    expect([0, 1, 2].map((index) => requestOf(fetchFn, index).url)).toEqual([
+      `/api/trees/${TREE}/people/${PERSON}`,
+      `/api/trees/${TREE}/families/${FAMILY}`,
+      `/api/trees/${TREE}/sources/${SOURCE}`,
+    ])
+    expect(requestOf(fetchFn).init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it('encode the record ID', async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'not_found' }, { status: 404 }))
+    await createApi(fetchFn)
+      .fetchPerson('token-1', TREE, '../graph')
+      .catch(() => undefined)
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/people/..%2Fgraph`)
+  })
+
+  it('fail when the record has the wrong shape', async () => {
+    const fetchFn = fakeFetch(Response.json({ ...person, names: 'Ivy' }))
+    await expect(createApi(fetchFn).fetchPerson('token-1', TREE, PERSON)).rejects.toThrow(
+      /unexpected response/,
+    )
+  })
+})
+
+describe('setMyPerson and setHomePerson', () => {
+  const PERSON = '33333333-3333-4333-8333-333333333331'
+
+  it('put the person, or null to clear it, and return the link', async () => {
+    const fetchFn = fakeFetch(
+      Response.json({ personId: PERSON }),
+      Response.json({ personId: null }),
+    )
+    const api = createApi(fetchFn)
+    expect(await api.setMyPerson('token-1', TREE, PERSON)).toEqual({ personId: PERSON })
+    expect(await api.setHomePerson('token-1', TREE, null)).toEqual({ personId: null })
+
+    const mine = requestOf(fetchFn, 0)
+    expect(mine.url).toBe(`/api/trees/${TREE}/my-person`)
+    expect(mine.init.method).toBe('PUT')
+    expect(mine.init.body).toBe(JSON.stringify({ personId: PERSON }))
+    expect(mine.init.headers).toEqual({
+      Authorization: 'Bearer token-1',
+      'Content-Type': 'application/json',
+    })
+    const home = requestOf(fetchFn, 1)
+    expect(home.url).toBe(`/api/trees/${TREE}/home-person`)
+    expect(home.init.method).toBe('PUT')
+    expect(home.init.body).toBe(JSON.stringify({ personId: null }))
+  })
+
+  it("fail with the API's error code, such as a tree busy with an import", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'import_in_progress' }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .setMyPerson('token-1', TREE, PERSON)
+      .catch((caught: unknown) => caught)
+    expect((error as ApiError).status).toBe(409)
+    expect((error as ApiError).code).toBe('import_in_progress')
+  })
+})
+
 describe('tree IDs in paths', () => {
   it('are encoded, so an odd ID cannot reach another route', async () => {
     const fetchFn = fakeFetch(Response.json({ error: 'not_found' }, { status: 404 }))
