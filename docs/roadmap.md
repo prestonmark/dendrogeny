@@ -92,7 +92,23 @@ Editing sources and citations comes after this milestone. Change history and pho
 
 ### 5. Launch to relatives
 
-- Invitation and member management, error alarms, a tested restore from backup.
-- Security review, then invite a few relatives before everyone else.
+Done when owners manage their members in the app, the system admin looks after accounts and trees without seeing family data, a restore from backup has been tested, the security review's findings are dealt with, and the first relatives have been invited. The design is in ADR 0012.
+
+- [ ] Members, invitations and the system admin, ADR 0012 (#116)
+- [ ] Members API: list, change role, remove and leave (#117)
+- [ ] Invitations API: invite by email, resend, and the invitation email (#118)
+- [ ] Members page: invite, change roles, remove and leave (#119)
+- [ ] Rename a tree (#120)
+- [ ] Delete my account (#121)
+- [ ] System admin role (#122)
+- [ ] Admin API: users, trees, creating a tree for a new owner, and managing members (#123)
+- [ ] Admin API: turn sign-in off, delete users and delete trees (#124)
+- [ ] Admin pages (#125)
+- [ ] Getting-started help page (#126)
+- [ ] Tested restore from backup (#127)
+- [ ] Security review before launch (#128)
+- [ ] Launch checklist: open prod to relatives (#129)
+
+Error alarms are left out for now; the monthly budget alerts stay, and the security review checks what's watched.
 
 **Likely next:** photos and documents, then change history and suggested edits from relatives.

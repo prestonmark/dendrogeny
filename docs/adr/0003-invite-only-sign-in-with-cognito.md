@@ -28,9 +28,13 @@ Relatives span ages and technical comfort, and passwords lead to support request
 
 Sign-in was checked by hand on a phone and a computer, in dev and prod: emailed code, passkey and Google for an invited user; uninvited email addresses and Google accounts turned away; and signing out.
 
-- Until member management arrives (Milestone 5), the `pnpm invite` script stands in for the API. It creates the Cognito user with `email_verified` set, no password and no Cognito invitation message, which leaves the user confirmed and ready to sign in with a code.
+- Until member management arrives (Milestone 5, ADR 0012), the `pnpm invite` script stands in for the API. It creates the Cognito user with `email_verified` set, no password and no Cognito invitation message, which leaves the user confirmed and ready to sign in with a code.
 - Cognito never offers a passkey to users created this way, so the web app links to managed login's "add a passkey" page. Passkeys are registered against the sign-in domain (`auth.<domain>`), so each environment needs its own.
 - Cognito requires the password factor to stay among the allowed sign-in factors, even though no user has a password.
 - For an address that wasn't invited, managed login behaves as if it sent a code, so it doesn't reveal who is a member.
 - When the pre-sign-up trigger turns away a Google account, Cognito redirects to the app's callback with `error` and `error_description`; the app maps these to the shared messages in `packages/domain`.
 - Google only lets accounts outside its test-user list sign in once the consent screen is published, which needs a public home page and privacy policy (#17).
+
+## Updated for Milestone 5 (2026-12-27)
+
+ADR 0012 moves invitations into the API as planned here: the API creates the Cognito user and the membership, and sends its own email through SES. It adds a site-wide admin role, a Cognito group that only a script can grant, which never opens a tree's family data. Removing someone from their last tree, or someone deleting their own account, deletes their Cognito user.

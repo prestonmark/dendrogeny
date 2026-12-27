@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { LINK } from './ui.tsx'
 
 /** When the policy text below last changed. Update it with every change to the text. */
-export const PRIVACY_POLICY_UPDATED = '25 December 2026'
+export const PRIVACY_POLICY_UPDATED = '27 December 2026'
 
 /**
  * The privacy policy, public so Google's consent screen can link to it (#17). Keep it true
@@ -40,9 +40,9 @@ export function PrivacyPolicy({
             add or import.
           </li>
           <li>
-            For each member: your email address, your name if you sign in with Google, and your role
-            (owner, editor or viewer). If you add a passkey, the sign-in service keeps its public
-            key.
+            For each member: your email address, your name if you sign in with Google, your role
+            (owner, editor or viewer), and when you were invited and first signed in. If you add a
+            passkey, the sign-in service keeps its public key.
           </li>
         </ul>
       </Section>
@@ -58,6 +58,14 @@ export function PrivacyPolicy({
       <Section title="Who can see it">
         <p>
           Only invited members of the tree. Owners and editors can change it; viewers can only look.
+          Owners of a tree see the email address and role of each of its members.
+        </p>
+        <p>
+          The person who runs {siteName} can see every member&apos;s email address and which trees
+          they belong to, so they can look after accounts. They see what&apos;s in a tree only as a
+          member of it, which its owners can see.
+        </p>
+        <p>
           We don&apos;t sell or share anyone&apos;s details. There are no ads, no analytics and no
           tracking cookies.
         </p>
