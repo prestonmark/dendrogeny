@@ -1,4 +1,4 @@
-import { recordIdSchema } from '@dendrogeny/domain'
+import { RELATIVE_KINDS, recordIdSchema } from '@dendrogeny/domain'
 import {
   createRootRoute,
   createRoute,
@@ -35,6 +35,13 @@ export const treeSearchSchema = z.object({
 
 /** The tree page's search parameters, once read. */
 export type TreeSearch = z.infer<typeof treeSearchSchema>
+
+/** Adding a relative (#91): of whom, what kind, and which family the tree view chose. */
+export const addPersonSearchSchema = z.object({
+  of: personParam,
+  as: z.enum(RELATIVE_KINDS).optional().catch(undefined),
+  family: personParam,
+})
 
 export const relationshipSearchSchema = z.object({ a: personParam, b: personParam })
 
@@ -90,6 +97,7 @@ const treePageRoute = createRoute({
 const addPersonRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'people/new',
+  validateSearch: addPersonSearchSchema,
   // Editing forms load only when opened, so browsing doesn't download them (ADR 0010).
   component: lazyRouteComponent(() => import('./people/AddPersonPage.tsx'), 'AddPersonPage'),
 })

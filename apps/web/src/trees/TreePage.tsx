@@ -59,6 +59,7 @@ export function TreePage() {
             focusId={focusId}
             up={search.up ?? DEFAULT_UP}
             down={search.down ?? DEFAULT_DOWN}
+            canAddParents={hasAtLeastRole(tree.role, 'editor')}
           />
         </Suspense>
       )}

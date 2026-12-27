@@ -53,3 +53,20 @@ describe('nextBox', () => {
     expect(nextBox(result, keyOf('sib'), 'right')).toBeUndefined()
   })
 })
+
+describe('nextBox, with placeholders for editors (#91)', () => {
+  const kind = (key: string | undefined) => result.boxes.find((each) => each.key === key)?.kind
+
+  it("goes up to a parent who isn't recorded, and back down to their child", () => {
+    const up = nextBox(result, keyOf('gran'), 'up', { placeholders: true })
+    expect(kind(up)).toBe('missing-parent')
+    expect(personAt(nextBox(result, up ?? '', 'down', { placeholders: true }))).toBe('gran')
+  })
+
+  it('goes along a row through placeholders', () => {
+    const up = nextBox(result, keyOf('gran'), 'up', { placeholders: true }) ?? ''
+    const right = nextBox(result, up, 'right', { placeholders: true })
+    expect(kind(right)).toBe('missing-parent')
+    expect(right).not.toBe(up)
+  })
+})

@@ -39,6 +39,7 @@ import {
   MAX_GENERATIONS,
   type Connector,
   type LayoutBox,
+  type MissingParentBox,
   type PersonBox,
   type TreeIndex,
   type TreeLayout,
@@ -90,9 +91,18 @@ export interface TreeViewProps {
   focusId: string
   up: number
   down: number
+  /** Editors and owners can add a parent from each placeholder (#91). */
+  canAddParents?: boolean
 }
 
-export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewProps) {
+export default function TreeView({
+  treeId,
+  graph,
+  focusId,
+  up,
+  down,
+  canAddParents = false,
+}: TreeViewProps) {
   const search = route.useSearch()
   const navigate = useNavigate()
   const instructions = useId()
@@ -229,7 +239,7 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
   const [active, setActive] = useState({ focusId, key: FOCUS_KEY })
   const activeKey =
     active.focusId === focusId &&
-    layout?.boxes.some((box) => box.kind === 'person' && box.key === active.key)
+    layout?.boxes.some((box) => (box.kind === 'person' || canAddParents) && box.key === active.key)
       ? active.key
       : FOCUS_KEY
 
@@ -293,16 +303,36 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     if (dx !== 0 || dy !== 0) moveView({ x: now.x + dx, y: now.y + dy, k: now.k }, true)
   }
 
-  const onKeyDown = (event: KeyboardEvent<SVGGElement>, box: PersonBox) => {
+  /** Opens the form for a parent who isn't recorded, in the family shown, if there is one. */
+  const addParent = (box: MissingParentBox) => {
+    const child = byKey.get(box.childKey)
+    if (child?.kind !== 'person') return
+    void navigate({
+      to: '/trees/$treeId/people/new',
+      params: { treeId },
+      search: {
+        of: child.personId,
+        as: 'parent',
+        ...(box.familyId !== undefined && { family: box.familyId }),
+      },
+    })
+  }
+
+  const onKeyDown = (event: KeyboardEvent<SVGGElement>, box: LayoutBox) => {
     const direction = ARROWS[event.key]
     if (direction) {
       event.preventDefault()
-      const next = nextBox(layout, box.key, direction)
+      const next = nextBox(layout, box.key, direction, { placeholders: canAddParents })
       const target = next === undefined ? undefined : byKey.get(next)
       if (next === undefined || !target) return
       setActive({ focusId, key: next })
       boxRefs.current.get(next)?.focus()
       reveal(target)
+    } else if (box.kind === 'missing-parent') {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        addParent(box)
+      }
     } else if (event.key === 'Enter') {
       event.preventDefault()
       openPage(box.personId)
@@ -322,6 +352,13 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     }
     refocus.current = document.activeElement === event.currentTarget
     recenter(box.personId)
+  }
+
+  /** The name of the child whose parent a placeholder stands for. */
+  const childName = (box: MissingParentBox) => {
+    const child = byKey.get(box.childKey)
+    const name = child?.kind === 'person' ? people.get(child.personId)?.name : undefined
+    return name || 'someone with no name recorded'
   }
 
   const outline = outlineOf(layout)
@@ -395,6 +432,28 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
                   }}
                   onClick={(event) => {
                     onClick(event, box)
+                  }}
+                />
+              ) : canAddParents ? (
+                <AddParentBox
+                  key={box.key}
+                  box={box}
+                  label={`Add a parent of ${childName(box)}`}
+                  tabStop={box.key === activeKey}
+                  boxRef={(element) => {
+                    boxRefs.current.set(box.key, element)
+                    return () => {
+                      if (boxRefs.current.get(box.key) === element) boxRefs.current.delete(box.key)
+                    }
+                  }}
+                  onFocus={() => {
+                    setActive({ focusId, key: box.key })
+                  }}
+                  onKeyDown={(event) => {
+                    onKeyDown(event, box)
+                  }}
+                  onClick={() => {
+                    addParent(box)
                   }}
                 />
               ) : (
@@ -583,10 +642,72 @@ function boxLines(person: TreeGraphPerson | undefined, y: number) {
   })
 }
 
+/** The dashed box for a parent who isn't recorded, as a picture. */
 function MissingParent({ box }: { box: LayoutBox }) {
-  const { x, y } = boxCenter(box)
   return (
     <g data-missing-parent="" aria-hidden="true">
+      <MissingParentDrawing box={box} text="Not recorded" />
+    </g>
+  )
+}
+
+/** For editors, the placeholder is a button that opens the form for that parent (#91). */
+function AddParentBox({
+  box,
+  label,
+  tabStop,
+  boxRef,
+  onFocus,
+  onKeyDown,
+  onClick,
+}: {
+  box: LayoutBox
+  label: string
+  tabStop: boolean
+  boxRef: (element: SVGGElement) => () => void
+  onFocus: () => void
+  onKeyDown: (event: KeyboardEvent<SVGGElement>) => void
+  onClick: () => void
+}) {
+  const { x, y } = boxCenter(box)
+  return (
+    <g
+      ref={boxRef}
+      data-missing-parent=""
+      role="button"
+      tabIndex={tabStop ? 0 : -1}
+      aria-label={label}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+      onClick={onClick}
+      className="group cursor-pointer outline-none"
+    >
+      <MissingParentDrawing box={box} text="Add a parent" interactive />
+      <rect
+        x={x - BOX_WIDTH / 2 - 4}
+        y={y - BOX_HEIGHT / 2 - 4}
+        width={BOX_WIDTH + 8}
+        height={BOX_HEIGHT + 8}
+        rx={15}
+        className="fill-none stroke-focus stroke-[3] opacity-0 group-focus-visible:opacity-100"
+      />
+      <title>{label}</title>
+    </g>
+  )
+}
+
+function MissingParentDrawing({
+  box,
+  text,
+  interactive = false,
+}: {
+  box: LayoutBox
+  text: string
+  interactive?: boolean
+}) {
+  const { x, y } = boxCenter(box)
+  return (
+    <>
       <rect
         x={x - BOX_WIDTH / 2}
         y={y - BOX_HEIGHT / 2}
@@ -594,7 +715,11 @@ function MissingParent({ box }: { box: LayoutBox }) {
         height={BOX_HEIGHT}
         rx={12}
         strokeDasharray="4 4"
-        className="fill-none stroke-line"
+        className={
+          interactive
+            ? 'fill-page stroke-quiet group-hover:fill-highlight'
+            : 'fill-none stroke-line'
+        }
       />
       <text
         x={x}
@@ -603,9 +728,9 @@ function MissingParent({ box }: { box: LayoutBox }) {
         dominantBaseline="middle"
         className="fill-quiet text-xs italic"
       >
-        Not recorded
+        {text}
       </text>
-    </g>
+    </>
   )
 }
 

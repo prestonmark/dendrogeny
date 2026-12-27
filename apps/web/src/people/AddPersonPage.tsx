@@ -1,21 +1,36 @@
 import { hasAtLeastRole } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { LINK } from '../ui.tsx'
+import { AddRelative } from './AddRelative.tsx'
 import { saveFailure } from './failures.ts'
 import type { PersonContent } from './person-form.ts'
 import { PersonForm } from './PersonForm.tsx'
+
+const route = getRouteApi('/_app/trees/$treeId/people/new')
+
+/**
+ * Adds a person: a relative of someone, when the address says whose and what kind (#91), or
+ * else someone not yet linked to anyone (#89).
+ */
+export function AddPersonPage() {
+  const { of, as, family } = route.useSearch()
+  if (of !== undefined && as !== undefined) {
+    return <AddRelative key={`${of}:${as}`} personId={of} kind={as} familyId={family} />
+  }
+  return <AddUnlinkedPerson />
+}
 
 /**
  * Adds a person who isn't yet linked to anyone (#89), such as the first person in a tree.
  * Saving sends one change, refreshes the graph, then opens the tree on them.
  */
-export function AddPersonPage() {
+function AddUnlinkedPerson() {
   usePageTitle('Add a person')
   const { tree, graph } = useTree()
   const { api } = useServices()
