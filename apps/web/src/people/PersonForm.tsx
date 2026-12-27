@@ -1,10 +1,12 @@
-import { NAME_TYPES } from '@dendrogeny/domain'
+import { NAME_TYPES, PERSON_EVENT_TYPES, type Person } from '@dendrogeny/domain'
 import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, FIELD, LABEL } from '../ui.tsx'
+import { eventTypeTitle } from './person-details.ts'
 import {
   emptyPersonForm,
   FORM_EVENTS,
   IMPOSSIBLE_DATE,
+  OTHER_EVENT_FIELDS,
   personFormReducer,
   personFromForm,
   readBack,
@@ -55,6 +57,13 @@ const SHOWN_NAME_PARTS = [
 
 const EVENT_LABELS: Record<FormEvent, string> = { birth: 'Birth', death: 'Death' }
 
+/** The kinds of event offered for other events, a custom one last. */
+const OTHER_EVENT_TYPES = PERSON_EVENT_TYPES.filter((type) => type !== 'custom')
+
+/** A secondary button, such as Add or Remove. */
+const SMALL_BUTTON =
+  'min-h-11 self-start rounded-full border border-quiet bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+
 const FIELDSET = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5'
 const LEGEND = 'px-1 text-lg font-semibold text-ink'
 const HINT = 'text-sm text-quiet'
@@ -67,27 +76,43 @@ function fieldOrder(form: PersonFormState): string[] {
     `names.${String(index)}.type`,
     ...SHOWN_NAME_PARTS.map((part) => `names.${String(index)}.${part}`),
   ])
-  return [...names, ...FORM_EVENTS.flatMap((event) => [`${event}.date`, `${event}.place`])]
+  return [
+    ...names,
+    ...FORM_EVENTS.flatMap((event) => [`${event}.date`, `${event}.place`]),
+    ...form.events.flatMap((_, index) =>
+      OTHER_EVENT_FIELDS.map((field) => `events.${String(index)}.${field}`),
+    ),
+    ...form.notes.map((_, index) => `notes.${String(index)}`),
+  ]
 }
 
 /**
- * The person form (ADR 0010): names, sex, and birth and death with date and place. Errors
- * go next to their fields, and a summary linking to each takes focus. Saving is the page's:
- * it gets the checked record.
+ * The person form (ADR 0010): names, sex, birth and death with date and place, other events
+ * and notes. Errors go next to their fields, and a summary linking to each takes focus.
+ * Saving is the page's: it gets the checked record. When editing, `base` is the record the
+ * form started from, and what the form doesn't show is kept from it.
  */
 export function PersonForm({
   personId,
   initial = emptyPersonForm(),
+  base,
   saving,
+  locked = false,
   failure,
+  notice,
   onSave,
   cancel,
 }: {
   personId: string
   initial?: PersonFormState
+  base?: Person
   saving: boolean
+  /** Saving is no longer possible, such as when the person has been deleted. */
+  locked?: boolean
   /** Why the last save failed, from the page. */
   failure: string | undefined
+  /** More from the page, below the failure, such as someone else's latest version. */
+  notice?: ReactNode
   onSave: (record: PersonContent) => void
   /** The link back, without saving. */
   cancel: ReactNode
@@ -110,6 +135,14 @@ export function PersonForm({
           return key.startsWith('names.')
         case 'event':
           return key === `${action.event}.${action.field}`
+        case 'other-event':
+          return key === `events.${String(action.index)}.${action.field}`
+        case 'note':
+          return key === `notes.${String(action.index)}`
+        case 'remove-event':
+          return key.startsWith('events.')
+        case 'remove-note':
+          return key.startsWith('notes.')
         default:
           return false
       }
@@ -148,7 +181,7 @@ export function PersonForm({
   const errorOf = (key: string): string | undefined => errors[key]
 
   const submit = () => {
-    const result = personFromForm(form, personId)
+    const result = personFromForm(form, personId, base)
     if ('errors' in result) {
       setErrors(result.errors)
       showSummary.current = true
@@ -211,6 +244,36 @@ export function PersonForm({
         {/* Below the field, so the field doesn't move as this changes with typing. */}
         {after && <div id={after.id}>{after.node}</div>}
       </div>
+    )
+  }
+
+  /**
+   * A date field: a hint, when asked for, and below it how the date will be read. Once saving
+   * has said there's no such date, the error says it, not the read-back too.
+   */
+  const dateField = (
+    key: string,
+    value: string,
+    withHint: boolean,
+    onChange: (value: string) => void,
+  ) => {
+    const id = idOf(key)
+    const read = readBack(value)
+    const repeatsError = read.kind === 'impossible' && errorOf(key) === IMPOSSIBLE_DATE
+    const hint = {
+      id: `${id}-hint`,
+      node: <p className={HINT}>Such as 12 March 1850, about 1850 or between 1850 and 1855.</p>,
+    }
+    return textField(
+      key,
+      'Date',
+      value,
+      onChange,
+      withHint ? [hint] : [],
+      key,
+      read.kind !== 'none' && !repeatsError
+        ? { id: `${id}-read`, node: <DateReadBack read={read} /> }
+        : undefined,
     )
   }
 
@@ -349,39 +412,13 @@ export function PersonForm({
 
       {FORM_EVENTS.map((event) => {
         const typed = form[event]
-        const hintId = `${idOf(`${event}.date`)}-hint`
-        const readId = `${idOf(`${event}.date`)}-read`
-        const read = readBack(typed.date)
-        const error = errorOf(`${event}.date`)
-        const notes: { id: string; node: ReactNode }[] = [
-          {
-            id: hintId,
-            node: (
-              <p className={HINT}>Such as 12 March 1850, about 1850 or between 1850 and 1855.</p>
-            ),
-          },
-        ]
-        // Once saving has said there's no such date, the error says it; not twice.
-        const repeatsError = read.kind === 'impossible' && error === IMPOSSIBLE_DATE
-        const readBackNote =
-          read.kind !== 'none' && !repeatsError
-            ? { id: readId, node: <DateReadBack read={read} /> }
-            : undefined
         return (
           <fieldset key={event} className={FIELDSET}>
             <legend className={LEGEND}>{EVENT_LABELS[event]}</legend>
             <div className="grid gap-4 sm:grid-cols-2">
-              {textField(
-                `${event}.date`,
-                'Date',
-                typed.date,
-                (value) => {
-                  dispatch({ type: 'event', event, field: 'date', value })
-                },
-                notes,
-                `${event}.date`,
-                readBackNote,
-              )}
+              {dateField(`${event}.date`, typed.date, true, (value) => {
+                dispatch({ type: 'event', event, field: 'date', value })
+              })}
               {textField(`${event}.place`, 'Place', typed.place, (value) => {
                 dispatch({ type: 'event', event, field: 'place', value })
               })}
@@ -390,13 +427,157 @@ export function PersonForm({
         )
       })}
 
+      <section aria-labelledby={`${prefix}-events`} className="flex flex-col gap-4">
+        <h2 id={`${prefix}-events`} className={LEGEND}>
+          Other events
+        </h2>
+        {form.events.length === 0 && <p className={HINT}>Such as a baptism, a census or a move.</p>}
+        {form.events.map((typed, index) => {
+          const at = `events.${String(index)}`
+          const number = String(index + 1)
+          const kindId = idOf(`${at}.type`)
+          const kindError = errorOf(`${at}.type`)
+          return (
+            // Like names, events have no identity of their own in the form.
+            <fieldset key={index} className={FIELDSET}>
+              <legend className={LEGEND}>Event {number}</legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={kindId} className={LABEL}>
+                    Kind of event
+                  </label>
+                  {kindError !== undefined && (
+                    <p id={`${kindId}-error`} className={ERROR_TEXT}>
+                      {kindError}
+                    </p>
+                  )}
+                  <select
+                    id={kindId}
+                    value={typed.type}
+                    aria-invalid={kindError !== undefined || undefined}
+                    aria-describedby={kindError !== undefined ? `${kindId}-error` : undefined}
+                    onChange={(event) => {
+                      dispatch({
+                        type: 'other-event',
+                        index,
+                        field: 'type',
+                        value: event.target.value,
+                      })
+                    }}
+                    className={`${FIELD} ${kindError !== undefined ? 'border-danger' : ''}`}
+                  >
+                    <option value="">Choose…</option>
+                    {OTHER_EVENT_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {eventTypeTitle(type)}
+                      </option>
+                    ))}
+                    <option value="custom">Something else</option>
+                  </select>
+                </div>
+                {typed.type === 'custom' &&
+                  textField(`${at}.label`, 'Name of event', typed.label, (value) => {
+                    dispatch({ type: 'other-event', index, field: 'label', value })
+                  })}
+                {dateField(`${at}.date`, typed.date, false, (value) => {
+                  dispatch({ type: 'other-event', index, field: 'date', value })
+                })}
+                {textField(`${at}.place`, 'Place', typed.place, (value) => {
+                  dispatch({ type: 'other-event', index, field: 'place', value })
+                })}
+              </div>
+              <button
+                type="button"
+                aria-label={`Remove event ${number}`}
+                onClick={() => {
+                  dispatch({ type: 'remove-event', index })
+                  focusNext.current = `${prefix}-add-event`
+                }}
+                className={SMALL_BUTTON}
+              >
+                Remove
+              </button>
+            </fieldset>
+          )
+        })}
+        <button
+          id={`${prefix}-add-event`}
+          type="button"
+          onClick={() => {
+            dispatch({ type: 'add-event' })
+            focusNext.current = idOf(`events.${String(form.events.length)}.type`)
+          }}
+          className={SMALL_BUTTON}
+        >
+          Add an event
+        </button>
+      </section>
+
+      <section aria-labelledby={`${prefix}-notes`} className="flex flex-col gap-4">
+        <h2 id={`${prefix}-notes`} className={LEGEND}>
+          Notes
+        </h2>
+        {form.notes.map((note, index) => {
+          const at = `notes.${String(index)}`
+          const id = idOf(at)
+          const number = String(index + 1)
+          const error = errorOf(at)
+          return (
+            <div key={index} className="flex flex-col gap-1.5">
+              <label htmlFor={id} className={LABEL}>
+                Note {number}
+              </label>
+              {error !== undefined && (
+                <p id={`${id}-error`} className={ERROR_TEXT}>
+                  {error}
+                </p>
+              )}
+              <textarea
+                id={id}
+                value={note.text}
+                rows={4}
+                aria-invalid={error !== undefined || undefined}
+                aria-describedby={error !== undefined ? `${id}-error` : undefined}
+                onChange={(event) => {
+                  dispatch({ type: 'note', index, value: event.target.value })
+                }}
+                className={`${FIELD} ${error !== undefined ? 'border-danger' : ''}`}
+              />
+              <button
+                type="button"
+                aria-label={`Remove note ${number}`}
+                onClick={() => {
+                  dispatch({ type: 'remove-note', index })
+                  focusNext.current = `${prefix}-add-note`
+                }}
+                className={SMALL_BUTTON}
+              >
+                Remove
+              </button>
+            </div>
+          )
+        })}
+        <button
+          id={`${prefix}-add-note`}
+          type="button"
+          onClick={() => {
+            dispatch({ type: 'add-note' })
+            focusNext.current = idOf(`notes.${String(form.notes.length)}`)
+          }}
+          className={SMALL_BUTTON}
+        >
+          Add a note
+        </button>
+      </section>
+
       {failure !== undefined && (
         <div ref={failureBox} tabIndex={-1} className="focus:outline-none">
           <Alert>{failure}</Alert>
         </div>
       )}
+      {notice}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
-        <Button type="submit" disabled={saving}>
+        <Button type="submit" disabled={saving || locked}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
         {cancel}

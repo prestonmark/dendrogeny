@@ -1,5 +1,6 @@
-import { getRouteApi, Link } from '@tanstack/react-router'
+import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
+import { Status } from '../ui.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { lifeYears } from './life-years.ts'
 import { PersonActions } from './PersonActions.tsx'
@@ -16,6 +17,7 @@ export function PersonPage() {
   const { tree, graph } = useTree()
   const person = graph.people.find((candidate) => candidate.id === personId)
   usePageTitle(person ? 'Person' : 'Person not found')
+  const saved = useLocation({ select: (location) => location.state.savedPersonId })
 
   if (!person) {
     return (
@@ -40,6 +42,7 @@ export function PersonPage() {
         <PageHeading>{person.name || 'No name recorded'}</PageHeading>
         {years !== undefined && <p className="text-lg text-quiet">{years}</p>}
       </div>
+      {saved === person.id && <Status>Your changes are saved.</Status>}
       {/* Keyed so that nothing, such as an undo, carries over to the next person. */}
       <PersonActions key={`actions-${person.id}`} personId={person.id} />
       <PersonDetails key={`details-${person.id}`} person={person} />

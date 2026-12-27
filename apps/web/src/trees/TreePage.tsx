@@ -21,9 +21,11 @@ export function TreePage() {
   const search = route.useSearch()
   const focusId = startPerson(graph, tree, search.person)
   const added = useLocation({ select: (location) => location.state.addedPersonId })
+  const deleted = useLocation({ select: (location) => location.state.deletedPersonName })
   return (
     <>
       <PageHeading>Family tree</PageHeading>
+      {deleted !== undefined && <Status>{deleted} has been deleted.</Status>}
       {added !== undefined && added === focusId && <AddedNotice key={added} personId={added} />}
       {focusId === undefined ? (
         <>

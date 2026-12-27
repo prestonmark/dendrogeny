@@ -2,29 +2,14 @@ import { hasAtLeastRole } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
-import { ApiError } from '../api.ts'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { LINK, SESSION_ENDED } from '../ui.tsx'
+import { LINK } from '../ui.tsx'
+import { saveFailure } from './failures.ts'
 import type { PersonContent } from './person-form.ts'
 import { PersonForm } from './PersonForm.tsx'
-
-const FAILURES: Record<string, string> = {
-  import_in_progress: 'The tree is busy with an import. Try again when it has finished.',
-  clear_in_progress: 'The tree is being cleared. Try again when it has finished.',
-}
-
-function saveFailure(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return SESSION_ENDED
-    if (error.status === 403) return 'You can no longer add people to this tree.'
-    const known = error.code === undefined ? undefined : FAILURES[error.code]
-    if (known !== undefined) return known
-  }
-  return "We couldn't save this person. Please try again."
-}
 
 /**
  * Adds a person who isn't yet linked to anyone (#89), such as the first person in a tree.
@@ -63,7 +48,12 @@ export function AddPersonPage() {
       })
     },
     onError: (error) => {
-      setFailure(saveFailure(error))
+      setFailure(
+        saveFailure(error, {
+          forbidden: 'You can no longer add people to this tree.',
+          otherwise: "We couldn't save this person. Please try again.",
+        }),
+      )
     },
   })
 
