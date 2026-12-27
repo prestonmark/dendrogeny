@@ -2,13 +2,21 @@ import {
   clearJobSchema,
   exportResponseSchema,
   importJobSchema,
+  familySchema,
   meSchema,
+  personLinkSchema,
+  personSchema,
+  sourceSchema,
   startImportResponseSchema,
   type ClearJob,
   type ExportResponse,
+  type Family,
   type ImportJob,
   type ImportUpload,
   type Me,
+  type Person,
+  type PersonLink,
+  type Source,
   type StartImportResponse,
   treeGraphSchema,
   type TreeGraph,
@@ -48,6 +56,14 @@ export interface Api {
   /** Starts clearing the tree, confirmed with its exact name. */
   startClear(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
   fetchClear(accessToken: string, treeId: string, clearId: string): Promise<ClearJob>
+  /** One full record, with notes, citations and raw GEDCOM. */
+  fetchPerson(accessToken: string, treeId: string, personId: string): Promise<Person>
+  fetchFamily(accessToken: string, treeId: string, familyId: string): Promise<Family>
+  fetchSource(accessToken: string, treeId: string, sourceId: string): Promise<Source>
+  /** Links the caller to their own person in the tree ("This is me"), or unlinks with null. */
+  setMyPerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
+  /** Sets the tree's home person, or clears it with null. Owners only. */
+  setHomePerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
 }
 
 const errorBodySchema = z.object({ error: z.string() })
@@ -72,7 +88,7 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
     path: string,
     accessToken: string,
     schema: z.ZodType<T>,
-    options: { method?: 'POST'; body?: unknown; ifNoneMatch?: string; known?: T } = {},
+    options: { method?: 'POST' | 'PUT'; body?: unknown; ifNoneMatch?: string; known?: T } = {},
   ): Promise<T> {
     const method = options.method ?? 'GET'
     const label = `${method} ${path}`
@@ -141,5 +157,26 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
     fetchClear: (accessToken, treeId, clearId) =>
       call(treePath(treeId, `clears/${encodeURIComponent(clearId)}`), accessToken, clearJobSchema),
+
+    fetchPerson: (accessToken, treeId, personId) =>
+      call(treePath(treeId, `people/${encodeURIComponent(personId)}`), accessToken, personSchema),
+
+    fetchFamily: (accessToken, treeId, familyId) =>
+      call(treePath(treeId, `families/${encodeURIComponent(familyId)}`), accessToken, familySchema),
+
+    fetchSource: (accessToken, treeId, sourceId) =>
+      call(treePath(treeId, `sources/${encodeURIComponent(sourceId)}`), accessToken, sourceSchema),
+
+    setMyPerson: (accessToken, treeId, personId) =>
+      call(treePath(treeId, 'my-person'), accessToken, personLinkSchema, {
+        method: 'PUT',
+        body: { personId },
+      }),
+
+    setHomePerson: (accessToken, treeId, personId) =>
+      call(treePath(treeId, 'home-person'), accessToken, personLinkSchema, {
+        method: 'PUT',
+        body: { personId },
+      }),
   }
 }

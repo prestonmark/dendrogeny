@@ -78,7 +78,7 @@ Done when members can explore the tree on a phone or a computer, and owners and 
 - [x] Home person and "This is me" (#83)
 - [x] Tree view layout: 3 generations up and 2 down, with partners and missing parents (#84)
 - [x] Tree view screen: recentre, pan, zoom and keyboard access (#85)
-- [ ] Person page with a timeline, family links and sources (#86)
+- [x] Person page with a timeline, family links and sources (#86)
 - [ ] Search by name, ignoring accents and narrowing by year (#87)
 - [ ] Relationship finder in plain English (#88)
 - [ ] Start from scratch with the first person (#89)

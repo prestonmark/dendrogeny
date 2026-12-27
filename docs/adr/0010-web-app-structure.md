@@ -41,16 +41,17 @@ What shapes it:
 
 [TanStack Query](https://tanstack.com/query) holds what the API returns, in memory only. Nothing is saved to localStorage, IndexedDB or a service worker, and signing out empties the cache.
 
-| Query                  | Source                            | Kept fresh by                                           |
-| ---------------------- | --------------------------------- | ------------------------------------------------------- |
-| `me`                   | `GET /api/me`                     | Fetched again after home person or "This is me" changes |
-| `graph`, per tree      | `GET /graph` with `If-None-Match` | Checked on returning to the tab, and after every edit   |
-| Person, family, source | `GET /people/:id` and so on       | Fetched when a page opens; dropped after an edit        |
-| Source list, per tree  | `GET /sources`                    | For citation titles on person pages                     |
+| Query                  | Source                            | Kept fresh by                                                    |
+| ---------------------- | --------------------------------- | ---------------------------------------------------------------- |
+| `me`                   | `GET /api/me`                     | Updated from the answer when home person or "This is me" changes |
+| `graph`, per tree      | `GET /graph` with `If-None-Match` | Checked on returning to the tab, and after every edit            |
+| Person, family, source | `GET /people/:id` and so on       | Keyed by the graph's tree version, so an edit fetches them again |
+| Source list, per tree  | `GET /sources`                    | For choosing a source in forms                                   |
 
 - **The graph** is checked with `If-None-Match`, and a 304 keeps the copy in memory. After an edit, the app fetches it again rather than patching its copy: one download of a few hundred KB compressed, in exchange for one source of truth. If that turns out slow on phones, the app can patch its copy when the change's `treeVersion` is exactly one more than its own.
 - **Derived structures** are built once per graph version and shared by every page: the family graph from `packages/domain` (`buildFamilyGraph`), which the tree view and the relationship finder use, and the search index (#87). If building them takes more than about 100 ms on a mid-range phone with 10,000 people, they move to a web worker.
-- **Person pages** use the graph for family links, names and years, the full person for events, notes and citations, and the source list for citation titles, so a page needs at most two requests.
+- **Person pages** (#86) show the name, life years, buttons and family links from the graph at once. Then they fetch the full person for names, events, facts, notes and citations; the families the person is a partner in, for marriages and divorces; and each source cited, for its title, author and publication. A person cites a handful of sources, and each record stays cached for other pages until the tree version changes, so this costs less than downloading every source's title. Raw GEDCOM is never shown.
+- **Ages** on the timeline come from `ageAt` in `packages/domain`: exact when both dates pin it down, "about" for years alone, qualified dates or two calendars, and none for ranges, phrases or calendars whose years aren't ours. A christening or baptism stands in for a missing birth, approximately.
 
 ### Home person and "This is me"
 
