@@ -67,7 +67,7 @@ Testing in dev with 10,000 people led to two changes: the API function has 1024 
 
 Member management moves to Milestone 5, with the invitation screens.
 
-### 4. Browsing and editing
+### 4. Browsing and editing (done)
 
 Done when members can explore the tree on a phone or a computer, and owners and editors can start a tree from scratch and add or edit people and relationships. Every screen is tested end to end at phone and desktop sizes. The design is in ADR 0010.
 
