@@ -100,6 +100,12 @@ const personRoute = createRoute({
   component: PersonPage,
 })
 
+const editPersonRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/$personId/edit',
+  component: lazyRouteComponent(() => import('./people/EditPersonPage.tsx'), 'EditPersonPage'),
+})
+
 const relationshipRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'relationship',
@@ -123,6 +129,7 @@ const routeTree = rootRoute.addChildren([
       treePageRoute,
       addPersonRoute,
       personRoute,
+      editPersonRoute,
       relationshipRoute,
       manageRoute,
     ]),
@@ -147,5 +154,9 @@ declare module '@tanstack/react-router' {
     addedPersonId?: string
     /** The name of the tree just deleted, for the tree list's notice (#109). */
     deletedTreeName?: string
+    /** The person just edited, for their page's notice (#90). */
+    savedPersonId?: string
+    /** The name of the person just deleted, for the tree page's notice (#90). */
+    deletedPersonName?: string
   }
 }

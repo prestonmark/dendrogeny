@@ -1,20 +1,17 @@
-import type { Me, TreeSummary } from '@dendrogeny/domain'
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { hasAtLeastRole } from '@dendrogeny/domain'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api.ts'
-import { meKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { Alert, SESSION_ENDED } from '../ui.tsx'
-
-/** A small pill, for the person page's links and buttons, which wrap on a phone. */
-const ACTION =
-  'inline-flex min-h-11 items-center rounded-full border border-quiet bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50'
+import { Alert, PILL, SESSION_ENDED } from '../ui.tsx'
+import { DeletePerson } from './DeletePerson.tsx'
+import { BUSY } from './failures.ts'
+import { storeLink, type LinkField } from './links.ts'
 
 const FAILURES: Record<string, string> = {
-  import_in_progress: 'The tree is busy with an import. Try again when it has finished.',
-  clear_in_progress: 'The tree is being cleared. Try again when it has finished.',
+  ...BUSY,
   invalid_reference: 'This person is no longer in the tree.',
 }
 
@@ -27,42 +24,10 @@ export function failureMessage(error: unknown): string {
   return "We couldn't save that. Please try again."
 }
 
-type LinkField = 'personId' | 'homePersonId'
-
-/** Keeps a new link in the cached memberships, so every page sees it at once. */
-export function storeLink(
-  queryClient: QueryClient,
-  treeId: string,
-  link: LinkField,
-  personId: string | null,
-): void {
-  queryClient.setQueryData<Me>(
-    meKey,
-    (me) =>
-      me && {
-        ...me,
-        trees: me.trees.map((each) =>
-          each.treeId === treeId ? relinked(each, link, personId) : each,
-        ),
-      },
-  )
-}
-
-/** The membership with one of its links set, or left out when cleared. */
-function relinked(tree: TreeSummary, link: LinkField, personId: string | null): TreeSummary {
-  const links = { homePersonId: tree.homePersonId, personId: tree.personId, [link]: personId }
-  return {
-    treeId: tree.treeId,
-    name: tree.name,
-    role: tree.role,
-    ...(links.homePersonId && { homePersonId: links.homePersonId }),
-    ...(links.personId && { personId: links.personId }),
-  }
-}
-
 /**
- * Show in tree, How are we related?, This is me and, for the owner, Make home person. Saying
- * who you are can be undone at once, back to whoever you said before.
+ * Show in tree, How are we related?, This is me, for the owner Make home person, and for
+ * editors and owners Edit and Delete. Saying who you are can be undone at once, back to
+ * whoever you said before.
  */
 export function PersonActions({ personId }: { personId: string }) {
   const { api } = useServices()
@@ -148,7 +113,7 @@ export function PersonActions({ personId }: { personId: string }) {
           to="/trees/$treeId"
           params={{ treeId }}
           search={{ person: personId }}
-          className={ACTION}
+          className={PILL}
         >
           Show in tree
         </Link>
@@ -157,7 +122,7 @@ export function PersonActions({ personId }: { personId: string }) {
             to="/trees/$treeId/relationship"
             params={{ treeId }}
             search={{ a: tree.personId, b: personId }}
-            className={ACTION}
+            className={PILL}
           >
             How are we related?
           </Link>
@@ -167,7 +132,7 @@ export function PersonActions({ personId }: { personId: string }) {
             ref={meButton}
             type="button"
             disabled={busy}
-            className={ACTION}
+            className={PILL}
             onClick={() => {
               linkMe(personId, tree.personId ?? null)
             }}
@@ -179,7 +144,7 @@ export function PersonActions({ personId }: { personId: string }) {
             ref={meButton}
             type="button"
             disabled={busy}
-            className={ACTION}
+            className={PILL}
             onClick={() => {
               linkMe(undoTo, undefined)
             }}
@@ -191,7 +156,7 @@ export function PersonActions({ personId }: { personId: string }) {
             ref={meButton}
             type="button"
             disabled={busy}
-            className={ACTION}
+            className={PILL}
             onClick={() => {
               linkMe(null, undefined)
             }}
@@ -203,13 +168,25 @@ export function PersonActions({ personId }: { personId: string }) {
           <button
             type="button"
             disabled={busy}
-            className={ACTION}
+            className={PILL}
             onClick={() => {
               home.mutate()
             }}
           >
             Make home person
           </button>
+        )}
+        {hasAtLeastRole(tree.role, 'editor') && (
+          <>
+            <Link
+              to="/trees/$treeId/people/$personId/edit"
+              params={{ treeId, personId }}
+              className={PILL}
+            >
+              Edit
+            </Link>
+            <DeletePerson personId={personId} />
+          </>
         )}
       </div>
       {failure !== undefined && <Alert>{failure}</Alert>}

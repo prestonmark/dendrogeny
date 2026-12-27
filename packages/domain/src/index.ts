@@ -88,6 +88,12 @@ export {
   type TreeGraphPerson,
 } from './tree-graph.ts'
 export {
+  personDeletionEffects,
+  type ChildFamilyEffect,
+  type PartnerFamilyEffect,
+  type PersonDeletionEffects,
+} from './deletion-effects.ts'
+export {
   SEARCH_LIMIT,
   indexPeople,
   type PeopleIndex,

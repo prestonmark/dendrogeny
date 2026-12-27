@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { failureMessage, storeLink } from '../people/PersonActions.tsx'
+import { storeLink } from '../people/links.ts'
+import { failureMessage } from '../people/PersonActions.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { Alert } from '../ui.tsx'
 import { useTree } from './tree-context.tsx'

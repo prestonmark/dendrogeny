@@ -52,6 +52,10 @@ export function Button({
 export const LINK =
   'rounded-sm font-medium text-accent underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
 
+/** A small pill, for a page's secondary links and buttons, which wrap on a phone. */
+export const PILL =
+  'inline-flex min-h-11 items-center rounded-full border border-quiet bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50'
+
 /** A text field: 44 pixels tall, with a border that meets 3:1. */
 export const FIELD =
   'min-h-11 w-full rounded-xl border border-quiet bg-surface px-3 py-2 text-ink placeholder:text-quiet focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus'

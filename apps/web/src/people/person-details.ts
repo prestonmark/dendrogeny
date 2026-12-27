@@ -102,6 +102,11 @@ const ATTRIBUTE_TITLES: Record<Exclude<Attribute['type'], 'custom'>, string> = {
 
 type Event = PersonEvent | FamilyEvent
 
+/** The name of a kind of event, such as "Baptism". */
+export function eventTypeTitle(type: Exclude<Event['type'], 'custom'>): string {
+  return EVENT_TITLES[type]
+}
+
 function eventTitle(event: Event): string {
   return event.type === 'custom' ? (event.label ?? 'Event') : EVENT_TITLES[event.type]
 }
