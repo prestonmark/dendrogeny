@@ -80,7 +80,13 @@ describe('GET /api/trees/:treeId/graph', () => {
       sex: 'female',
       name: 'Charity Bramblewick',
       otherNames: ['Charity Quillfeather'],
-      birth: { type: 'birth', date: 'between 1727 and 1730', year: 1727 },
+      birth: {
+        type: 'birth',
+        date: 'between 1727 and 1730',
+        year: 1727,
+        qualifier: 'between',
+        endYear: 1730,
+      },
       death: { type: 'death', date: '1755', year: 1755 },
     })
     expect(byGedcomId('I10').name).toBe('Silas Quillfeather')

@@ -99,9 +99,30 @@ describe('lifeEvents', () => {
   it('takes the birth and death, with the date in words and its year', () => {
     const prudence = person({ events: [event('birth', 'ABT 1705'), event('death', 'BEF 1760')] })
     expect(lifeEvents(prudence)).toEqual({
-      birth: { type: 'birth', date: 'about 1705', year: 1705 },
-      death: { type: 'death', date: 'before 1760', year: 1760 },
+      birth: { type: 'birth', date: 'about 1705', year: 1705, qualifier: 'about' },
+      death: { type: 'death', date: 'before 1760', year: 1760, qualifier: 'before' },
     })
+  })
+
+  it('says how a year is qualified, for search, and where a range ends', () => {
+    const qualified = (text: string) => lifeEvents(person({ events: [event('birth', text)] })).birth
+    expect(qualified('1705')).toEqual({ type: 'birth', date: '1705', year: 1705 })
+    expect(qualified('CAL 1705')).toMatchObject({ year: 1705, qualifier: 'about' })
+    expect(qualified('EST 1705')).toMatchObject({ year: 1705, qualifier: 'about' })
+    expect(qualified('AFT 1705')).toMatchObject({ year: 1705, qualifier: 'after' })
+    expect(qualified('BET 1703 AND 1707')).toMatchObject({
+      year: 1703,
+      qualifier: 'between',
+      endYear: 1707,
+    })
+    expect(qualified('FROM 1703 TO 1707')).toMatchObject({
+      year: 1703,
+      qualifier: 'between',
+      endYear: 1707,
+    })
+    // A period open at one end, or a phrase, says nothing more than its year.
+    expect(qualified('FROM 1703')).toEqual({ type: 'birth', date: 'from 1703', year: 1703 })
+    expect(qualified('(after the flood)')).toEqual({ type: 'birth', date: 'after the flood' })
   })
 
   it('falls back to a christening or baptism, and to a burial or cremation', () => {
@@ -181,7 +202,13 @@ describe('toTreeGraph', () => {
       sex: 'female',
       name: 'Charity Bramblewick',
       otherNames: ['Charity Quillfeather'],
-      birth: { type: 'birth', date: 'between 1727 and 1730', year: 1727 },
+      birth: {
+        type: 'birth',
+        date: 'between 1727 and 1730',
+        year: 1727,
+        qualifier: 'between',
+        endYear: 1730,
+      },
       death: { type: 'death', date: '1755', year: 1755 },
     })
     expect(graph.people[1]).toEqual({

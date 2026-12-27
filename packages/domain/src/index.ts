@@ -87,6 +87,13 @@ export {
   type TreeGraphPerson,
 } from './tree-graph.ts'
 export {
+  SEARCH_LIMIT,
+  indexPeople,
+  type PeopleIndex,
+  type SearchResult,
+  type SearchResults,
+} from './search.ts'
+export {
   findRelationships,
   type Relationship,
   type RelationshipKind,

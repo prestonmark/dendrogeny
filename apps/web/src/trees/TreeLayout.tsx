@@ -1,6 +1,7 @@
 import { getRouteApi, Link, Outlet } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { ApiError } from '../api.ts'
+import { HeaderSearch } from '../search/HeaderSearch.tsx'
 import { Header, Main, SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useGraph, useMe } from '../shell/queries.ts'
@@ -52,7 +53,9 @@ export function TreeLayout() {
             {tree.name}
           </Link>
         }
-      />
+      >
+        {graph.data && <HeaderSearch graph={graph.data} treeId={treeId} />}
+      </Header>
       <Main>
         {graph.data ? (
           // A failed check in the background keeps showing the copy already loaded.
