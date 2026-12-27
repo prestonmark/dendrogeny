@@ -1,4 +1,5 @@
 import {
+  changesResponseSchema,
   clearJobSchema,
   exportResponseSchema,
   importJobSchema,
@@ -8,6 +9,8 @@ import {
   personSchema,
   sourceSchema,
   startImportResponseSchema,
+  type Change,
+  type ChangesResponse,
   type ClearJob,
   type ExportResponse,
   type Family,
@@ -64,6 +67,8 @@ export interface Api {
   setMyPerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
   /** Sets the tree's home person, or clears it with null. Owners only. */
   setHomePerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
+  /** Creates, updates and deletes records, all together or not at all (ADR 0009). */
+  saveChanges(accessToken: string, treeId: string, changes: Change[]): Promise<ChangesResponse>
 }
 
 const errorBodySchema = z.object({ error: z.string() })
@@ -177,6 +182,12 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
       call(treePath(treeId, 'home-person'), accessToken, personLinkSchema, {
         method: 'PUT',
         body: { personId },
+      }),
+
+    saveChanges: (accessToken, treeId, changes) =>
+      call(treePath(treeId, 'changes'), accessToken, changesResponseSchema, {
+        method: 'POST',
+        body: { changes },
       }),
   }
 }

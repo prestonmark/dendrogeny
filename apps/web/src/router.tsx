@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   type RouterHistory,
 } from '@tanstack/react-router'
@@ -80,6 +81,13 @@ const treePageRoute = createRoute({
   component: TreePage,
 })
 
+const addPersonRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/new',
+  // Editing forms load only when opened, so browsing doesn't download them (ADR 0010).
+  component: lazyRouteComponent(() => import('./people/AddPersonPage.tsx'), 'AddPersonPage'),
+})
+
 const personRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'people/$personId',
@@ -104,7 +112,13 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     callbackRoute,
     treeListRoute,
-    treeRoute.addChildren([treePageRoute, personRoute, relationshipRoute, manageRoute]),
+    treeRoute.addChildren([
+      treePageRoute,
+      addPersonRoute,
+      personRoute,
+      relationshipRoute,
+      manageRoute,
+    ]),
   ]),
 ])
 
@@ -119,5 +133,10 @@ export function createAppRouter(history?: RouterHistory) {
 declare module '@tanstack/react-router' {
   interface Register {
     router: ReturnType<typeof createAppRouter>
+  }
+  /** Kept with a history entry, not in its address. */
+  interface HistoryState {
+    /** The person just added, for the tree page's notice (#89). */
+    addedPersonId?: string
   }
 }

@@ -1,9 +1,11 @@
-import { getRouteApi, Link } from '@tanstack/react-router'
+import { hasAtLeastRole } from '@dendrogeny/domain'
+import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { startPerson } from '../tree/start-person.ts'
 import { DEFAULT_DOWN, DEFAULT_UP } from '../tree/layout.ts'
-import { Status } from '../ui.tsx'
+import { LINK, Status } from '../ui.tsx'
+import { AddedNotice } from './AddedNotice.tsx'
 import { useTree } from './tree-context.tsx'
 
 const route = getRouteApi('/_app/trees/$treeId/')
@@ -18,20 +20,33 @@ export function TreePage() {
   const { tree, graph } = useTree()
   const search = route.useSearch()
   const focusId = startPerson(graph, tree, search.person)
+  const added = useLocation({ select: (location) => location.state.addedPersonId })
   return (
     <>
       <PageHeading>Family tree</PageHeading>
+      {added !== undefined && added === focusId && <AddedNotice key={added} personId={added} />}
       {focusId === undefined ? (
         <>
           <p className="text-quiet">This tree is empty.</p>
-          {tree.role === 'owner' && (
-            <Link
-              to="/trees/$treeId/manage"
-              params={{ treeId: tree.treeId }}
-              className="self-start text-accent underline underline-offset-4 hover:text-ink"
-            >
-              Import a GEDCOM file
-            </Link>
+          {hasAtLeastRole(tree.role, 'editor') && (
+            <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">
+              <Link
+                to="/trees/$treeId/people/new"
+                params={{ treeId: tree.treeId }}
+                className="inline-flex min-h-11 items-center justify-center self-start rounded-full bg-accent px-5 py-2.5 font-semibold text-on-accent hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                Add the first person
+              </Link>
+              {tree.role === 'owner' && (
+                <Link
+                  to="/trees/$treeId/manage"
+                  params={{ treeId: tree.treeId }}
+                  className={`self-start sm:self-center ${LINK}`}
+                >
+                  Import a GEDCOM file
+                </Link>
+              )}
+            </div>
           )}
         </>
       ) : (

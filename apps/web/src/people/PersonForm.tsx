@@ -1,0 +1,421 @@
+import { NAME_TYPES } from '@dendrogeny/domain'
+import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react'
+import { Alert, Button, FIELD, LABEL } from '../ui.tsx'
+import {
+  emptyPersonForm,
+  FORM_EVENTS,
+  IMPOSSIBLE_DATE,
+  personFormReducer,
+  personFromForm,
+  readBack,
+  type FormErrors,
+  type FormEvent,
+  type NameField,
+  type PersonContent,
+  type PersonFormAction,
+  type PersonFormState,
+  type Sex,
+} from './person-form.ts'
+
+/** Shown in this order, with "Not known" last as the default. */
+const SEX_ORDER: readonly Sex[] = ['female', 'male', 'other', 'unknown']
+
+const SEX_LABELS: Record<Sex, string> = {
+  female: 'Female',
+  male: 'Male',
+  other: 'Other',
+  unknown: 'Not known',
+}
+
+const NAME_TYPE_LABELS: Record<(typeof NAME_TYPES)[number], string> = {
+  birth: 'Birth name',
+  married: 'Married name',
+  aka: 'Also known as',
+  other: 'Other',
+}
+
+const NAME_LABELS: Record<Exclude<NameField, 'type'>, string> = {
+  given: 'Given names',
+  surname: 'Surname',
+  prefix: 'Title',
+  nickname: 'Nickname',
+  surnamePrefix: 'Surname prefix',
+  suffix: 'Suffix',
+}
+
+/** Name parts in the order they're shown: the two most people fill in, then the rest. */
+const SHOWN_NAME_PARTS = [
+  'given',
+  'surname',
+  'prefix',
+  'nickname',
+  'surnamePrefix',
+  'suffix',
+] as const
+
+const EVENT_LABELS: Record<FormEvent, string> = { birth: 'Birth', death: 'Death' }
+
+const FIELDSET = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5'
+const LEGEND = 'px-1 text-lg font-semibold text-ink'
+const HINT = 'text-sm text-quiet'
+const ERROR_TEXT = 'text-sm font-semibold text-danger'
+
+/** Every field key, in the order the form shows them, for the error summary. */
+function fieldOrder(form: PersonFormState): string[] {
+  const names = form.names.flatMap((_, index) => [
+    `names.${String(index)}`,
+    `names.${String(index)}.type`,
+    ...SHOWN_NAME_PARTS.map((part) => `names.${String(index)}.${part}`),
+  ])
+  return [...names, ...FORM_EVENTS.flatMap((event) => [`${event}.date`, `${event}.place`])]
+}
+
+/**
+ * The person form (ADR 0010): names, sex, and birth and death with date and place. Errors
+ * go next to their fields, and a summary linking to each takes focus. Saving is the page's:
+ * it gets the checked record.
+ */
+export function PersonForm({
+  personId,
+  initial = emptyPersonForm(),
+  saving,
+  failure,
+  onSave,
+  cancel,
+}: {
+  personId: string
+  initial?: PersonFormState
+  saving: boolean
+  /** Why the last save failed, from the page. */
+  failure: string | undefined
+  onSave: (record: PersonContent) => void
+  /** The link back, without saving. */
+  cancel: ReactNode
+}) {
+  const [form, update] = useReducer(personFormReducer, initial)
+  const [errors, setErrors] = useState<FormErrors>({})
+
+  /** Changes the form, and drops the errors of what changed: they were about the old value. */
+  const dispatch = (action: PersonFormAction) => {
+    update(action)
+    const stale = (key: string): boolean => {
+      switch (action.type) {
+        case 'name':
+          return (
+            key === `names.${String(action.index)}` ||
+            key === `names.${String(action.index)}.${action.field}`
+          )
+        case 'remove-name':
+          // The names after it move up, so their errors would point at the wrong name.
+          return key.startsWith('names.')
+        case 'event':
+          return key === `${action.event}.${action.field}`
+        default:
+          return false
+      }
+    }
+    if (Object.keys(errors).some(stale)) {
+      setErrors(Object.fromEntries(Object.entries(errors).filter(([key]) => !stale(key))))
+    }
+  }
+  const prefix = useId()
+  const summary = useRef<HTMLDivElement>(null)
+  const failureBox = useRef<HTMLDivElement>(null)
+  /** A field to focus once it has rendered, such as a name just added. */
+  const focusNext = useRef<string>(undefined)
+  const showSummary = useRef(false)
+
+  const idOf = (key: string) => `${prefix}-${key.replace(/\./g, '-')}`
+
+  /** A name's own error belongs to its given names field, the first a person fills in. */
+  const fieldIdOf = (key: string) => idOf(/^names\.\d+$/.test(key) ? `${key}.given` : key)
+
+  useEffect(() => {
+    if (focusNext.current !== undefined) {
+      document.getElementById(focusNext.current)?.focus()
+      focusNext.current = undefined
+    }
+    if (showSummary.current) {
+      showSummary.current = false
+      summary.current?.focus()
+    }
+  })
+
+  useEffect(() => {
+    if (failure !== undefined) failureBox.current?.focus()
+  }, [failure])
+
+  const errorOf = (key: string): string | undefined => errors[key]
+
+  const submit = () => {
+    const result = personFromForm(form, personId)
+    if ('errors' in result) {
+      setErrors(result.errors)
+      showSummary.current = true
+      return
+    }
+    setErrors({})
+    onSave(result.record)
+  }
+
+  const ordered = fieldOrder(form).flatMap((key) => {
+    const message = errors[key]
+    return message === undefined ? [] : [{ key, message }]
+  })
+
+  /** A text field with its label, hints and error, linked for screen readers. */
+  const textField = (
+    key: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    notes: { id: string; node: ReactNode }[] = [],
+    errorKey = key,
+    after?: { id: string; node: ReactNode },
+  ) => {
+    const id = idOf(key)
+    const error = errorOf(errorKey)
+    const errorId = `${id}-error`
+    const describedBy = [
+      ...notes.map((note) => note.id),
+      ...(error ? [errorId] : []),
+      ...(after ? [after.id] : []),
+    ]
+    return (
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={id} className={LABEL}>
+          {label}
+        </label>
+        {notes.map((note) => (
+          <div key={note.id} id={note.id}>
+            {note.node}
+          </div>
+        ))}
+        {error !== undefined && (
+          <p id={errorId} className={ERROR_TEXT}>
+            {error}
+          </p>
+        )}
+        <input
+          id={id}
+          type="text"
+          value={value}
+          autoComplete="off"
+          aria-invalid={error !== undefined || undefined}
+          aria-describedby={describedBy.length > 0 ? describedBy.join(' ') : undefined}
+          onChange={(event) => {
+            onChange(event.target.value)
+          }}
+          className={`${FIELD} ${error !== undefined ? 'border-danger' : ''}`}
+        />
+        {/* Below the field, so the field doesn't move as this changes with typing. */}
+        {after && <div id={after.id}>{after.node}</div>}
+      </div>
+    )
+  }
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
+    >
+      {ordered.length > 0 && (
+        <div
+          ref={summary}
+          role="alert"
+          tabIndex={-1}
+          aria-labelledby={`${prefix}-summary`}
+          className="flex flex-col gap-2 rounded-2xl border-2 border-danger bg-surface p-5 focus:outline-2 focus:outline-offset-2 focus:outline-focus"
+        >
+          <h2 id={`${prefix}-summary`} className="text-lg font-semibold text-ink">
+            Check {ordered.length === 1 ? 'this field' : 'these fields'}
+          </h2>
+          <ul className="flex flex-col gap-1">
+            {ordered.map(({ key, message }) => (
+              <li key={key}>
+                <a
+                  href={`#${fieldIdOf(key)}`}
+                  className="font-semibold text-danger underline underline-offset-4"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    document.getElementById(fieldIdOf(key))?.focus()
+                  }}
+                >
+                  {message}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {form.names.map((name, index) => {
+        const at = `names.${String(index)}`
+        const legend = index === 0 ? 'Name' : `Name ${String(index + 1)}`
+        const kindId = idOf(`${at}.type`)
+        return (
+          // Names have no identity of their own; removing one re-renders those after it.
+          <fieldset key={index} className={FIELDSET}>
+            <legend className={LEGEND}>{legend}</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {SHOWN_NAME_PARTS.map((part) => (
+                <div key={part}>
+                  {textField(
+                    `${at}.${part}`,
+                    NAME_LABELS[part],
+                    name[part],
+                    (value) => {
+                      dispatch({ type: 'name', index, field: part, value })
+                    },
+                    [],
+                    // A name's own error, such as having no name parts, shows by given names.
+                    part === 'given' && errors[at] !== undefined ? at : `${at}.${part}`,
+                  )}
+                </div>
+              ))}
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={kindId} className={LABEL}>
+                  Kind of name
+                </label>
+                <select
+                  id={kindId}
+                  value={name.type}
+                  onChange={(event) => {
+                    dispatch({ type: 'name', index, field: 'type', value: event.target.value })
+                  }}
+                  className={FIELD}
+                >
+                  <option value="">Not given</option>
+                  {NAME_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {NAME_TYPE_LABELS[type]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {index > 0 && (
+              <button
+                type="button"
+                aria-label={`Remove name ${String(index + 1)}`}
+                onClick={() => {
+                  dispatch({ type: 'remove-name', index })
+                  focusNext.current = `${prefix}-add-name`
+                }}
+                className="min-h-11 self-start rounded-full border border-quiet px-4 py-2 text-sm font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                Remove
+              </button>
+            )}
+          </fieldset>
+        )
+      })}
+      <button
+        id={`${prefix}-add-name`}
+        type="button"
+        onClick={() => {
+          dispatch({ type: 'add-name' })
+          focusNext.current = idOf(`names.${String(form.names.length)}.given`)
+        }}
+        className="min-h-11 self-start rounded-full border border-quiet bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      >
+        Add another name
+      </button>
+
+      <fieldset className={FIELDSET}>
+        <legend className={LEGEND}>Sex</legend>
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          {SEX_ORDER.map((sex) => (
+            <label key={sex} className="flex min-h-11 items-center gap-2 text-ink">
+              <input
+                type="radio"
+                name={`${prefix}-sex`}
+                value={sex}
+                checked={form.sex === sex}
+                onChange={() => {
+                  dispatch({ type: 'sex', value: sex })
+                }}
+                className="size-5 accent-accent"
+              />
+              {SEX_LABELS[sex]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {FORM_EVENTS.map((event) => {
+        const typed = form[event]
+        const hintId = `${idOf(`${event}.date`)}-hint`
+        const readId = `${idOf(`${event}.date`)}-read`
+        const read = readBack(typed.date)
+        const error = errorOf(`${event}.date`)
+        const notes: { id: string; node: ReactNode }[] = [
+          {
+            id: hintId,
+            node: (
+              <p className={HINT}>Such as 12 March 1850, about 1850 or between 1850 and 1855.</p>
+            ),
+          },
+        ]
+        // Once saving has said there's no such date, the error says it; not twice.
+        const repeatsError = read.kind === 'impossible' && error === IMPOSSIBLE_DATE
+        const readBackNote =
+          read.kind !== 'none' && !repeatsError
+            ? { id: readId, node: <DateReadBack read={read} /> }
+            : undefined
+        return (
+          <fieldset key={event} className={FIELDSET}>
+            <legend className={LEGEND}>{EVENT_LABELS[event]}</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {textField(
+                `${event}.date`,
+                'Date',
+                typed.date,
+                (value) => {
+                  dispatch({ type: 'event', event, field: 'date', value })
+                },
+                notes,
+                `${event}.date`,
+                readBackNote,
+              )}
+              {textField(`${event}.place`, 'Place', typed.place, (value) => {
+                dispatch({ type: 'event', event, field: 'place', value })
+              })}
+            </div>
+          </fieldset>
+        )
+      })}
+
+      {failure !== undefined && (
+        <div ref={failureBox} tabIndex={-1} className="focus:outline-none">
+          <Alert>{failure}</Alert>
+        </div>
+      )}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+        <Button type="submit" disabled={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+        {cancel}
+      </div>
+    </form>
+  )
+}
+
+function DateReadBack({ read }: { read: ReturnType<typeof readBack> }) {
+  switch (read.kind) {
+    case 'date':
+      return <p className="text-sm text-ink">Reads as: {read.text}</p>
+    case 'as-written':
+      return (
+        <p className={HINT}>We can&apos;t read this as a date, so it will be kept as written.</p>
+      )
+    case 'impossible':
+      return <p className={ERROR_TEXT}>{IMPOSSIBLE_DATE}</p>
+    case 'none':
+      return null
+  }
+}
