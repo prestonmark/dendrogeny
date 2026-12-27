@@ -1,4 +1,4 @@
-import type { TreeGraph } from '@dendrogeny/domain'
+import type { Change, TreeGraph } from '@dendrogeny/domain'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, createApi } from './api.ts'
 
@@ -295,6 +295,38 @@ describe('setMyPerson and setHomePerson', () => {
     const fetchFn = fakeFetch(Response.json({ error: 'import_in_progress' }, { status: 409 }))
     const error: unknown = await createApi(fetchFn)
       .setMyPerson('token-1', TREE, PERSON)
+      .catch((caught: unknown) => caught)
+    expect((error as ApiError).status).toBe(409)
+    expect((error as ApiError).code).toBe('import_in_progress')
+  })
+})
+
+describe('saveChanges', () => {
+  const PERSON = '33333333-3333-4333-8333-333333333331'
+  const change: Change = {
+    action: 'create',
+    type: 'person',
+    record: { id: PERSON, sex: 'female', names: [{ given: 'Ivy' }] },
+  }
+
+  it('posts the changes and returns the new versions', async () => {
+    const saved = { treeVersion: 8, records: [{ type: 'person', id: PERSON, version: 1 }] }
+    const fetchFn = fakeFetch(Response.json(saved))
+    expect(await createApi(fetchFn).saveChanges('token-1', TREE, [change])).toEqual(saved)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/changes`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ changes: [change] }))
+    expect(init.headers).toEqual({
+      Authorization: 'Bearer token-1',
+      'Content-Type': 'application/json',
+    })
+  })
+
+  it("fails with the API's error code, such as a tree busy with an import", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'import_in_progress' }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .saveChanges('token-1', TREE, [change])
       .catch((caught: unknown) => caught)
     expect((error as ApiError).status).toBe(409)
     expect((error as ApiError).code).toBe('import_in_progress')

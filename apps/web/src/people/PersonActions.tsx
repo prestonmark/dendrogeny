@@ -1,5 +1,5 @@
 import type { Me, TreeSummary } from '@dendrogeny/domain'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api.ts'
@@ -18,7 +18,7 @@ const FAILURES: Record<string, string> = {
   invalid_reference: 'This person is no longer in the tree.',
 }
 
-function failureMessage(error: unknown): string {
+export function failureMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return SESSION_ENDED
     const known = error.code === undefined ? undefined : FAILURES[error.code]
@@ -28,6 +28,25 @@ function failureMessage(error: unknown): string {
 }
 
 type LinkField = 'personId' | 'homePersonId'
+
+/** Keeps a new link in the cached memberships, so every page sees it at once. */
+export function storeLink(
+  queryClient: QueryClient,
+  treeId: string,
+  link: LinkField,
+  personId: string | null,
+): void {
+  queryClient.setQueryData<Me>(
+    meKey,
+    (me) =>
+      me && {
+        ...me,
+        trees: me.trees.map((each) =>
+          each.treeId === treeId ? relinked(each, link, personId) : each,
+        ),
+      },
+  )
+}
 
 /** The membership with one of its links set, or left out when cleared. */
 function relinked(tree: TreeSummary, link: LinkField, personId: string | null): TreeSummary {
@@ -67,16 +86,7 @@ export function PersonActions({ personId }: { personId: string }) {
   })
 
   const store = (link: LinkField, linked: string | null) => {
-    queryClient.setQueryData<Me>(
-      meKey,
-      (me) =>
-        me && {
-          ...me,
-          trees: me.trees.map((each) =>
-            each.treeId === treeId ? relinked(each, link, linked) : each,
-          ),
-        },
-    )
+    storeLink(queryClient, treeId, link, linked)
   }
 
   const mine = useMutation({
