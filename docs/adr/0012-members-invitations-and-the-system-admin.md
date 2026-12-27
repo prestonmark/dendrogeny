@@ -1,0 +1,107 @@
+# 0012. Members, invitations and the system admin
+
+- Status: Accepted
+- Date: 2026-12-27
+
+## Context
+
+Milestone 5 opens the site to relatives. Until now the `pnpm invite` script has stood in for invitations (ADR 0003), and nothing in the app lets an owner see who belongs to a tree, change a role or remove someone. Members can't leave a tree or delete their account except by email. The privacy page promises both.
+
+The person who runs the site also needs to look after accounts across every tree: who has been invited, who belongs where, setting up a tree for a relative who has no account yet, and stopping or removing an account. Today that means the AWS console. Relatives were promised that only members of a tree see its family data, so that work mustn't give anyone a way into a tree's contents.
+
+Access tokens carry the user ID but no email (ADR 0003). Any member may create a tree (ADR 0011), so whatever sends email for a tree's owner could be misused to send email to strangers.
+
+## Decision
+
+### Members
+
+- **A member item gains** `email` (trimmed and lowercased, as Cognito holds it), `invitedAt`, `invitedBy` (a user ID) and, once they first sign in, `joinedAt`. The email is stored when someone is invited, by the API or by `pnpm invite`, so an owner's list of members doesn't need a Cognito call for each member.
+- **Status:** a member is _invited_ until their first sign-in and _joined_ after it. `GET /api/me` records it: it sets `joinedAt` on each of the caller's member items that lacks it, with a condition so it's written once.
+- **Routes**, all through the shared middleware:
+
+  | Route                                                | Who        | What                                              |
+  | ---------------------------------------------------- | ---------- | ------------------------------------------------- |
+  | `GET /api/trees/:treeId/members`                     | owner      | Each member's user ID, email, role, status, dates |
+  | `PUT /api/trees/:treeId/members/:userId/role`        | owner      | `{ role }`                                        |
+  | `DELETE /api/trees/:treeId/members/:userId`          | owner      | Remove someone                                    |
+  | `DELETE /api/trees/:treeId/membership`               | any member | Leave the tree                                    |
+  | `POST /api/trees/:treeId/invitations`                | owner      | `{ email, role }`: invite                         |
+  | `POST /api/trees/:treeId/members/:userId/invitation` | owner      | Send the invitation again                         |
+  | `PUT /api/trees/:treeId/name`                        | owner      | `{ name }`: rename the tree                       |
+
+- **A tree always keeps at least one owner.** Removing or demoting the last owner, or the last owner leaving, is refused with 409 `last_owner`. An owner can demote themselves while another owner remains.
+- **Removing or leaving deletes the member item**, and with it their "This is me" link (ADR 0010). When the person then belongs to no tree at all, their Cognito user is deleted too, with its passkeys and linked Google identity, so nothing about them is kept. Removal is one DynamoDB transaction conditional on the owner count; the Cognito call comes after it, and a failed call leaves an account with no trees, which can sign in but sees nothing and which the admin can delete.
+- **Renaming a tree** uses the shared tree-name schema (ADR 0011). It changes only `META`'s name, not the tree version, so the graph's ETag stays valid. Like other writes it's refused with 409 while an import or clear holds the tree, because those jobs write `META` too.
+- Member changes don't change the tree version, as before (ADR 0009).
+
+### Invitations
+
+- **`POST /api/trees/:treeId/invitations`** with `{ email, role }`:
+  1. finds the Cognito user by email, or creates one with `email_verified` set, no password and no Cognito message, as the script does (ADR 0003)
+  2. in one transaction, adds the member item and counts the invitation against the day's limit
+  3. sends the email through SES, from `noreply@` the environment's domain with the site's name as the sender's name
+- Inviting a current member is refused with 409 `already_member`. Inviting someone who already has an account adds them and sends the same email, which then says they've been added rather than invited.
+- **If the email fails** after the member is written, the API answers 502 `email_failed` with the new member, and the owner can send it again.
+- **Sending again** is for members who haven't joined (409 `already_joined` otherwise), and counts against the same limit.
+- **Limits:** at most **100 members per tree** (409 `member_limit`) and **20 invitation emails per tree per day** (429 `invitation_limit`). The day's count is an item, `TREE#<treeId>` / `INVITES#<date>`, that expires after two days. With at most 20 trees per owner (ADR 0011), one account can send at most 400 emails a day, which keeps a misused account from harming the site's sending reputation.
+- **The email** has a plain text part and a simple HTML part. It names the tree, the site and the role, links to the site's sign-in and to the help page, and says how to sign in: with a code sent to that address, or with Google if it's a Google address. It names no one: not the person who sent it, nor anyone in the tree. The tree's name is the only text an owner chooses, and it's escaped in the HTML part.
+
+### Deleting your own account
+
+- **`POST /api/me/deletion`** deletes the caller's memberships and their Cognito user.
+- It's refused with 409 `last_owner` while they're the last owner of a tree with other members; the response lists those trees' IDs so the page can name them. They make someone else an owner first.
+- **Trees where they're the only member are deleted with the account.** The request must include each such tree's exact name, as typed by the member (400 `confirmation_mismatch` otherwise). Each starts a tree deletion as in ADR 0011, which keeps the owner's membership until it finishes; ADR 0011's rule that someone's only tree can't be deleted doesn't apply here, as they're leaving altogether.
+- Then the other memberships go, and finally the Cognito user. An access token already issued stays valid until it expires, but with no memberships and no trees it can do nothing: every tree route needs a membership, and creating a tree needs one owned already (ADR 0011).
+
+### The system admin
+
+- **The role is a Cognito group, `admins`**, which Terraform adds to each user pool. Cognito puts the caller's groups in each access token as `cognito:groups`, so the API needs no lookup. API Gateway's JWT authorizer passes a list claim as a string such as `[admins]`, so the middleware reads both forms.
+- **Only the `pnpm admin` script grants or removes it**, run from the owner's workstation and asking for "prod" to be typed in prod. The API function's role is never given `AdminAddUserToGroup` or `AdminRemoveUserFromGroup`, so nothing in the app can make an admin.
+- **The admin never counts as a member of a tree.** Routes under `/api/trees/:treeId` check membership exactly as before and ignore the group. The admin's own routes live under `/api/admin`, behind a separate middleware check, and none of them returns people, families, sources, notes, imports or exports.
+- **What the admin sees:** every account (email, status and when it was created), every invitation and membership, and every tree's name, owners, member count and creation date. To look inside a tree, the admin adds themselves as a member, which the tree's owners see in their list of members.
+- **What the admin can do**, under the same rules as owners and members:
+
+  | Route                                                     | What                                                                        |
+  | --------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | `GET /api/admin/users`, `GET /api/admin/users/:userId`    | Accounts, with status and memberships                                       |
+  | `GET /api/admin/trees`, `GET /api/admin/trees/:treeId`    | Trees, with owners and members                                              |
+  | `POST /api/admin/trees`                                   | `{ name, ownerEmail }`: a tree with a new or existing owner, who is invited |
+  | `/api/admin/trees/:treeId/invitations` and `/members/...` | The owner routes above, for any tree                                        |
+  | `PUT /api/admin/users/:userId/sign-in`                    | `{ enabled }`: turn sign-in off or on                                       |
+  | `POST /api/admin/users/:userId/deletion`                  | As "Delete my account", confirmed with their email                          |
+  | `POST /api/admin/trees/:treeId/deletions`                 | A tree deletion (ADR 0011), confirmed with its name                         |
+
+  The member routes are repeated under `/api/admin` and share their handlers, rather than letting the admin through the tree routes, so "tree routes need a membership" stays true without exceptions. The rules still hold for the admin: a tree keeps an owner, the limits apply, and an owner still owns at most 20 trees.
+
+- **The admin can't turn off or delete an admin account**, including their own, through the API; that goes through the script, so the site can't be left without anyone to look after it by one mistaken click.
+- **Every admin action is logged** with the admin's user ID, the action, and the tree and user IDs it touched: never emails or names. CloudWatch keeps these logs as it keeps the others.
+- **Account status for the admin's list:** _sign-in off_ when Cognito has the user disabled, otherwise _joined_ when any of their memberships has `joinedAt`, otherwise _invited_.
+
+### Listing accounts and trees
+
+- **Accounts** come from Cognito's `ListUsers`, a page of up to 60 at a time, with each account's memberships from the existing `GSI1` (`USER#<userId>`). At the site's size, tens to hundreds of accounts, that's a handful of calls a page.
+- **Trees** are listed from `GSI1` too: each tree's `META` item gains `GSI1PK = TREES` and `GSI1SK = TREE#<treeId>`. Deleting a tree deletes `META`, which removes it from the list. A scan was ruled out: it would read every person and family in every tree to find the trees, which is slower as trees grow and means the admin's code reading family data it then throws away.
+- **A one-off script fills both in** for data that predates this: each member item's email, looked up in Cognito by user ID, and each tree's `GSI1` keys. It prints counts only. It's built with the members API (#117); an AI session runs it in dev and the owner runs it in prod.
+
+### Turning sign-in off
+
+- Turning sign-in off **disables the Cognito user and signs them out everywhere**, which revokes their refresh tokens. Cognito doesn't revoke access tokens already issued, and API Gateway's JWT authorizer only checks a token's signature and expiry, so on its own that would leave up to 60 minutes of access.
+- **The API also refuses them at once.** Turning sign-in off writes an item, `USER#<userId>` / `ACCOUNT`, with `signInOff: true`; turning it on removes it. The middleware reads that item on every request, alongside the membership it already reads, and answers 403 `sign_in_off` when it's set.
+- The check costs one small DynamoDB read per request, a fraction of a cent a month at this site's traffic, and a few milliseconds.
+- **Not chosen:** a 5-minute access token, Cognito's shortest, which would still leave minutes of access and make every open page refresh its tokens twelve times an hour; and a pre-token-generation trigger, which only affects tokens issued after the change.
+
+### Permissions
+
+- The API function's role gains, on its own user pool only: `AdminCreateUser`, `AdminGetUser`, `AdminDeleteUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminUserGlobalSignOut` and `ListUsers`. It gains `ses:SendEmail` from the environment's SES identity only.
+- These sit within the permissions boundary (`infra/bootstrap`), which already allows Cognito admin actions on the account's user pools and sending email.
+- The `pnpm admin` script uses the owner's own AWS credentials, like `pnpm invite`, for `AdminAddUserToGroup`, `AdminRemoveUserFromGroup` and `AdminListGroupsForUser`.
+
+## Consequences
+
+- Owners invite and manage relatives in the app; `pnpm invite` stays for an environment's first owner and for scripted setups, and stores emails like the API.
+- **Owners see their members' email addresses**, and the admin sees everyone's. The privacy page says so, and who the admin is.
+- Leaving and account deletion close the privacy page's promise without email to the site. Until they arrive (#119, #121), it keeps asking members to email; those issues update the page.
+- Every API request gains one DynamoDB read for the sign-in check.
+- An account can exist with no trees for a moment after a removal, or for longer if the Cognito call fails; it can see nothing, and the admin's list shows it.
+- Inviting needs the site's SES identity to keep its production access: bounces and complaints count against it. Error alarms are left out of this milestone; AWS emails the account about SES reputation problems, and the security review (#128) checks what's watched.
+- ADR 0011's note that new trees need the invite script for members no longer applies.

@@ -164,6 +164,16 @@ describe('the privacy policy', () => {
     expect(screen.getByText(/no ads, no analytics and no tracking cookies/)).toBeDefined()
   })
 
+  it('says who sees members’ email addresses, and what the person who runs the site can see (#116)', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
+    expect(screen.getByText(/Owners of a tree see the email address and role/)).toBeDefined()
+    expect(
+      screen.getByText(new RegExp(`The person who runs ${SITE} can see every member`)),
+    ).toBeDefined()
+    expect(screen.getByText(/only as a member of it, which its owners can see/)).toBeDefined()
+  })
+
   it('links back to the home page', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     expect(
