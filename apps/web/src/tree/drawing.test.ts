@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   BOX_HEIGHT,
   BOX_WIDTH,
-  boxCentre,
-  centredOn,
+  boxCenter,
+  centeredOn,
   COLUMN_WIDTH,
   connectorLook,
   fitName,
@@ -15,10 +15,10 @@ import {
 // Turning the layout's positions into the SVG's pixels, and how lines and motion look
 // (ADR 0010, #85). Pure, so the component only applies them.
 
-describe('boxCentre', () => {
+describe('boxCenter', () => {
   it('turns box widths and generations into pixels, the focus person at 0, 0', () => {
-    expect(boxCentre({ x: 0, generation: 0 })).toEqual({ x: 0, y: 0 })
-    expect(boxCentre({ x: -1.5, generation: -2 })).toEqual({
+    expect(boxCenter({ x: 0, generation: 0 })).toEqual({ x: 0, y: 0 })
+    expect(boxCenter({ x: -1.5, generation: -2 })).toEqual({
       x: -1.5 * COLUMN_WIDTH,
       y: -2 * ROW_HEIGHT,
     })
@@ -69,14 +69,14 @@ describe('fitName', () => {
   })
 })
 
-describe('centredOn', () => {
+describe('centeredOn', () => {
   it('puts a point in the middle of the view at the scale given', () => {
-    expect(centredOn({ x: 0, y: 0 }, { width: 400, height: 600 }, 1)).toEqual({
+    expect(centeredOn({ x: 0, y: 0 }, { width: 400, height: 600 }, 1)).toEqual({
       x: 200,
       y: 300,
       k: 1,
     })
-    expect(centredOn({ x: 100, y: -50 }, { width: 400, height: 600 }, 2)).toEqual({
+    expect(centeredOn({ x: 100, y: -50 }, { width: 400, height: 600 }, 2)).toEqual({
       x: 0,
       y: 400,
       k: 2,
@@ -85,7 +85,7 @@ describe('centredOn', () => {
 })
 
 describe('motionDuration', () => {
-  it('animates recentring and zooming', () => {
+  it('animates recentering and zooming', () => {
     expect(motionDuration(false)).toBeGreaterThan(0)
   })
 

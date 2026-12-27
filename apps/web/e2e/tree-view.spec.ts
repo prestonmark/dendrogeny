@@ -47,48 +47,62 @@ test.beforeEach(async ({ request }) => {
 
 test('a member explores the tree from themselves to a grandparent and their page', async ({
   page,
+  isMobile,
 }) => {
   await signInAs(page, 'viewer')
   await page.goto(`/trees/${TREE.treeId}`)
-  const tree = page.getByRole('group', { name: /^Family tree centred on/ })
-  const centre = tree.locator('[aria-current="true"]')
+  const tree = page.getByRole('group', { name: /^Family tree centered on/ })
+  const center = tree.locator('[aria-current="true"]')
 
   await test.step('it opens on the member ("This is me")', async () => {
-    await expect(tree).toHaveAccessibleName('Family tree centred on Abel Quillfeather')
-    await expect(centre).toHaveAccessibleName(/^Abel Quillfeather/)
+    await expect(tree).toHaveAccessibleName('Family tree centered on Abel Quillfeather')
+    await expect(center).toHaveAccessibleName(/^Abel Quillfeather/)
     await expectAccessible(page)
   })
 
-  await test.step('dragging to a grandparent and tapping them centres the tree on them', async () => {
+  await test.step('dragging to a grandparent and tapping them centers the tree on them', async () => {
     const grandparent = tree.getByRole('button', { name: /^Nathaniel Quillfeather/ })
     await dragIntoView(page, tree, grandparent)
     await grandparent.click()
-    await expect(centre).toHaveAccessibleName(/^Nathaniel Quillfeather/)
+    await expect(center).toHaveAccessibleName(/^Nathaniel Quillfeather/)
     await expect(page).toHaveURL(
       new RegExp(`person=${ids.get('Nathaniel Quillfeather') ?? 'missing'}`),
     )
   })
 
-  await test.step('the buttons zoom in and out, and centre the tree again', async () => {
+  await test.step('the buttons zoom in and out, and center the tree again', async () => {
     const viewport = tree.locator('[data-viewport]')
     const scale = async () =>
       Number(/scale\(([\d.]+)\)/.exec((await viewport.getAttribute('transform')) ?? '')?.[1])
     await page.getByRole('button', { name: 'Zoom in' }).click()
     await expect.poll(scale).toBeGreaterThan(1)
-    await page.getByRole('button', { name: 'Centre the tree' }).click()
+    await page.getByRole('button', { name: 'Center the tree' }).click()
     await expect.poll(scale).toBe(1)
   })
 
   await test.step('Enter on a box opens that person page', async () => {
-    await centre.focus()
+    await center.focus()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await expect(heading(page, /Quillfeather/)).toBeVisible()
     await expect(page).toHaveURL(/\/people\//)
   })
 
-  await test.step('Back returns to the tree, centred where it was', async () => {
+  await test.step('Back returns to the tree, centered where it was', async () => {
     await page.goBack()
-    await expect(centre).toHaveAccessibleName(/^Nathaniel Quillfeather/)
+    await expect(center).toHaveAccessibleName(/^Nathaniel Quillfeather/)
+  })
+
+  await test.step('tapping the person in the center opens their page', async () => {
+    await (isMobile ? center.tap() : center.click())
+    await expect(heading(page, 'Nathaniel Quillfeather')).toBeVisible()
+    await page.goBack()
+    await expect(center).toHaveAccessibleName(/^Nathaniel Quillfeather/)
+  })
+
+  await test.step('the link under the tree opens their page too', async () => {
+    await page.getByRole('link', { name: "Open Nathaniel Quillfeather's page" }).click()
+    await expect(heading(page, 'Nathaniel Quillfeather')).toBeVisible()
+    await expectAccessible(page)
   })
 })

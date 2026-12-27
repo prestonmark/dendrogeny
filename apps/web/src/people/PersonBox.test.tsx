@@ -31,7 +31,7 @@ describe('PersonBox', () => {
     expect(container.textContent).toBe('Wren Larkspur')
   })
 
-  it('can be highlighted, as the person the tree is centred on', () => {
+  it('can be highlighted, as the person the tree is centered on', () => {
     const { container } = render(<PersonBox person={person(CHILD)} highlighted />)
     expect(container.firstElementChild?.getAttribute('data-highlighted')).toBe('true')
   })

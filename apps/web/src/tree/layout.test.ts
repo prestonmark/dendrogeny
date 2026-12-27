@@ -124,7 +124,7 @@ describe('layoutTree', () => {
     expect(layoutTree(indexTree(builder.graph()), 'nobody')).toBeUndefined()
   })
 
-  it('puts one person alone at the centre, with placeholders for both missing parents', () => {
+  it('puts one person alone at the center, with placeholders for both missing parents', () => {
     const builder = treeBuilder()
     builder.person('ada')
     const result = layout(builder.graph(), 'ada')

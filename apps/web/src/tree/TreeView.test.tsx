@@ -84,13 +84,13 @@ function renderTree(path: string, me: Me = treeWith()) {
 }
 
 /** The drawing of the tree, once it has loaded. */
-const drawing = () => screen.findByRole('group', { name: /^Family tree centred on/ })
+const drawing = () => screen.findByRole('group', { name: /^Family tree centered on/ })
 
-/** The box the tree is centred on. */
-async function centre() {
+/** The box the tree is centered on. */
+async function center() {
   const tree = await drawing()
   const current = tree.querySelector('[aria-current="true"]')
-  if (!current) throw new Error('No box is the centre')
+  if (!current) throw new Error('No box is the center')
   return current
 }
 
@@ -106,7 +106,7 @@ async function scale() {
 }
 
 beforeEach(() => {
-  // Reduced motion, so zooming and recentring happen at once in these tests.
+  // Reduced motion, so zooming and recentering happen at once in these tests.
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
@@ -127,25 +127,25 @@ describe('the tree view', () => {
   describe('opens on', () => {
     it('the person in the address', async () => {
       renderTree(`/trees/${TREE}?person=${WREN}`, treeWith({ personId: MOSS, homePersonId: IVY }))
-      expect((await centre()).getAttribute('aria-label')).toBe('Wren Larkspur')
+      expect((await center()).getAttribute('aria-label')).toBe('Wren Larkspur')
       expect((await drawing()).getAttribute('aria-label')).toBe(
-        'Family tree centred on Wren Larkspur',
+        'Family tree centered on Wren Larkspur',
       )
     })
 
     it('you, when the address names no one', async () => {
       renderTree(`/trees/${TREE}`, treeWith({ personId: MOSS, homePersonId: IVY }))
-      expect((await centre()).getAttribute('aria-label')).toBe('Moss Thistlewood')
+      expect((await center()).getAttribute('aria-label')).toBe('Moss Thistlewood')
     })
 
     it('the home person, when you have said who you are in no tree', async () => {
       renderTree(`/trees/${TREE}`, treeWith({ homePersonId: IVY }))
-      expect((await centre()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
+      expect((await center()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
     })
 
     it('the first person, when there is no home person either', async () => {
       renderTree(`/trees/${TREE}`)
-      expect((await centre()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
+      expect((await center()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
     })
 
     it('you, when the address names someone no longer in the tree', async () => {
@@ -153,7 +153,7 @@ describe('the tree view', () => {
         `/trees/${TREE}?person=99999999-9999-4999-8999-999999999999`,
         treeWith({ personId: MOSS }),
       )
-      expect((await centre()).getAttribute('aria-label')).toBe('Moss Thistlewood')
+      expect((await center()).getAttribute('aria-label')).toBe('Moss Thistlewood')
     })
   })
 
@@ -166,11 +166,11 @@ describe('the tree view', () => {
   })
 
   describe('tapping someone', () => {
-    it('recentres the tree on them and puts them in the address', async () => {
+    it('recenters the tree on them and puts them in the address', async () => {
       const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
       fireEvent.click(await box('Ivy Larkspur, about 1850 – 1921'))
       await waitFor(async () => {
-        expect((await centre()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
+        expect((await center()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
       })
       expect(searchOf(history).get('person')).toBe(IVY)
     })
@@ -185,8 +185,29 @@ describe('the tree view', () => {
         history.back()
       })
       await waitFor(async () => {
-        expect((await centre()).getAttribute('aria-label')).toBe('Wren Larkspur')
+        expect((await center()).getAttribute('aria-label')).toBe('Wren Larkspur')
       })
+    })
+
+    it('opens the page of the person in the center', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      fireEvent.click(await center())
+      expect(await screen.findByRole('heading', { level: 1, name: 'Wren Larkspur' })).toBeDefined()
+      expect(history.location.pathname).toBe(`/trees/${TREE}/people/${WREN}`)
+    })
+
+    it('centers someone else first, then opens their page when tapped again', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      fireEvent.click(await box('Moss Thistlewood'))
+      await waitFor(async () => {
+        expect((await center()).getAttribute('aria-label')).toBe('Moss Thistlewood')
+      })
+      expect(screen.queryByRole('heading', { level: 1, name: 'Moss Thistlewood' })).toBeNull()
+      fireEvent.click(await box('Moss Thistlewood'))
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Moss Thistlewood' }),
+      ).toBeDefined()
+      expect(history.location.pathname).toBe(`/trees/${TREE}/people/${MOSS}`)
     })
 
     it('keeps the generations shown', async () => {
@@ -201,7 +222,7 @@ describe('the tree view', () => {
   })
 
   describe('with a keyboard', () => {
-    it('has one tab stop in the tree: the person it is centred on', async () => {
+    it('has one tab stop in the tree: the person it is centered on', async () => {
       renderTree(`/trees/${TREE}?person=${WREN}`)
       const stops = within(await drawing())
         .getAllByRole('button')
@@ -239,7 +260,7 @@ describe('the tree view', () => {
       ).toBeDefined()
     })
 
-    it('recentres on the box with focus with Space', async () => {
+    it('recenters on the box with focus with Space', async () => {
       const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
       const ash = await box('Ash Thistlewood')
       ash.focus()
@@ -256,7 +277,39 @@ describe('the tree view', () => {
     })
   })
 
-  it('lists the people shown for screen readers, nested by family, each centring the tree', async () => {
+  describe('the link under the tree', () => {
+    it('opens the page of the person in the center', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      await drawing()
+      const link = screen.getByRole('link', { name: "Open Wren Larkspur's page" })
+      expect(link.getAttribute('href')).toBe(`/trees/${TREE}/people/${WREN}`)
+      fireEvent.click(link)
+      expect(await screen.findByRole('heading', { level: 1, name: 'Wren Larkspur' })).toBeDefined()
+    })
+
+    it('follows the tree as it recenters', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      fireEvent.click(await box('Ivy Larkspur, about 1850 – 1921'))
+      const link = await screen.findByRole('link', { name: "Open Ivy Larkspur's page" })
+      expect(link.getAttribute('href')).toBe(`/trees/${TREE}/people/${IVY}`)
+    })
+
+    it('reads sensibly for someone with no name recorded', async () => {
+      renderTree(`/trees/${TREE}?person=${UNNAMED}`)
+      await drawing()
+      expect(
+        screen.getByRole('link', { name: "Open this person's page" }).getAttribute('href'),
+      ).toBe(`/trees/${TREE}/people/${UNNAMED}`)
+    })
+  })
+
+  it('says how to open a page by tapping', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    await drawing()
+    expect(screen.getByText(/tap them again to open their page/i)).toBeDefined()
+  })
+
+  it('lists the people shown for screen readers, nested by family, each centering the tree', async () => {
     renderTree(`/trees/${TREE}?person=${WREN}`)
     const outline = await screen.findByRole('region', { name: 'People shown' })
     const wren = within(outline).getByRole('link', { name: 'Wren Larkspur' })
@@ -341,11 +394,11 @@ describe('the tree view', () => {
       })
     })
 
-    it('recentres at the usual size with the centre button', async () => {
+    it('recenters at the usual size with the center button', async () => {
       renderTree(`/trees/${TREE}?person=${WREN}`)
       await drawing()
       fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Centre the tree' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Center the tree' }))
       await waitFor(async () => {
         expect(await scale()).toBe(1)
       })

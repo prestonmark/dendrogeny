@@ -10,7 +10,7 @@ export function PersonBox({
   highlighted = false,
 }: {
   person: Pick<TreeGraphPerson, 'name' | 'birth' | 'death'>
-  /** The person the tree is centred on. */
+  /** The person the tree is centered on. */
   highlighted?: boolean
 }) {
   const years = lifeYears(person)

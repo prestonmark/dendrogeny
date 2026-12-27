@@ -22,8 +22,8 @@ export interface Point {
   y: number
 }
 
-/** The centre of a box, in pixels, with the focus person at 0, 0. */
-export function boxCentre(box: { x: number; generation: number }): Point {
+/** The center of a box, in pixels, with the focus person at 0, 0. */
+export function boxCenter(box: { x: number; generation: number }): Point {
   return { x: box.x * COLUMN_WIDTH, y: box.generation * ROW_HEIGHT }
 }
 
@@ -103,7 +103,7 @@ export interface ViewTransform {
 }
 
 /** The view transform that puts a point in the middle of the view at scale `k`. */
-export function centredOn(
+export function centeredOn(
   point: Point,
   view: { width: number; height: number },
   k: number,
@@ -111,7 +111,7 @@ export function centredOn(
   return { x: view.width / 2 - k * point.x, y: view.height / 2 - k * point.y, k }
 }
 
-/** How long recentring and zooming take: not at all with reduced motion. */
+/** How long recentering and zooming take: not at all with reduced motion. */
 export function motionDuration(reducedMotion: boolean): number {
   return reducedMotion ? 0 : 300
 }
