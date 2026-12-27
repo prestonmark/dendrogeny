@@ -80,7 +80,7 @@ Done when members can explore the tree on a phone or a computer, and owners and 
 - [x] Tree view screen: recenter, pan, zoom and keyboard access (#85)
 - [x] Person page with a timeline, family links and sources (#86)
 - [x] Search by name, ignoring accents and narrowing by year (#87)
-- [ ] Relationship finder in plain English (#88)
+- [x] Relationship finder in plain English (#88)
 - [ ] Start from scratch with the first person (#89)
 - [ ] Edit or delete a person, with conflict checks (#90)
 - [ ] Add a parent, partner, child or sibling (#91)

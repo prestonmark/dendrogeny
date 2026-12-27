@@ -39,15 +39,21 @@ export function usePersonCombobox({
   graph,
   onPick,
   onDismiss,
+  initialQuery = '',
+  afterPick = 'clear',
 }: {
   graph: TreeGraph
-  /** Called with the person chosen, after the box has emptied. */
+  /** Called with the person chosen, after the box has emptied or shown their name. */
   onPick: (personId: string) => void
   /** Called when Escape finds nothing left to close or clear. */
   onDismiss?: () => void
+  /** What the box holds at first, such as the name of the person already chosen. */
+  initialQuery?: string
+  /** After a pick, empty the box (a search) or show the name chosen (a form field). */
+  afterPick?: 'clear' | 'name'
 }) {
   const listId = useId()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [listOpen, setListOpen] = useState(false)
   const [active, setActive] = useState(0)
   const { index, people } = peopleIndex(graph)
@@ -64,6 +70,7 @@ export function usePersonCombobox({
 
   const pick = (personId: string) => {
     clear()
+    if (afterPick === 'name') setQuery(people.get(personId)?.name ?? '')
     onPick(personId)
   }
 
@@ -104,6 +111,12 @@ export function usePersonCombobox({
     status: statusText(query, count, found.total),
     expanded,
     clear,
+    /** Closes the list and puts `text` in the box. */
+    reset: (text: string) => {
+      setQuery(text)
+      setListOpen(false)
+      setActive(0)
+    },
     closeList: () => {
       setListOpen(false)
     },

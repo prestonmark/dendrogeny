@@ -1,10 +1,10 @@
 import {
-  buildFamilyGraph,
   type ChildRelationship,
   type GraphPerson,
   type Sibling,
   type TreeGraph,
 } from '@dendrogeny/domain'
+import { familyGraphOf } from '../trees/family-graph.ts'
 
 /** A person's parents, partners, children and siblings, named for the person page (#86). */
 
@@ -66,7 +66,7 @@ function word([female, male, neutral]: Forms, sex: Sex | undefined): string {
 
 /** Everyone in the person's close family, in the order the tree records them. */
 export function familyLinks(graph: TreeGraph, personId: string): FamilyLinks {
-  const family = buildFamilyGraph(graph.people, graph.families)
+  const family = familyGraphOf(graph)
   const relative = (id: string, forms: Forms): Relative => ({
     personId: id,
     label: word(forms, family.person(id)?.sex),
