@@ -111,7 +111,9 @@ describe('the page', () => {
   it('asks for a name, with a title and a way back', async () => {
     renderAt('/trees/new', treesApi([OWNED]))
     expect(await screen.findByRole('heading', { level: 1, name: 'Create a tree' })).toBeDefined()
-    expect(document.title).toBe('Create a tree · Example Family Tree')
+    await waitFor(() => {
+      expect(document.title).toBe('Create a tree · Example Family Tree')
+    })
     expect(await nameField()).toBeDefined()
     expect(screen.getByRole('button', { name: 'Create tree' })).toBeDefined()
     expect(screen.getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('/')

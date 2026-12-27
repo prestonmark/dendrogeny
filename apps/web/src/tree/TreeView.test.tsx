@@ -405,3 +405,49 @@ describe('the tree view', () => {
     })
   })
 })
+
+describe('adding a parent from a placeholder (#91)', () => {
+  const editor: Me = {
+    userId: 'user-1',
+    trees: [{ treeId: TREE, name: 'Ash Family', role: 'editor' }],
+  }
+
+  it('makes each placeholder a button for an editor, which opens the form for that parent', async () => {
+    const { history } = renderTree(`/trees/${TREE}?person=${IVY}`, editor)
+    const tree = await drawing()
+    const placeholders = within(tree).getAllByRole('button', {
+      name: 'Add a parent of Ivy Larkspur',
+    })
+    expect(placeholders).toHaveLength(2)
+    // Still not a tab stop of their own: the tree keeps one.
+    expect(placeholders.every((each) => each.getAttribute('tabindex') === '-1')).toBe(true)
+
+    fireEvent.click(placeholders[0] as Element)
+    await waitFor(() => {
+      expect(history.location.pathname).toBe(`/trees/${TREE}/people/new`)
+    })
+    // Ivy has no parents family, so the form starts one.
+    expect(Object.fromEntries(searchOf(history))).toEqual({ of: IVY, as: 'parent' })
+  })
+
+  it('is reached with the arrow keys, and Enter opens the form', async () => {
+    const { history } = renderTree(`/trees/${TREE}?person=${IVY}`, editor)
+    const ivy = await box(/^Ivy Larkspur/)
+    ivy.focus()
+    fireEvent.keyDown(ivy, { key: 'ArrowUp' })
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a parent of Ivy Larkspur')
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Enter' })
+    await waitFor(() => {
+      expect(history.location.pathname).toBe(`/trees/${TREE}/people/new`)
+    })
+  })
+
+  it('leaves placeholders as pictures for a viewer, out of reach of the arrow keys', async () => {
+    renderTree(`/trees/${TREE}?person=${IVY}`)
+    const ivy = await box(/^Ivy Larkspur/)
+    ivy.focus()
+    fireEvent.keyDown(ivy, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(ivy)
+    expect(within(await drawing()).queryAllByRole('button', { name: /^Add a parent/ })).toEqual([])
+  })
+})
