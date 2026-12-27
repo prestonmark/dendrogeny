@@ -9,6 +9,8 @@ import {
   fitName,
   wrapText,
   motionDuration,
+  PICTURE_MARGIN,
+  pictureBounds,
   ROW_HEIGHT,
 } from './drawing.ts'
 
@@ -119,5 +121,34 @@ describe('wrapText', () => {
     expect(wrapText('Wolfeschlegelsteinhausenbergerdorff', 22, 2)).toEqual([
       'Wolfeschlegelsteinhau…',
     ])
+  })
+})
+
+describe('pictureBounds (#93)', () => {
+  it('holds every box, with a margin all round', () => {
+    const boxes = [
+      { x: 0, generation: 0 },
+      { x: -1.5, generation: -2 },
+      { x: 2, generation: 1 },
+    ]
+    const left = -1.5 * COLUMN_WIDTH - BOX_WIDTH / 2 - PICTURE_MARGIN
+    const right = 2 * COLUMN_WIDTH + BOX_WIDTH / 2 + PICTURE_MARGIN
+    const top = -2 * ROW_HEIGHT - BOX_HEIGHT / 2 - PICTURE_MARGIN
+    const bottom = ROW_HEIGHT + BOX_HEIGHT / 2 + PICTURE_MARGIN
+    expect(pictureBounds(boxes)).toEqual({
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
+    })
+  })
+
+  it('fits one box', () => {
+    expect(pictureBounds([{ x: 0, generation: 0 }])).toEqual({
+      x: -BOX_WIDTH / 2 - PICTURE_MARGIN,
+      y: -BOX_HEIGHT / 2 - PICTURE_MARGIN,
+      width: BOX_WIDTH + 2 * PICTURE_MARGIN,
+      height: BOX_HEIGHT + 2 * PICTURE_MARGIN,
+    })
   })
 })

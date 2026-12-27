@@ -74,3 +74,41 @@
     }
   }
 }
+
+/*
+ * Printing the tree view (#93): its picture waits at the end of the body, hidden, and is
+ * printed alone, scaled to fit the page. It only exists while the tree is open, so other pages
+ * print as they are.
+ */
+@layer base {
+  [data-print-tree] {
+    display: none;
+  }
+
+  @media print {
+    /* Black on white, even on a device set to dark mode. */
+    :root:has(> body > [data-print-tree]) {
+      color-scheme: light;
+    }
+
+    body:has(> [data-print-tree]) {
+      background: none;
+    }
+
+    body:has(> [data-print-tree]) > :not([data-print-tree]) {
+      display: none;
+    }
+
+    [data-print-tree] {
+      display: block;
+    }
+
+    [data-print-tree] > svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 100vh;
+      break-inside: avoid;
+    }
+  }
+}

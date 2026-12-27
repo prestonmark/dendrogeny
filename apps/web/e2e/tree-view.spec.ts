@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   emptyTree,
@@ -104,5 +106,57 @@ test('a member explores the tree from themselves to a grandparent and their page
     await page.getByRole('link', { name: "Open Nathaniel Quillfeather's page" }).click()
     await expect(heading(page, 'Nathaniel Quillfeather')).toBeVisible()
     await expectAccessible(page)
+  })
+})
+
+test('a member prints the tree and saves it as an image (#93)', async ({ page }, testInfo) => {
+  await signInAs(page, 'viewer')
+  await page.goto(`/trees/${TREE.treeId}`)
+  const tree = page.getByRole('group', { name: /^Family tree centered on/ })
+  await expect(tree).toHaveAccessibleName('Family tree centered on Abel Quillfeather')
+  const printed = page.locator('[data-print-tree] svg')
+
+  await test.step('the picture to print is hidden on screen', async () => {
+    await expect(printed).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Print' })).toBeVisible()
+    await expectAccessible(page)
+  })
+
+  await test.step('the print layout shows only the tree, scaled to fit the page', async () => {
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.getByRole('banner')).toBeHidden()
+    await expect(heading(page, 'Family tree')).toBeHidden()
+    await expect(tree).toBeHidden()
+    for (const control of ['More generations above', 'Print', 'Save as image', 'Zoom in']) {
+      await expect(page.getByRole('button', { name: control })).toBeHidden()
+    }
+    await expect(printed).toBeVisible()
+    await expect(printed.getByText('Abel Quillfeather', { exact: true })).toBeVisible()
+    const size = await printed.boundingBox()
+    const viewport = page.viewportSize()
+    if (!size || !viewport) throw new Error('The picture is not drawn')
+    expect(size.width).toBeLessThanOrEqual(viewport.width)
+    expect(size.height).toBeLessThanOrEqual(viewport.height)
+    await page.emulateMedia({ media: 'screen' })
+    await expect(tree).toBeVisible()
+  })
+
+  await test.step('"Save as image" downloads an SVG that opens on its own', async () => {
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Save as image' }).click()
+    const download = await downloading
+    expect(download.suggestedFilename()).toBe('family-tree.svg')
+    const file = testInfo.outputPath('family-tree.svg')
+    await download.saveAs(file)
+    expect(await readFile(file, 'utf8')).toMatch(/^<\?xml[^>]*\?>\s*<svg /)
+
+    const image = await page.context().newPage()
+    await image.goto(pathToFileURL(file).href)
+    await expect(image.locator('svg > title')).toHaveText(
+      'Family tree centered on Abel Quillfeather',
+    )
+    await expect(image.getByText('Abel Quillfeather', { exact: true })).toBeVisible()
+    await expect(image.getByText('Temperance Marrowdale', { exact: true })).toBeVisible()
+    await image.close()
   })
 })

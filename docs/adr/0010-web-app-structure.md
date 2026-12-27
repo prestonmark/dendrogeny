@@ -76,7 +76,10 @@ What shapes it:
 - **It opens on** the person in the address, then the member's own person ("This is me"), then the tree's home person, then the first person in the graph (#85). It opens, and the Center button returns, at the usual size with that person in the middle, so boxes stay readable on a phone; dragging, pinching and the zoom buttons show more. Tapping someone pushes a new address, so Back undoes it, and they glide to the middle unless the device asks for reduced motion. "More generations" replaces the address instead, up to 10 each way.
 - **Names and life years wrap** onto up to two lines each, and only what doesn't fit is cut with "…". A box's visible text then matches its accessible name (WCAG 2.5.3, which axe checks in the end-to-end tests).
 - **The drawing and d3 are their own chunk** (about 22 KB gzipped), fetched while the graph loads, so other pages don't download them.
-- **Saving as an image** (#93) writes the SVG with presentation attributes and a system font stack instead of CSS classes, so the file looks the same on its own. **Printing** uses a print style sheet.
+- **Printing and saving as an image** (#93) share one picture of the tree. It has the same boxes and lines as the screen, drawn from the same geometry in `drawing.ts`, black on white. Colours and a system font stack are written on each element instead of the app's classes, so a saved file looks the same on its own. It has no controls: placeholders say "Not recorded", even for editors.
+  - It shows the whole tree as set up (the person in the center and the generations shown), not cropped to where the view has been dragged, which would cut boxes in half.
+  - The picture waits, hidden, at the end of the page's body, outside the app, and only while the tree is open. A print style sheet then shows it alone, scaled to fit the page, in light mode on a device set to dark. Other pages print as they are.
+  - "Save as image" downloads the same picture as `family-tree.svg`. The name names no one, because browsers keep a list of downloads on disk. A Print button opens the browser's print dialog, which is hard to find on a phone. PNG, PDF and whole-tree wall charts are left out.
 
 ### Forms
 

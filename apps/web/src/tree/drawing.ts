@@ -1,4 +1,5 @@
 import type { ChildRelationship } from '@dendrogeny/domain'
+import type { Connector, LayoutBox } from './layout.ts'
 
 /**
  * How the tree view turns the layout's positions into SVG pixels, and how its lines and
@@ -121,4 +122,158 @@ export function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
     : false
+}
+
+/** Space around the boxes in a printed or saved picture (#93). */
+export const PICTURE_MARGIN = 24
+
+/** The area a picture of these boxes covers, in the drawing's pixels, with a margin. */
+export function pictureBounds(boxes: readonly { x: number; generation: number }[]): {
+  x: number
+  y: number
+  width: number
+  height: number
+} {
+  const centers = boxes.map(boxCenter)
+  const left = Math.min(...centers.map((point) => point.x)) - BOX_WIDTH / 2 - PICTURE_MARGIN
+  const right = Math.max(...centers.map((point) => point.x)) + BOX_WIDTH / 2 + PICTURE_MARGIN
+  const top = Math.min(...centers.map((point) => point.y)) - BOX_HEIGHT / 2 - PICTURE_MARGIN
+  const bottom = Math.max(...centers.map((point) => point.y)) + BOX_HEIGHT / 2 + PICTURE_MARGIN
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/** A line's key, unique in its layout. */
+export function lineKey(connector: Connector): string {
+  return connector.kind === 'partners'
+    ? `p:${connector.from}:${connector.to}`
+    : `c:${connector.parent}:${connector.child}`
+}
+
+/**
+ * Which child lines carry a label saying how the child is linked: one per child where the
+ * lines meet, or one per line where they don't. Mixed children are linked to the parents
+ * shown in different ways, such as birth and adopted.
+ */
+export function lineLabels(connectors: readonly Connector[]): {
+  labelled: ReadonlySet<string>
+  mixed: ReadonlySet<string>
+} {
+  const linksTo = new Map<string, Set<string>>()
+  for (const connector of connectors) {
+    if (connector.kind !== 'child') continue
+    const kinds = linksTo.get(connector.child) ?? new Set()
+    kinds.add(connector.relationship)
+    linksTo.set(connector.child, kinds)
+  }
+  const labelled = new Set<string>()
+  const labelledChildren = new Set<string>()
+  for (const connector of connectors) {
+    if (connector.kind !== 'child') continue
+    if (linksTo.get(connector.child)?.size !== 1 || !labelledChildren.has(connector.child)) {
+      labelled.add(lineKey(connector))
+      labelledChildren.add(connector.child)
+    }
+  }
+  const mixed = new Set([...linksTo].filter(([, kinds]) => kinds.size > 1).map(([child]) => child))
+  return { labelled, mixed }
+}
+
+export interface LineDrawing {
+  d: string
+  /** The kind of child link, for a child line. */
+  relationship?: ChildRelationship
+  dashes?: string
+  label?: { x: number; y: number; anchor: 'start' | 'end'; text: string }
+}
+
+/**
+ * How a line is drawn: partners are joined side by side; a child hangs below each parent
+ * shown. Undefined when a box it joins isn't in the layout.
+ */
+export function lineDrawing(
+  connector: Connector,
+  byKey: ReadonlyMap<string, LayoutBox>,
+  { mixed, labelled }: { mixed: ReadonlySet<string>; labelled: boolean },
+): LineDrawing | undefined {
+  if (connector.kind === 'partners') {
+    const from = byKey.get(connector.from)
+    const to = byKey.get(connector.to)
+    if (!from || !to) return undefined
+    const a = boxCenter(from)
+    const b = boxCenter(to)
+    const [left, right] = a.x < b.x ? [a, b] : [b, a]
+    // Next to each other, or ancestors (whose row has no one else between them), a straight
+    // line; further apart in a row with others between, a bracket below those boxes, so it
+    // doesn't look as if they were partners too.
+    const straight = Math.abs(from.x - to.x) <= 1 || from.generation < 0
+    return {
+      d: straight
+        ? `M${String(left.x + BOX_WIDTH / 2)},${String(left.y)}H${String(right.x - BOX_WIDTH / 2)}`
+        : `M${String(left.x)},${String(left.y + BOX_HEIGHT / 2)}v12H${String(right.x)}v-12`,
+    }
+  }
+
+  const parent = byKey.get(connector.parent)
+  const child = byKey.get(connector.child)
+  if (!parent || !child) return undefined
+  const p = boxCenter(parent)
+  const c = boxCenter(child)
+  const look = connectorLook(connector.relationship)
+  // When a child's links differ, such as birth and adopted, each parent's line meets the child
+  // a little to its own side, so both patterns stay visible all the way down.
+  const side = mixed.has(connector.child) ? Math.sign(p.x - c.x) * 12 : 0
+  const top = p.y + BOX_HEIGHT / 2
+  const bottom = c.y - BOX_HEIGHT / 2
+  const middle = (top + bottom) / 2
+  const end = c.x + side
+  const dashes = DASHES[look.pattern]
+  return {
+    d: `M${String(p.x)},${String(top)}V${String(middle)}H${String(end)}V${String(bottom)}`,
+    relationship: connector.relationship,
+    ...(dashes !== undefined && { dashes }),
+    ...(labelled &&
+      look.label !== undefined && {
+        label: {
+          x: end + (side < 0 ? -4 : 4),
+          y: (middle + bottom) / 2,
+          anchor: side < 0 ? 'end' : 'start',
+          text: look.label,
+        },
+      }),
+  }
+}
+
+export const NAME_LINE = { height: 17, size: 14 }
+export const YEARS_LINE = { height: 15, size: 12 }
+
+export interface BoxLine {
+  text: string
+  /** A name, the words for no name, or life years: each drawn its own way. */
+  kind: 'name' | 'no-name' | 'years'
+  baseline: number
+}
+
+/** The lines of text in a box, centered on `y`: up to two of name and two of life years. */
+export function boxLines(name: string, years: string | undefined, y: number): BoxLine[] {
+  const rows = [
+    ...(name === ''
+      ? [{ text: fitName(''), line: NAME_LINE, kind: 'no-name' as const }]
+      : wrapText(name, NAME_CHARACTERS, 2).map((text) => ({
+          text,
+          line: NAME_LINE,
+          kind: 'name' as const,
+        }))),
+    ...(years === undefined ? [] : wrapText(years, YEARS_CHARACTERS, 2)).map((text) => ({
+      text,
+      line: YEARS_LINE,
+      kind: 'years' as const,
+    })),
+  ]
+  let top = y - rows.reduce((sum, row) => sum + row.line.height, 0) / 2
+  return rows.map(({ text, line, kind }) => {
+    // From the middle of the line to the baseline of its letters.
+    const baseline = top + line.height / 2 + line.size * 0.35
+    top += line.height
+    return { text, kind, baseline }
+  })
 }
