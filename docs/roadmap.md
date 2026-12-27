@@ -95,7 +95,7 @@ Editing sources and citations comes after this milestone. Change history and pho
 Done when owners manage their members in the app, the system admin looks after accounts and trees without seeing family data, a restore from backup has been tested, the security review's findings are dealt with, and the first relatives have been invited. The design is in ADR 0012.
 
 - [ ] Members, invitations and the system admin, ADR 0012 (#116)
-- [ ] Members API: list, change role, remove and leave (#117)
+- [x] Members API: list, change role, remove and leave (#117)
 - [ ] Invitations API: invite by email, resend, and the invitation email (#118)
 - [ ] Members page: invite, change roles, remove and leave (#119)
 - [ ] Rename a tree (#120)

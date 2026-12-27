@@ -2,6 +2,8 @@ import { S3Client } from '@aws-sdk/client-s3'
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { serve } from '@hono/node-server'
 import { createApp } from '../app.ts'
+import type { AccountDirectory } from '../accounts/directory.ts'
+import { createMemoryAccountDirectory } from '../accounts/memory.ts'
 import { createDynamoClearRepository } from '../clear/dynamodb.ts'
 import type { ClearRequest } from '../clear/event.ts'
 import { runClear } from '../clear/run.ts'
@@ -49,6 +51,8 @@ export interface LocalAppOptions {
    * done when the response comes; tests pass their own to see it running.
    */
   startClear?: (request: ClearRequest) => Promise<void>
+  /** Sign-in accounts. There is no local Cognito, so by default an empty one in memory. */
+  accounts?: AccountDirectory
 }
 
 /** The same app as Lambda runs, but signing callers in with the test header. */
@@ -58,6 +62,7 @@ export function createLocalApp(
     transfersUrl = DEFAULT_TRANSFERS_URL,
     exportFiles = new Map(),
     startClear,
+    accounts = createMemoryAccountDirectory(),
   }: LocalAppOptions = {},
 ) {
   // Links are signed as for S3, with the bucket in the path, at the local server's address.
@@ -91,6 +96,7 @@ export function createLocalApp(
     clears,
     clearStarter: { start: startClear ?? runInRequest },
     links: createDynamoLinkRepository({ client, tableName }),
+    accounts,
     getClaims: readTestSignIn,
   })
   app.route(

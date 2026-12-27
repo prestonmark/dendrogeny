@@ -9,7 +9,7 @@ Adds a person to a tree, creating their sign-in account if they don't have one. 
 AWS credentials. When the environment has no tree yet, --name creates one and the person must
 be its owner. When it has several trees, choose one with --tree.`
 
-const environmentSchema = z.enum(['dev', 'prod'])
+export const environmentSchema = z.enum(['dev', 'prod'])
 export type Environment = z.infer<typeof environmentSchema>
 
 export interface InviteOptions {
@@ -25,8 +25,8 @@ export interface InviteOptions {
 export class UsageError extends Error {
   override name = 'UsageError'
 
-  constructor(problem: string) {
-    super(`${problem}\n\n${USAGE}`)
+  constructor(problem: string, usage = USAGE) {
+    super(`${problem}\n\n${usage}`)
   }
 }
 

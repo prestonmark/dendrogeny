@@ -13,6 +13,7 @@ import type { AuthEnv, createAuth } from '../auth/middleware.ts'
 import type { ClearRepository } from '../clear/repository.ts'
 import type { ClearStarter } from '../clear/starter.ts'
 import { clearJobAsSeen } from '../clear/state.ts'
+import type { AccountDirectory } from '../accounts/directory.ts'
 import type { MembershipRepository } from '../members/repository.ts'
 import type { TreeRepository } from './repository.ts'
 
@@ -22,6 +23,8 @@ const MAX_BODY_BYTES = 4_000
 export interface TreeRouteOptions {
   trees: TreeRepository
   memberships: MembershipRepository
+  /** For the new owner's email, which the access token doesn't carry (ADR 0003). */
+  accounts: AccountDirectory
   clears: ClearRepository
   starter: ClearStarter
   /** The current time; tests may fix it. */
@@ -76,7 +79,7 @@ async function readBody<T>(
  *   exists, and afterwards for the person who deleted it.
  */
 export function treeRoutes(
-  { trees, memberships, clears, starter, now = () => new Date() }: TreeRouteOptions,
+  { trees, memberships, accounts, clears, starter, now = () => new Date() }: TreeRouteOptions,
   auth: ReturnType<typeof createAuth>,
 ) {
   const routes = new Hono<AuthEnv>()
@@ -93,7 +96,21 @@ export function treeRoutes(
     if (owned.length >= MAX_OWNED_TREES) return c.json({ error: 'tree_limit' }, 409)
 
     const tree = { treeId: randomUUID(), name: body.data.name }
-    await trees.createTreeWithOwner(tree, { treeId: tree.treeId, userId, role: 'owner' })
+    // The owner's email goes on their member item (ADR 0012); the tree is made without it if
+    // the lookup fails, and the backfill can fill it in.
+    const email = await accounts.emailOf(userId).catch((error: unknown) => {
+      const errorType = error instanceof Error ? error.name : 'unknown'
+      console.warn(JSON.stringify({ level: 'warn', event: 'owner_email_not_found', errorType }))
+      return undefined
+    })
+    await trees.createTreeWithOwner(tree, {
+      treeId: tree.treeId,
+      userId,
+      role: 'owner',
+      ...(email !== undefined && { email }),
+      // They're signed in as they create it.
+      joined: true,
+    })
     log('tree_created', { treeId: tree.treeId })
     const summary: TreeSummary = { ...tree, role: 'owner' }
     return c.json(summary, 201)

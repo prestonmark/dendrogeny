@@ -53,6 +53,16 @@ variable "clear_function_arn" {
   type        = string
 }
 
+variable "user_pool_id" {
+  description = "The environment's Cognito user pool, whose accounts the API looks up and deletes."
+  type        = string
+}
+
+variable "user_pool_arn" {
+  description = "ARN of that user pool, for the API's permissions."
+  type        = string
+}
+
 variable "issuer" {
   description = "Cognito token issuer the JWT authorizer trusts."
   type        = string

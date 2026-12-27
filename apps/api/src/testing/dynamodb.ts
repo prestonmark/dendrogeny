@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { Role } from '@dendrogeny/domain'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import type { LocalTable } from '../local/app.ts'
 import { localDynamoClient, readLocalConfig } from '../local/config.ts'
@@ -46,6 +47,8 @@ export interface TestWorld {
   /** Another tree, owned by otherTreeMember. */
   otherTree: Tree
   users: Record<SignedInCaller, string>
+  /** Made-up addresses, kept on each member item as an invitation would (ADR 0012). */
+  emails: Record<SignedInCaller, string>
 }
 
 /** Creates the trees and memberships every route's access tests need, under fresh IDs. */
@@ -59,18 +62,28 @@ export async function seedWorld(table: LocalTable): Promise<TestWorld> {
     nonMember: randomUUID(),
     otherTreeMember: randomUUID(),
   }
+  const emails = Object.fromEntries(
+    Object.entries(users).map(([caller, userId]) => [
+      caller,
+      `${caller.toLowerCase()}-${userId.slice(0, 8)}@example.com`,
+    ]),
+  ) as Record<SignedInCaller, string>
   const tree = { treeId: randomUUID(), name: 'Test tree' }
   const otherTree = { treeId: randomUUID(), name: 'Other tree' }
 
-  await trees.createTreeWithOwner(tree, { treeId: tree.treeId, userId: users.owner, role: 'owner' })
-  await memberships.addMembership({ treeId: tree.treeId, userId: users.editor, role: 'editor' })
-  await memberships.addMembership({ treeId: tree.treeId, userId: users.viewer, role: 'viewer' })
+  const member = (caller: SignedInCaller, role: Role) => ({
+    userId: users[caller],
+    role,
+    email: emails[caller],
+  })
+  await trees.createTreeWithOwner(tree, { treeId: tree.treeId, ...member('owner', 'owner') })
+  await memberships.addMembership({ treeId: tree.treeId, ...member('editor', 'editor') })
+  await memberships.addMembership({ treeId: tree.treeId, ...member('viewer', 'viewer') })
   await trees.createTreeWithOwner(otherTree, {
     treeId: otherTree.treeId,
-    userId: users.otherTreeMember,
-    role: 'owner',
+    ...member('otherTreeMember', 'owner'),
   })
-  return { tree, otherTree, users }
+  return { tree, otherTree, users, emails }
 }
 
 /** Anything with Hono's `request`: an app built with the test sign-in. */

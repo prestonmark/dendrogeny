@@ -81,7 +81,7 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 
 - **Accounts** come from Cognito's `ListUsers`, a page of up to 60 at a time, with each account's memberships from the existing `GSI1` (`USER#<userId>`). At the site's size, tens to hundreds of accounts, that's a handful of calls a page.
 - **Trees** are listed from `GSI1` too: each tree's `META` item gains `GSI1PK = TREES` and `GSI1SK = TREE#<treeId>`. Deleting a tree deletes `META`, which removes it from the list. A scan was ruled out: it would read every person and family in every tree to find the trees, which is slower as trees grow and means the admin's code reading family data it then throws away.
-- **A one-off script fills both in** for data that predates this: each member item's email, looked up in Cognito by user ID, and each tree's `GSI1` keys. It prints counts only. It's built with the members API (#117); an AI session runs it in dev and the owner runs it in prod.
+- **A one-off script, `pnpm backfill-accounts --env <env>`, fills both in** for data that predates this: each member item's email, looked up in Cognito by user ID, and each tree's `GSI1` keys. It never overwrites an email, so running it again changes nothing, and it prints counts only. It came with the members API (#117) and has been run in dev; the owner runs it in prod after that change is deployed.
 
 ### Turning sign-in off
 
@@ -92,7 +92,7 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 
 ### Permissions
 
-- The API function's role gains, on its own user pool only: `AdminCreateUser`, `AdminGetUser`, `AdminDeleteUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminUserGlobalSignOut` and `ListUsers`. It gains `ses:SendEmail` from the environment's SES identity only.
+- The API function's role gains, on its own user pool only: `AdminCreateUser`, `AdminGetUser`, `AdminDeleteUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminUserGlobalSignOut` and `ListUsers`, each with the issue that first needs it. Members (#117) need `ListUsers`, to find an account by user ID, since a pool that signs in by email gives each user a username of its own, and `AdminDeleteUser`. It gains `ses:SendEmail` from the environment's SES identity only.
 - These sit within the permissions boundary (`infra/bootstrap`), which already allows Cognito admin actions on the account's user pools and sending email.
 - The `pnpm admin` script uses the owner's own AWS credentials, like `pnpm invite`, for `AdminAddUserToGroup`, `AdminRemoveUserFromGroup` and `AdminListGroupsForUser`.
 

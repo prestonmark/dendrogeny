@@ -68,6 +68,7 @@ export async function runInvite(options: InviteOptions, deps: InviteDependencies
       treeId: tree.treeId,
       userId: user.userId,
       role: 'owner',
+      email,
     })
     deps.print(`Tree ${tree.treeId}: created "${tree.name}" with ${email} as owner`)
     return
@@ -85,7 +86,7 @@ export async function runInvite(options: InviteOptions, deps: InviteDependencies
         "Changing roles isn't supported yet; nothing was changed.",
     )
   }
-  await deps.memberships.addMembership({ treeId, userId: user.userId, role })
+  await deps.memberships.addMembership({ treeId, userId: user.userId, role, email })
   deps.print(`Tree ${treeId}: added ${email} as ${role}`)
 }
 

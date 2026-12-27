@@ -73,6 +73,8 @@ describe('createTreeWithOwner', () => {
             Item: {
               PK: 'TREE#tree-1',
               SK: 'META',
+              GSI1PK: 'TREES',
+              GSI1SK: 'TREE#tree-1',
               treeId: 'tree-1',
               name: 'Test Tree',
               version: 0,

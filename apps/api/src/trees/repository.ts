@@ -1,4 +1,4 @@
-import type { Membership } from '../members/repository.ts'
+import type { NewMembership } from '../members/repository.ts'
 
 /** A tree's own details, from its META item. */
 export interface Tree {
@@ -18,5 +18,5 @@ export interface TreeRepository {
    * Creates a tree together with its first member, who must be its owner, so a tree never
    * exists without one. Fails if the tree already exists.
    */
-  createTreeWithOwner(tree: Tree, owner: Membership): Promise<void>
+  createTreeWithOwner(tree: Tree, owner: NewMembership): Promise<void>
 }

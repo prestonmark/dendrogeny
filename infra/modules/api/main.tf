@@ -22,6 +22,7 @@ module "function" {
     TABLE_NAME          = var.table_name
     TRANSFERS_BUCKET    = var.transfers_bucket_name
     CLEAR_FUNCTION_NAME = var.clear_function_name
+    USER_POOL_ID        = var.user_pool_id
   }
 }
 
@@ -85,6 +86,23 @@ resource "aws_iam_role_policy" "clear" {
   name   = "start-clears"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.clear.json
+}
+
+# Accounts in the environment's own user pool (ADR 0012): finding one by user ID, for an
+# email, and deleting one left in no tree. Never the group actions: only the `pnpm admin`
+# script can make someone an admin.
+data "aws_iam_policy_document" "accounts" {
+  statement {
+    sid       = "FindAndDeleteAccounts"
+    actions   = ["cognito-idp:ListUsers", "cognito-idp:AdminDeleteUser"]
+    resources = [var.user_pool_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "accounts" {
+  name   = "accounts"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.accounts.json
 }
 
 resource "aws_apigatewayv2_api" "this" {

@@ -114,6 +114,8 @@ module "api" {
   transfers_bucket_arn  = module.transfers.bucket_arn
   clear_function_name   = module.clear.function_name
   clear_function_arn    = module.clear.function_arn
+  user_pool_id          = module.auth.user_pool_id
+  user_pool_arn         = module.auth.user_pool_arn
   issuer                = module.auth.issuer
   audience              = [module.auth.web_client_id]
 }
