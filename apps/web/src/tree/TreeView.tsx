@@ -19,8 +19,8 @@ import type { TreeSearch } from '../router.tsx'
 import {
   BOX_HEIGHT,
   BOX_WIDTH,
-  boxCentre,
-  centredOn,
+  boxCenter,
+  centeredOn,
   connectorLook,
   DASHES,
   fitName,
@@ -43,11 +43,12 @@ import {
   type TreeIndex,
   type TreeLayout,
 } from './layout.ts'
+import { LINK } from '../ui.tsx'
 import { outlineOf, type OutlinePerson } from './outline.ts'
 
 /**
- * The tree view (ADR 0010, #85): the layout drawn in SVG, centred on one person. Tapping
- * someone recentres on them; d3-zoom handles dragging, pinching and the wheel, and reports a
+ * The tree view (ADR 0010, #85): the layout drawn in SVG, centered on one person. Tapping
+ * someone recenters on them; d3-zoom handles dragging, pinching and the wheel, and reports a
  * transform that React applies. Loaded on its own, so d3 is only downloaded with the tree.
  */
 
@@ -135,8 +136,8 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     else behaviour.scaleBy(selection, factor)
   }
 
-  const centre = () => {
-    moveView(centredOn({ x: 0, y: 0 }, sizeRef.current, 1), true)
+  const center = () => {
+    moveView(centeredOn({ x: 0, y: 0 }, sizeRef.current, 1), true)
   }
 
   // Gestures: d3-zoom keeps the transform on the element and reports each change.
@@ -171,7 +172,7 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     }
   }, [])
 
-  // The view's size: when it changes, the point at its centre stays there.
+  // The view's size: when it changes, the point at its center stays there.
   useLayoutEffect(() => {
     const frame = frameRef.current
     const svg = svgRef.current
@@ -200,7 +201,7 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     }
   }, [moveView])
 
-  // Recentring: the person tapped glides from where they were to the middle.
+  // Recentering: the person tapped glides from where they were to the middle.
   const shown = useRef<{ focusId: string; layout: TreeLayout } | undefined>(undefined)
   const refocus = useRef(false)
   useLayoutEffect(() => {
@@ -209,10 +210,10 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     const svg = svgRef.current
     if (!svg || !before || before.focusId === focusId) return
     const now = zoomTransform(svg)
-    const target = centredOn({ x: 0, y: 0 }, sizeRef.current, now.k)
+    const target = centeredOn({ x: 0, y: 0 }, sizeRef.current, now.k)
     const was = before.layout.boxes.find((box) => box.kind === 'person' && box.personId === focusId)
     if (was) {
-      const from = boxCentre(was)
+      const from = boxCenter(was)
       moveView({ x: now.x + now.k * from.x, y: now.y + now.k * from.y, k: now.k }, false)
       moveView(target, true)
     } else {
@@ -224,7 +225,7 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     }
   }, [focusId, layout, moveView])
 
-  // The one tab stop in the tree: the centre, until the arrow keys move it.
+  // The one tab stop in the tree: the center, until the arrow keys move it.
   const [active, setActive] = useState({ focusId, key: FOCUS_KEY })
   const activeKey =
     active.focusId === focusId &&
@@ -255,12 +256,16 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
   const mixed = new Set([...linksTo].filter(([, kinds]) => kinds.size > 1).map(([child]) => child))
   const focusPerson = people.get(focusId)
 
-  const recentre = (personId: string) => {
+  const recenter = (personId: string) => {
     void navigate({
       to: '/trees/$treeId',
       params: { treeId },
       search: { ...search, person: personId },
     })
+  }
+
+  const openPage = (personId: string) => {
+    void navigate({ to: '/trees/$treeId/people/$personId', params: { treeId, personId } })
   }
 
   const more = (change: { up: number } | { down: number }) => {
@@ -278,7 +283,7 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
     const { width, height } = sizeRef.current
     if (!svg || width === 0 || height === 0) return
     const now = zoomTransform(svg)
-    const at = boxCentre(box)
+    const at = boxCenter(box)
     const x = now.x + now.k * at.x
     const y = now.y + now.k * at.y
     const halfX = (BOX_WIDTH / 2) * now.k + MARGIN
@@ -300,22 +305,23 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
       reveal(target)
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      void navigate({
-        to: '/trees/$treeId/people/$personId',
-        params: { treeId, personId: box.personId },
-      })
+      openPage(box.personId)
     } else if (event.key === ' ') {
       event.preventDefault()
       if (box.personId === focusId) return
       refocus.current = true
-      recentre(box.personId)
+      recenter(box.personId)
     }
   }
 
+  /** Tapping the person in the center opens their page; tapping anyone else centers them. */
   const onClick = (event: MouseEvent<SVGGElement>, box: PersonBox) => {
-    if (box.personId === focusId) return
+    if (box.personId === focusId) {
+      openPage(box.personId)
+      return
+    }
     refocus.current = document.activeElement === event.currentTarget
-    recentre(box.personId)
+    recenter(box.personId)
   }
 
   const outline = outlineOf(layout)
@@ -348,7 +354,7 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
         <svg
           ref={svgRef}
           role="group"
-          aria-label={`Family tree centred on ${focusPerson?.name || 'No name recorded'}`}
+          aria-label={`Family tree centered on ${focusPerson?.name || 'No name recorded'}`}
           aria-describedby={instructions}
           className="block h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
         >
@@ -414,16 +420,24 @@ export default function TreeView({ treeId, graph, focusId, up, down }: TreeViewP
           >
             −
           </ToolButton>
-          <ToolButton label="Centre the tree" onClick={centre}>
-            Centre
+          <ToolButton label="Center the tree" onClick={center}>
+            Center
           </ToolButton>
         </div>
       </div>
 
+      <Link
+        to="/trees/$treeId/people/$personId"
+        params={{ treeId, personId: focusId }}
+        className={`${LINK} self-start`}
+      >
+        {focusPerson?.name ? `Open ${focusPerson.name}'s page` : "Open this person's page"}
+      </Link>
+
       <p id={instructions} className="text-sm text-quiet">
-        Tap someone to centre the tree on them, and drag or pinch to move around. With a keyboard,
-        the arrow keys move between relatives, Space centres the tree on the person selected and
-        Enter opens their page.
+        Tap someone to center the tree on them, and tap them again to open their page. Drag or pinch
+        to move around. With a keyboard, the arrow keys move between relatives, Space centers the
+        tree on the person selected and Enter opens their page.
       </p>
 
       {outline && (
@@ -484,7 +498,7 @@ function PersonBoxView({
   onKeyDown: (event: KeyboardEvent<SVGGElement>) => void
   onClick: (event: MouseEvent<SVGGElement>) => void
 }) {
-  const { x, y } = boxCentre(box)
+  const { x, y } = boxCenter(box)
   const left = x - BOX_WIDTH / 2
   const top = y - BOX_HEIGHT / 2
   const label = describe(person)
@@ -542,7 +556,7 @@ function PersonBoxView({
 const NAME_LINE = { height: 17, size: 14 }
 const YEARS_LINE = { height: 15, size: 12 }
 
-/** The lines of text in a box, centred on `y`: up to two of name and two of life years. */
+/** The lines of text in a box, centered on `y`: up to two of name and two of life years. */
 function boxLines(person: TreeGraphPerson | undefined, y: number) {
   const name = person?.name ?? ''
   const years = person && lifeYears(person)
@@ -570,7 +584,7 @@ function boxLines(person: TreeGraphPerson | undefined, y: number) {
 }
 
 function MissingParent({ box }: { box: LayoutBox }) {
-  const { x, y } = boxCentre(box)
+  const { x, y } = boxCenter(box)
   return (
     <g data-missing-parent="" aria-hidden="true">
       <rect
@@ -619,8 +633,8 @@ function Line({
     const from = byKey.get(connector.from)
     const to = byKey.get(connector.to)
     if (!from || !to) return null
-    const a = boxCentre(from)
-    const b = boxCentre(to)
+    const a = boxCenter(from)
+    const b = boxCenter(to)
     const [left, right] = a.x < b.x ? [a, b] : [b, a]
     // Next to each other, or ancestors (whose row has no one else between them), a straight
     // line; further apart in a row with others between, a bracket below those boxes, so it
@@ -635,8 +649,8 @@ function Line({
   const parent = byKey.get(connector.parent)
   const child = byKey.get(connector.child)
   if (!parent || !child) return null
-  const p = boxCentre(parent)
-  const c = boxCentre(child)
+  const p = boxCenter(parent)
+  const c = boxCenter(child)
   const look = connectorLook(connector.relationship)
   // When a child's links differ, such as birth and adopted, each parent's line meets the child
   // a little to its own side, so both patterns stay visible all the way down.

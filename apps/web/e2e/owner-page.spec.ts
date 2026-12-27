@@ -34,7 +34,7 @@ test('the owner imports a GEDCOM file, downloads it again, and clears the tree',
   await test.step('the tree shows what was imported', async () => {
     await page.getByRole('link', { name: TREE.name, exact: true }).click()
     await expect(heading(page, 'Family tree')).toBeVisible()
-    await expect(page.getByRole('group', { name: /^Family tree centred on/ })).toBeVisible()
+    await expect(page.getByRole('group', { name: /^Family tree centered on/ })).toBeVisible()
   })
 
   await test.step('download the tree as a GEDCOM file', async () => {

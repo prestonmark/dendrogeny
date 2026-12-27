@@ -13,9 +13,9 @@ test('a member opens a person from the tree, follows a family link and says "Thi
 }) => {
   await signInAs(page, 'viewer')
 
-  await test.step('Enter on the centre of the tree opens their page', async () => {
+  await test.step('Enter on the center of the tree opens their page', async () => {
     await page.goto(`/trees/${TREE.treeId}?person=${ids.get('Silas Quillfeather') ?? ''}`)
-    const tree = page.getByRole('group', { name: /^Family tree centred on/ })
+    const tree = page.getByRole('group', { name: /^Family tree centered on/ })
     await tree.locator('[aria-current="true"]').focus()
     await page.keyboard.press('Enter')
     await expect(heading(page, 'Silas Quillfeather')).toBeVisible()

@@ -12,7 +12,7 @@ const route = getRouteApi('/_app/trees/$treeId/')
 const loadTreeView = () => import('../tree/TreeView.tsx')
 const TreeView = lazy(loadTreeView)
 
-/** The tree view, centred on the person in the address, you, or the home person (#85). */
+/** The tree view, centered on the person in the address, you, or the home person (#85). */
 export function TreePage() {
   usePageTitle('Family tree')
   const { tree, graph } = useTree()

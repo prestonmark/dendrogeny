@@ -24,7 +24,7 @@ What shapes it:
 | Address                                 | Page                                         | Issue |
 | --------------------------------------- | -------------------------------------------- | ----- |
 | `/`                                     | Your trees; straight to the tree if only one | #81   |
-| `/trees/<treeId>?person=<id>&up=&down=` | Tree view, centred on a person               | #85   |
+| `/trees/<treeId>?person=<id>&up=&down=` | Tree view, centered on a person              | #85   |
 | `/trees/<treeId>/people/<id>`           | Person page                                  | #86   |
 | `/trees/<treeId>/people/<id>/edit`      | Edit a person                                | #90   |
 | `/trees/<treeId>/people/new?…`          | Add the first person, or a relative          | #89   |
@@ -66,10 +66,10 @@ What shapes it:
 
 - **Our own layout, as pure functions** (#84), not `d3-hierarchy`, which the project's first plan named. An hourglass of ancestors and descendants, with partners beside each person, several partner families, children in more than one family, and cousins who married, isn't one hierarchy. Pure functions with no React or DOM can be tested on their own, as the domain code is. They return boxes and connectors with positions. Several partners are ordered by marriage year, then file order, so the graph gives each family its marriage `year` and lists families in file order (by the number in their GEDCOM ID, then those added since).
 - **React draws it in SVG.** At 3 generations up and 2 down there are tens of boxes, or a few hundred with "more generations", which SVG handles well and keeps sharp at any zoom.
-- **[d3-zoom](https://d3js.org/d3-zoom) handles gestures only**: pinch, drag, wheel and double-tap, which are fiddly to get right on touch screens. It reports a transform; React applies it. On-screen buttons zoom and recentre too.
+- **[d3-zoom](https://d3js.org/d3-zoom) handles gestures only**: pinch, drag, wheel and double-tap, which are fiddly to get right on touch screens. It reports a transform; React applies it. On-screen buttons zoom and recenter too.
 - **Keyboard:** the focused person's box is the one tab stop in the tree. Arrow keys move to a parent, child or partner, and Enter opens the person page. A visually hidden outline of the people shown, as nested lists, gives screen readers the same information.
 - Boxes show the display name and life years from the graph. Adopted, step and foster links are drawn with dashed or dotted lines **and** labelled, not told apart by colour alone.
-- **It opens on** the person in the address, then the member's own person ("This is me"), then the tree's home person, then the first person in the graph (#85). It opens, and the Centre button returns, at the usual size with that person in the middle, so boxes stay readable on a phone; dragging, pinching and the zoom buttons show more. Tapping someone pushes a new address, so Back undoes it, and they glide to the middle unless the device asks for reduced motion. "More generations" replaces the address instead, up to 10 each way.
+- **It opens on** the person in the address, then the member's own person ("This is me"), then the tree's home person, then the first person in the graph (#85). It opens, and the Center button returns, at the usual size with that person in the middle, so boxes stay readable on a phone; dragging, pinching and the zoom buttons show more. Tapping someone pushes a new address, so Back undoes it, and they glide to the middle unless the device asks for reduced motion. "More generations" replaces the address instead, up to 10 each way.
 - **Names and life years wrap** onto up to two lines each, and only what doesn't fit is cut with "…". A box's visible text then matches its accessible name (WCAG 2.5.3, which axe checks in the end-to-end tests).
 - **The drawing and d3 are their own chunk** (about 22 KB gzipped), fetched while the graph loads, so other pages don't download them.
 - **Saving as an image** (#93) writes the SVG with presentation attributes and a system font stack instead of CSS classes, so the file looks the same on its own. **Printing** uses a print style sheet.
@@ -93,7 +93,7 @@ The aim is WCAG 2.2 level AA.
 - **Keyboard**: everything works with it, with a visible focus ring and no keyboard traps.
 - **Text** meets AA contrast, and nothing relies on colour alone.
 - **Labels**: every control has a visible label or an accessible name, and the search box follows the ARIA combobox pattern.
-- **Motion**: animation, such as recentring the tree, is skipped when the system asks for reduced motion.
+- **Motion**: animation, such as recentering the tree, is skipped when the system asks for reduced motion.
 - **Loading and errors** are announced through a live region.
 - English only, with dates shown as written or as `packages/domain` formats them.
 

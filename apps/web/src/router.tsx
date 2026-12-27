@@ -25,7 +25,7 @@ import { TreePage } from './trees/TreePage.tsx'
 const personParam = recordIdSchema.optional().catch(undefined)
 
 export const treeSearchSchema = z.object({
-  /** The person the tree is centred on. */
+  /** The person the tree is centered on. */
   person: personParam,
   /** Generations shown above and below them (#85). */
   up: z.number().int().min(1).max(10).optional().catch(undefined),
