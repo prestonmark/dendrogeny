@@ -75,6 +75,9 @@ export function createDynamoTreeRepository({
                 Item: {
                   PK: `TREE#${tree.treeId}`,
                   SK: 'META',
+                  // The admin lists every tree from the index (ADR 0012).
+                  GSI1PK: 'TREES',
+                  GSI1SK: `TREE#${tree.treeId}`,
                   treeId: tree.treeId,
                   name: tree.name,
                   version: 0,

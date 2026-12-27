@@ -1,6 +1,7 @@
 import type { Me } from '@dendrogeny/domain'
 import { Hono, type ErrorHandler } from 'hono'
 import { compress } from 'hono/compress'
+import type { AccountDirectory } from './accounts/directory.ts'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
 import { changeRoutes } from './changes/route.ts'
 import type { ClearRepository } from './clear/repository.ts'
@@ -15,6 +16,7 @@ import type { UploadSigner } from './imports/uploads.ts'
 import { linkRoutes } from './links/route.ts'
 import type { PersonLinkRepository } from './links/repository.ts'
 import type { MembershipRepository } from './members/repository.ts'
+import { memberRoutes } from './members/routes.ts'
 import type { RecordRepository } from './records/repository.ts'
 import { recordRoutes } from './records/routes.ts'
 import type { TreeRepository } from './trees/repository.ts'
@@ -34,6 +36,8 @@ export interface AppDependencies {
   clearStarter: ClearStarter
   /** The tree's home person and each member's own person. */
   links: PersonLinkRepository
+  /** Sign-in accounts: emails for new owners, and deleting accounts left in no tree. */
+  accounts: AccountDirectory
   /** How to read the verified token claims; differs between Lambda and a local server. */
   getClaims: ClaimsReader
 }
@@ -55,6 +59,7 @@ function apiRoutes({
   clears,
   clearStarter,
   links,
+  accounts,
   getClaims,
 }: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
@@ -78,7 +83,16 @@ function apiRoutes({
 
   api.get('/me', async (c) => {
     const userId = c.var.userId
-    const trees = await memberships.listTreesForUser(userId)
+    const [trees] = await Promise.all([
+      memberships.listTreesForUser(userId),
+      // Members show as invited until their first sign-in (ADR 0012). Not worth failing for.
+      memberships.recordFirstSignIn(userId).catch((error: unknown) => {
+        const errorType = error instanceof Error ? error.name : 'unknown'
+        console.warn(
+          JSON.stringify({ level: 'warn', event: 'first_sign_in_not_recorded', errorType }),
+        )
+      }),
+    ])
     trees.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
     const me: Me = { userId, trees }
     return c.json(me)
@@ -87,7 +101,7 @@ function apiRoutes({
   // Creating a tree needs a tree owned already, which the route checks itself (ADR 0011).
   // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>) (ADR 0009); only
   // following a deletion checks for itself, as its tree may have gone.
-  api.route('/', treeRoutes({ trees, memberships, clears, starter: clearStarter }, auth))
+  api.route('/', treeRoutes({ trees, memberships, accounts, clears, starter: clearStarter }, auth))
   api.route('/', graphRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes(records, auth))
@@ -95,6 +109,7 @@ function apiRoutes({
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
   api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))
   api.route('/', linkRoutes(links, auth))
+  api.route('/', memberRoutes({ memberships, accounts }, auth))
 
   return api
 }

@@ -1,24 +1,41 @@
-import { roleSchema, type TreeSummary } from '@dendrogeny/domain'
+import {
+  leavesNoOwner,
+  roleSchema,
+  type Member,
+  type Role,
+  type TreeSummary,
+} from '@dendrogeny/domain'
 import {
   BatchGetCommand,
   GetCommand,
   PutCommand,
   QueryCommand,
+  TransactWriteCommand,
+  UpdateCommand,
   type BatchGetCommandOutput,
   type GetCommandOutput,
   type PutCommandOutput,
   type QueryCommandOutput,
+  type TransactWriteCommandInput,
+  type TransactWriteCommandOutput,
+  type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
-import type { Membership, MembershipRepository } from './repository.ts'
+import {
+  LastOwnerError,
+  NoLongerOwnerError,
+  type MembershipRepository,
+  type NewMembership,
+} from './repository.ts'
 
 /*
  * Items in the main table (ADR 0002):
  *
  *   Member  PK TREE#<treeId>  SK MEMBER#<userId>  GSI1PK USER#<userId>  GSI1SK TREE#<treeId>
- *           treeId, userId, role, createdAt, personId?
- *   Tree    PK TREE#<treeId>  SK META              treeId, name, version, createdAt,
- *           homePersonId?
+ *           treeId, userId, role, createdAt, personId?, email?, invitedAt?, invitedBy?,
+ *           joinedAt? (ADR 0012)
+ *   Tree    PK TREE#<treeId>  SK META              GSI1PK TREES          GSI1SK TREE#<treeId>
+ *           treeId, name, version, createdAt, homePersonId?
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -27,6 +44,8 @@ export interface DocumentClient {
   send(command: QueryCommand): Promise<QueryCommandOutput>
   send(command: BatchGetCommand): Promise<BatchGetCommandOutput>
   send(command: PutCommand): Promise<PutCommandOutput>
+  send(command: UpdateCommand): Promise<UpdateCommandOutput>
+  send(command: TransactWriteCommand): Promise<TransactWriteCommandOutput>
 }
 
 export interface DynamoMembershipOptions {
@@ -41,11 +60,17 @@ export interface DynamoMembershipOptions {
 const BATCH_GET_LIMIT = 100
 const MAX_BATCH_ATTEMPTS = 5
 
+/** Attempts at a role change or removal that lost a race with another change to the tree. */
+const MAX_CHANGE_ATTEMPTS = 5
+
 const memberItemSchema = z.object({
   treeId: z.string().min(1),
   userId: z.string().min(1),
   role: roleSchema,
   personId: z.string().optional(),
+  email: z.string().optional(),
+  invitedAt: z.string().optional(),
+  joinedAt: z.string().optional(),
 })
 
 const treeMetaSchema = z.object({
@@ -60,8 +85,9 @@ type MemberItem = z.infer<typeof memberItemSchema>
 type Key = Record<string, unknown>
 
 /** The stored form of a membership. The tree repository writes it too, for a tree's owner. */
-export function memberItem(membership: Membership, createdAt: Date) {
-  const { treeId, userId, role } = membership
+export function memberItem(membership: NewMembership, createdAt: Date) {
+  const { treeId, userId, role, email, invitedBy, joined } = membership
+  const at = createdAt.toISOString()
   return {
     PK: `TREE#${treeId}`,
     SK: `MEMBER#${userId}`,
@@ -70,9 +96,43 @@ export function memberItem(membership: Membership, createdAt: Date) {
     treeId,
     userId,
     role,
-    createdAt: createdAt.toISOString(),
+    createdAt: at,
+    ...(email !== undefined && { email }),
+    // An email names who was invited; a tree's creator joins without being invited.
+    ...(email !== undefined && joined !== true && { invitedAt: at }),
+    ...(invitedBy !== undefined && { invitedBy }),
+    ...(joined === true && { joinedAt: at }),
   }
 }
+
+/** A stored member as the tree's owners see them. */
+function toMember(item: MemberItem): Member {
+  const { userId, role, email, invitedAt, joinedAt } = item
+  return {
+    userId,
+    ...(email !== undefined && { email }),
+    role,
+    status: joinedAt === undefined ? 'invited' : 'joined',
+    ...(invitedAt !== undefined && { invitedAt }),
+    ...(joinedAt !== undefined && { joinedAt }),
+  }
+}
+
+/** Members by email, then user ID for those without one. */
+function byEmail(a: Member, b: Member): number {
+  if (a.email !== b.email) {
+    if (a.email === undefined) return 1
+    if (b.email === undefined) return -1
+    return a.email < b.email ? -1 : 1
+  }
+  return a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0
+}
+
+const isCancelled = (error: unknown) =>
+  error instanceof Error && error.name === 'TransactionCanceledException'
+
+const isConditionFailure = (error: unknown) =>
+  error instanceof Error && error.name === 'ConditionalCheckFailedException'
 
 /** Exponential backoff with jitter, as DynamoDB recommends for unprocessed keys. */
 function backoff(attempt: number): Promise<void> {
@@ -183,5 +243,134 @@ export function createDynamoMembershipRepository({
         }),
       )
     },
+
+    async listMembers(treeId) {
+      return (await queryTreeMembers(treeId)).map(toMember).sort(byEmail)
+    },
+
+    async changeRole(treeId, userId, role, by) {
+      const target = await changeMembership(treeId, userId, role, by, (key, current) => ({
+        Update: {
+          TableName: tableName,
+          Key: key,
+          UpdateExpression: 'SET #role = :role',
+          ConditionExpression: '#role = :current',
+          ExpressionAttributeNames: { '#role': 'role' },
+          ExpressionAttributeValues: { ':role': role, ':current': current },
+        },
+      }))
+      return target && toMember({ ...target, role })
+    },
+
+    async removeMembership(treeId, userId, by) {
+      const target = await changeMembership(treeId, userId, null, by, (key, current) => ({
+        Delete: {
+          TableName: tableName,
+          Key: key,
+          ConditionExpression: '#role = :current',
+          ExpressionAttributeNames: { '#role': 'role' },
+          ExpressionAttributeValues: { ':current': current },
+        },
+      }))
+      return target !== undefined
+    },
+
+    async recordFirstSignIn(userId) {
+      const unjoined = (await queryMemberships(userId)).filter((item) => !item.joinedAt)
+      const joinedAt = now().toISOString()
+      await Promise.all(
+        unjoined.map(async ({ treeId }) => {
+          try {
+            await client.send(
+              new UpdateCommand({
+                TableName: tableName,
+                Key: { PK: `TREE#${treeId}`, SK: `MEMBER#${userId}` },
+                UpdateExpression: 'SET joinedAt = :joinedAt',
+                ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(joinedAt)',
+                ExpressionAttributeValues: { ':joinedAt': joinedAt },
+              }),
+            )
+          } catch (error) {
+            // Recorded already, by another request, or the membership has just gone.
+            if (!isConditionFailure(error)) throw error
+          }
+        }),
+      )
+    },
+  }
+
+  /** Every member item of a tree, read consistently. */
+  async function queryTreeMembers(treeId: string): Promise<MemberItem[]> {
+    const items: MemberItem[] = []
+    let startKey: Key | undefined
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: 'PK = :tree AND begins_with(SK, :member)',
+          ExpressionAttributeValues: { ':tree': `TREE#${treeId}`, ':member': 'MEMBER#' },
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      for (const item of page.Items ?? []) items.push(memberItemSchema.parse(item))
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
+    return items
+  }
+
+  type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number]
+
+  /**
+   * Changes or removes (`role: null`) one member in a transaction that keeps the tree an owner
+   * and checks `by` is still one, retrying when another change to the tree wins the race.
+   * Answers with the member as they were, or undefined when they aren't one.
+   */
+  async function changeMembership(
+    treeId: string,
+    userId: string,
+    role: Role | null,
+    by: string,
+    write: (key: Key, current: Role) => TransactItem,
+  ): Promise<MemberItem | undefined> {
+    for (let attempt = 1; ; attempt += 1) {
+      const members = await queryTreeMembers(treeId)
+      const target = members.find((member) => member.userId === userId)
+      if (!target) return undefined
+      if (leavesNoOwner(members, { userId, role })) throw new LastOwnerError()
+      const asking = members.find((member) => member.userId === by)
+      // Someone may always leave; anyone else's change needs an owner asking.
+      if (by !== userId && asking?.role !== 'owner') throw new NoLongerOwnerError()
+
+      const memberKey = (id: string) => ({ PK: `TREE#${treeId}`, SK: `MEMBER#${id}` })
+      const stillOwner = (id: string): TransactItem => ({
+        ConditionCheck: {
+          TableName: tableName,
+          Key: memberKey(id),
+          ConditionExpression: '#role = :owner',
+          ExpressionAttributeNames: { '#role': 'role' },
+          ExpressionAttributeValues: { ':owner': 'owner' },
+        },
+      })
+      const items: TransactItem[] = [write(memberKey(userId), target.role)]
+      const checked = new Set([userId])
+      if (by !== userId) {
+        items.push(stillOwner(by))
+        checked.add(by)
+      }
+      // When an owner stops being one, another owner must stay one as it happens.
+      if (target.role === 'owner' && role !== 'owner') {
+        const other = members.find((member) => member.role === 'owner' && member.userId !== userId)
+        if (other && !checked.has(other.userId)) items.push(stillOwner(other.userId))
+      }
+
+      try {
+        await client.send(new TransactWriteCommand({ TransactItems: items }))
+        return target
+      } catch (error) {
+        if (!isCancelled(error) || attempt >= MAX_CHANGE_ATTEMPTS) throw error
+        await wait(attempt)
+      }
+    }
   }
 }

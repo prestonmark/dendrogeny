@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { PutCommand } from '@aws-sdk/lib-dynamodb'
+import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createTestTable } from '../testing/dynamodb.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
@@ -103,5 +103,61 @@ describe('DynamoDB memberships, against DynamoDB Local', () => {
     expect(await memberships.listTreesForUser(userId)).toEqual([
       { treeId: kept.treeId, name: 'Kept', role: 'viewer' },
     ])
+  })
+
+  it('keeps the email, who invited them and when, and lists the members of a tree', async () => {
+    const tree = await newTree()
+    const viewerId = randomUUID()
+    await memberships.addMembership({
+      treeId: tree.treeId,
+      userId: viewerId,
+      role: 'viewer',
+      email: 'viewer@example.com',
+      invitedBy: tree.ownerId,
+    })
+
+    const members = await memberships.listMembers(tree.treeId)
+    expect(members).toHaveLength(2)
+    const viewer = members.find((member) => member.userId === viewerId)
+    expect(viewer).toEqual({
+      userId: viewerId,
+      email: 'viewer@example.com',
+      role: 'viewer',
+      status: 'invited',
+      invitedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown,
+    })
+    // Who invited them is kept for the record, not shown.
+    expect(Object.keys(viewer ?? {})).not.toContain('invitedBy')
+  })
+
+  it("records a member's first sign-in in each of their trees, once", async () => {
+    const userId = randomUUID()
+    const first = await newTree()
+    const second = await newTree()
+    await memberships.addMembership({ treeId: first.treeId, userId, role: 'viewer' })
+    await memberships.addMembership({ treeId: second.treeId, userId, role: 'editor' })
+
+    await memberships.recordFirstSignIn(userId)
+    const joinedAt = async (treeId: string) =>
+      (await memberships.listMembers(treeId)).find((member) => member.userId === userId)
+    const before = await joinedAt(first.treeId)
+    expect(before?.status).toBe('joined')
+    expect((await joinedAt(second.treeId))?.status).toBe('joined')
+
+    await memberships.recordFirstSignIn(userId)
+    expect((await joinedAt(first.treeId))?.joinedAt).toBe(before?.joinedAt)
+  })
+
+  it('lists each new tree in the index of all trees, by its META item', async () => {
+    const tree = await newTree('Indexed')
+    const page = await table.client.send(
+      new QueryCommand({
+        TableName: table.tableName,
+        IndexName: 'GSI1',
+        KeyConditionExpression: 'GSI1PK = :trees AND GSI1SK = :tree',
+        ExpressionAttributeValues: { ':trees': 'TREES', ':tree': `TREE#${tree.treeId}` },
+      }),
+    )
+    expect(page.Items).toEqual([expect.objectContaining({ SK: 'META', name: 'Indexed' })])
   })
 })

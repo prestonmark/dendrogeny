@@ -1,9 +1,11 @@
+import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider'
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { LambdaClient } from '@aws-sdk/client-lambda'
 import { S3Client } from '@aws-sdk/client-s3'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { handle } from '@hono/aws-lambda'
 import { z } from 'zod'
+import { createCognitoAccountDirectory } from './accounts/cognito.ts'
 import { createApp } from './app.ts'
 import { createDynamoClearRepository } from './clear/dynamodb.ts'
 import { createLambdaClearStarter } from './clear/starter.ts'
@@ -34,6 +36,8 @@ const transfersBucket = process.env.TRANSFERS_BUCKET
 if (!transfersBucket) throw new Error('TRANSFERS_BUCKET is not set')
 const clearFunctionName = process.env.CLEAR_FUNCTION_NAME
 if (!clearFunctionName) throw new Error('CLEAR_FUNCTION_NAME is not set')
+const userPoolId = process.env.USER_POOL_ID
+if (!userPoolId) throw new Error('USER_POOL_ID is not set')
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 const s3 = new S3Client({})
@@ -51,6 +55,10 @@ const app = createApp({
     functionName: clearFunctionName,
   }),
   links: createDynamoLinkRepository({ client, tableName }),
+  accounts: createCognitoAccountDirectory({
+    client: new CognitoIdentityProviderClient({}),
+    userPoolId,
+  }),
   getClaims: (c) =>
     claimsFromRequestContext((c.env as { requestContext?: unknown } | undefined)?.requestContext),
 })

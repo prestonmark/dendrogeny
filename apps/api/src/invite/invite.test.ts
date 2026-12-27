@@ -1,6 +1,6 @@
 import type { Role } from '@dendrogeny/domain'
 import { describe, expect, it, vi } from 'vitest'
-import type { Membership } from '../members/repository.ts'
+import type { Membership, NewMembership } from '../members/repository.ts'
 import type { Tree } from '../trees/repository.ts'
 import type { InviteOptions } from './args.ts'
 import { InviteError, runInvite, type InviteDependencies, type UserAccount } from './invite.ts'
@@ -51,8 +51,10 @@ function fakes(world: World = {}) {
         calls.push(`getTree ${treeId}`)
         return Promise.resolve(trees.find((tree) => tree.treeId === treeId))
       }),
-      createTreeWithOwner: vi.fn((tree: Tree, owner: Membership) => {
-        calls.push(`createTreeWithOwner ${tree.treeId} ${owner.userId} ${owner.role}`)
+      createTreeWithOwner: vi.fn((tree: Tree, owner: NewMembership) => {
+        calls.push(
+          `createTreeWithOwner ${tree.treeId} ${owner.userId} ${owner.role} ${owner.email ?? '-'}`,
+        )
         trees.push(tree)
         memberships.push(owner)
         return Promise.resolve()
@@ -64,8 +66,14 @@ function fakes(world: World = {}) {
         return Promise.resolve(memberships.find((m) => m.treeId === treeId && m.userId === userId))
       }),
       listTreesForUser: vi.fn(() => Promise.reject(new Error('not used'))),
-      addMembership: vi.fn((membership: Membership) => {
-        calls.push(`addMembership ${membership.treeId} ${membership.userId} ${membership.role}`)
+      listMembers: vi.fn(() => Promise.reject(new Error('not used'))),
+      changeRole: vi.fn(() => Promise.reject(new Error('not used'))),
+      removeMembership: vi.fn(() => Promise.reject(new Error('not used'))),
+      recordFirstSignIn: vi.fn(() => Promise.reject(new Error('not used'))),
+      addMembership: vi.fn((membership: NewMembership) => {
+        calls.push(
+          `addMembership ${membership.treeId} ${membership.userId} ${membership.role} ${membership.email ?? '-'}`,
+        )
         memberships.push(membership)
         return Promise.resolve()
       }),
@@ -102,11 +110,13 @@ describe('runInvite in an empty environment', () => {
 
     expect(writes(calls)).toEqual([
       `createUser ${EMAIL}`,
-      `createTreeWithOwner ${NEW_TREE_ID} new-user-id owner`,
+      `createTreeWithOwner ${NEW_TREE_ID} new-user-id owner ${EMAIL}`,
     ])
     expect(calls[0]).toBe('findUserPoolId dendrogeny-dev-users')
     expect(trees).toEqual([{ treeId: NEW_TREE_ID, name: 'Test Tree 1' }])
-    expect(memberships).toEqual([{ treeId: NEW_TREE_ID, userId: 'new-user-id', role: 'owner' }])
+    expect(memberships).toEqual([
+      { treeId: NEW_TREE_ID, userId: 'new-user-id', role: 'owner', email: EMAIL },
+    ])
   })
 
   it('needs a tree name, and changes nothing without one', async () => {
@@ -129,7 +139,7 @@ describe('runInvite choosing a tree', () => {
     await runInvite(options({ role: 'viewer' }), deps)
     expect(writes(calls)).toEqual([
       `createUser ${EMAIL}`,
-      'addMembership tree-1 new-user-id viewer',
+      'addMembership tree-1 new-user-id viewer person@example.com',
     ])
   })
 
@@ -151,7 +161,7 @@ describe('runInvite choosing a tree', () => {
     await runInvite(options({ role: 'editor', treeId: 'tree-2' }), deps)
     expect(writes(calls)).toEqual([
       `createUser ${EMAIL}`,
-      'addMembership tree-2 new-user-id editor',
+      'addMembership tree-2 new-user-id editor person@example.com',
     ])
   })
 
@@ -168,7 +178,7 @@ describe('runInvite for someone already known', () => {
   it('reuses an existing Cognito user', async () => {
     const { deps, calls } = fakes({ trees: [EXISTING_TREE], users: [existingUser] })
     await runInvite(options({ role: 'viewer' }), deps)
-    expect(writes(calls)).toEqual(['addMembership tree-1 user-9 viewer'])
+    expect(writes(calls)).toEqual(['addMembership tree-1 user-9 viewer person@example.com'])
   })
 
   it('changes nothing when run again with the same role', async () => {
@@ -210,7 +220,7 @@ describe('runInvite for prod', () => {
     expect(calls[1]).toBe('findUserPoolId dendrogeny-prod-users')
     expect(writes(calls)).toEqual([
       `createUser ${EMAIL}`,
-      'addMembership tree-1 new-user-id viewer',
+      'addMembership tree-1 new-user-id viewer person@example.com',
     ])
   })
 
