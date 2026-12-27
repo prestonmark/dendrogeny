@@ -17,7 +17,7 @@ export type ClearOutcome = 'done' | 'failed' | 'skipped'
 /**
  * Clears one tree for its running job (ADR 0009): deletes every person, family, source,
  * record kept raw and import job, then finishes the job, freeing the tree and increasing its
- * version once. It stops before the function's timeout, and any failure fails the job, so the
+ * version once. A deletion (#109) then removes the tree's members and the tree itself. It stops before the function's timeout, and any failure fails the job, so the
  * tree is never left held. A job that isn't running, or is past its timeout, is skipped.
  *
  * Logs hold only IDs, counts, codes, durations and error types.
@@ -45,8 +45,14 @@ export async function runClear(
 
   try {
     const deleted = await records.deleteAll(treeId, { stopAt: clearStopAt(job) })
-    await clears.finish(treeId, clearId, deleted, now())
-    log('clear_done', { deleted, durationMs: now().getTime() - began.getTime() })
+    const durationMs = () => now().getTime() - began.getTime()
+    if (job.deletesTree) {
+      await clears.finishDeletion(treeId, clearId, deleted, now())
+      log('tree_deleted', { deleted, durationMs: durationMs() })
+    } else {
+      await clears.finish(treeId, clearId, deleted, now())
+      log('clear_done', { deleted, durationMs: durationMs() })
+    }
     return 'done'
   } catch (error) {
     const failure: ClearFailure =

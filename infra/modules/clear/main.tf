@@ -29,12 +29,14 @@ resource "aws_lambda_function_event_invoke_config" "this" {
   maximum_retry_attempts       = 2
 }
 
-# Reads jobs, lists and deletes the tree's items, and finishes the job in a transaction; no
-# table management or scans.
+# Reads jobs, lists and deletes the tree's items, and finishes the job in a transaction; a
+# deletion's transaction also deletes the tree's META and members (#109). No table management
+# or scans.
 data "aws_iam_policy_document" "table" {
   statement {
     actions = [
       "dynamodb:BatchWriteItem",
+      "dynamodb:DeleteItem",
       "dynamodb:GetItem",
       "dynamodb:Query",
       "dynamodb:UpdateItem",

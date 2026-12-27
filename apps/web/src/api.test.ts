@@ -178,6 +178,52 @@ describe('startClear and fetchClear', () => {
   })
 })
 
+describe('createTree', () => {
+  it('posts the name and returns the new tree, owned by the caller', async () => {
+    const created = { treeId: TREE, name: 'Scenario tree', role: 'owner' }
+    const fetchFn = fakeFetch(Response.json(created, { status: 201 }))
+    expect(await createApi(fetchFn).createTree('token-1', 'Scenario tree')).toEqual(created)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe('/api/trees')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"name":"Scenario tree"}')
+  })
+
+  it("fails with the API's error code, such as the limit on trees", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'tree_limit' }, { status: 409 }))
+    await expect(createApi(fetchFn).createTree('token-1', 'Scenario tree')).rejects.toMatchObject({
+      status: 409,
+      code: 'tree_limit',
+    })
+  })
+})
+
+describe('startDeletion and fetchDeletion', () => {
+  const running = { id: JOB, state: 'running', startedAt: '2026-12-26T10:00:00.000Z' }
+
+  it('posts the typed name as confirmation and returns the running job', async () => {
+    const fetchFn = fakeFetch(Response.json(running, { status: 202 }))
+    expect(await createApi(fetchFn).startDeletion('token-1', TREE, 'Ash Family')).toEqual(running)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/deletions`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"confirm":"Ash Family"}')
+  })
+
+  it("reads a deletion's state", async () => {
+    const fetchFn = fakeFetch(Response.json(running))
+    expect(await createApi(fetchFn).fetchDeletion('token-1', TREE, JOB)).toEqual(running)
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/deletions/${JOB}`)
+  })
+
+  it("fails with the API's error code, such as for the only tree owned", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'last_owned_tree' }, { status: 409 }))
+    await expect(
+      createApi(fetchFn).startDeletion('token-1', TREE, 'Ash Family'),
+    ).rejects.toMatchObject({ status: 409, code: 'last_owned_tree' })
+  })
+})
+
 describe('fetchGraph', () => {
   const graph: TreeGraph = {
     treeVersion: 7,

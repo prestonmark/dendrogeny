@@ -44,6 +44,7 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
   const { signOut } = useSession()
   const me = useMe()
   const severalTrees = (me.data?.trees.length ?? 0) > 1
+  const ownsATree = me.data?.trees.some((each) => each.role === 'owner') ?? false
 
   const close = () => {
     setOpen(false)
@@ -91,6 +92,13 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
                   className={menuItem}
                 >
                   Manage this tree
+                </Link>
+              </li>
+            )}
+            {ownsATree && (
+              <li>
+                <Link to="/trees/new" onClick={close} className={menuItem}>
+                  Create a tree
                 </Link>
               </li>
             )}

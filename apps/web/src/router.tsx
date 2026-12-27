@@ -68,6 +68,12 @@ const treeListRoute = createRoute({
   component: TreeListPage,
 })
 
+const createTreeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/trees/new',
+  component: lazyRouteComponent(() => import('./trees/CreateTreePage.tsx'), 'CreateTreePage'),
+})
+
 const treeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/trees/$treeId',
@@ -112,6 +118,7 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     callbackRoute,
     treeListRoute,
+    createTreeRoute,
     treeRoute.addChildren([
       treePageRoute,
       addPersonRoute,
@@ -138,5 +145,7 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     /** The person just added, for the tree page's notice (#89). */
     addedPersonId?: string
+    /** The name of the tree just deleted, for the tree list's notice (#109). */
+    deletedTreeName?: string
   }
 }

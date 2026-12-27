@@ -22,23 +22,26 @@ Most edits change more than one record. Adding a child creates a person and crea
 
 Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use the shared `requireRole` middleware, which answers 403 for a non-member whether or not the tree exists.
 
-| Route                                 | Role   | Does                                                          |
-| ------------------------------------- | ------ | ------------------------------------------------------------- |
-| `GET /api/health`                     | none   | Liveness check, the only route open without signing in        |
-| `GET /api/me`                         | any    | The caller's user ID and trees (exists)                       |
-| `GET /api/trees/:treeId/graph`        | viewer | Compact copy of every person and family (#58)                 |
-| `GET /api/trees/:treeId/people/:id`   | viewer | One full person (#59)                                         |
-| `GET /api/trees/:treeId/families/:id` | viewer | One full family (#59)                                         |
-| `GET /api/trees/:treeId/sources/:id`  | viewer | One full source (#59)                                         |
-| `GET /api/trees/:treeId/sources`      | viewer | Every source's ID and title, for choosing a citation (#59)    |
-| `POST /api/trees/:treeId/changes`     | editor | Creates, updates and deletes, applied atomically (#60)        |
-| `POST /api/trees/:treeId/imports`     | owner  | Starts an import and returns an upload link (#61)             |
-| `GET /api/trees/:treeId/imports/:id`  | owner  | An import's state and report (#61)                            |
-| `POST /api/trees/:treeId/exports`     | viewer | Writes a GEDCOM file and returns a download link (#64)        |
-| `POST /api/trees/:treeId/clears`      | owner  | Starts deleting every person, family, source and import (#63) |
-| `GET /api/trees/:treeId/clears/:id`   | owner  | A clear's state and counts (#63)                              |
-| `PUT /api/trees/:treeId/home-person`  | owner  | Sets or clears the tree's home person (#83, ADR 0010)         |
-| `PUT /api/trees/:treeId/my-person`    | viewer | Sets or clears the caller's own person (#83, ADR 0010)        |
+| Route                                  | Role                     | Does                                                          |
+| -------------------------------------- | ------------------------ | ------------------------------------------------------------- |
+| `GET /api/health`                      | none                     | Liveness check, the only route open without signing in        |
+| `GET /api/me`                          | any                      | The caller's user ID and trees (exists)                       |
+| `GET /api/trees/:treeId/graph`         | viewer                   | Compact copy of every person and family (#58)                 |
+| `GET /api/trees/:treeId/people/:id`    | viewer                   | One full person (#59)                                         |
+| `GET /api/trees/:treeId/families/:id`  | viewer                   | One full family (#59)                                         |
+| `GET /api/trees/:treeId/sources/:id`   | viewer                   | One full source (#59)                                         |
+| `GET /api/trees/:treeId/sources`       | viewer                   | Every source's ID and title, for choosing a citation (#59)    |
+| `POST /api/trees/:treeId/changes`      | editor                   | Creates, updates and deletes, applied atomically (#60)        |
+| `POST /api/trees/:treeId/imports`      | owner                    | Starts an import and returns an upload link (#61)             |
+| `GET /api/trees/:treeId/imports/:id`   | owner                    | An import's state and report (#61)                            |
+| `POST /api/trees/:treeId/exports`      | viewer                   | Writes a GEDCOM file and returns a download link (#64)        |
+| `POST /api/trees/:treeId/clears`       | owner                    | Starts deleting every person, family, source and import (#63) |
+| `GET /api/trees/:treeId/clears/:id`    | owner                    | A clear's state and counts (#63)                              |
+| `PUT /api/trees/:treeId/home-person`   | owner                    | Sets or clears the tree's home person (#83, ADR 0010)         |
+| `PUT /api/trees/:treeId/my-person`     | viewer                   | Sets or clears the caller's own person (#83, ADR 0010)        |
+| `POST /api/trees`                      | owner of any tree        | Creates a tree owned by the caller (#109, ADR 0011)           |
+| `POST /api/trees/:treeId/deletions`    | owner                    | Starts deleting the whole tree (#109, ADR 0011)               |
+| `GET /api/trees/:treeId/deletions/:id` | owner, or who started it | A deletion's state and counts (#109, ADR 0011)                |
 
 Roles are ordered: an owner can do everything an editor can, and an editor everything a viewer can. Any member may export, because members can already see everything. Member management (Milestone 5) and tree settings such as the home person (Milestone 4) will follow the same pattern.
 

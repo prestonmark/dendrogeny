@@ -153,3 +153,11 @@ export {
   type ClearTreeRequest,
 } from './clear.ts'
 export { exportResponseSchema, type ExportResponse } from './exports.ts'
+export {
+  MAX_OWNED_TREES,
+  MAX_TREE_NAME_LENGTH,
+  createTreeRequestSchema,
+  deleteTreeRequestSchema,
+  type CreateTreeRequest,
+  type DeleteTreeRequest,
+} from './trees.ts'

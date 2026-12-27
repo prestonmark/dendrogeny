@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import type { Me } from '@dendrogeny/domain'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
-import { graphKey } from '../shell/queries.ts'
+import { graphKey, meKey, useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Status } from '../ui.tsx'
@@ -10,13 +11,18 @@ import { Status } from '../ui.tsx'
 // Only owners use it, so other members never download it (ADR 0010).
 const ManageTree = lazy(() => import('./ManageTree.tsx'))
 
-/** The owner's page for importing, exporting and clearing the tree (#65). */
+/** The owner's page for importing, exporting, clearing and deleting the tree (#65, #109). */
 export function ManagePage() {
   usePageTitle('Manage')
   const { tree } = useTree()
   const { api } = useServices()
   const { user } = useSession()
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const me = useMe()
+  const ownsAnotherTree =
+    (me.data?.trees ?? []).filter((each) => each.role === 'owner' && each.treeId !== tree.treeId)
+      .length > 0
 
   if (tree.role !== 'owner') {
     return (
@@ -42,6 +48,20 @@ export function ManagePage() {
         onTreeChanged={() =>
           void queryClient.invalidateQueries({ queryKey: graphKey(tree.treeId) })
         }
+        ownsAnotherTree={ownsAnotherTree}
+        onTreeDeleted={() => {
+          void (async () => {
+            // Leave the tree first, so its pages don't show it missing on the way out.
+            await navigate({ to: '/', state: { deletedTreeName: tree.name } })
+            queryClient.setQueryData<Me>(
+              meKey,
+              (old) =>
+                old && { ...old, trees: old.trees.filter((each) => each.treeId !== tree.treeId) },
+            )
+            queryClient.removeQueries({ queryKey: graphKey(tree.treeId) })
+            void queryClient.invalidateQueries({ queryKey: meKey })
+          })()
+        }}
       />
     </Suspense>
   )

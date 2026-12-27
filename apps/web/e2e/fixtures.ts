@@ -101,3 +101,21 @@ export async function setMyPerson(request: APIRequestContext, role: Role, person
   })
   expect(response.status()).toBe(200)
 }
+
+/**
+ * Deletes every tree the local owner has created besides the sample tree, so specs that
+ * create trees leave the owner with one, as other specs expect.
+ */
+export async function deleteCreatedTrees(request: APIRequestContext) {
+  const owner = { 'x-test-user': USERS.owner }
+  const me = await request.get(`${API_URL}/api/me`, { headers: owner })
+  const { trees } = (await me.json()) as { trees: { treeId: string; name: string }[] }
+  for (const tree of trees.filter((each) => each.treeId !== TREE.treeId)) {
+    // The local server deletes within the request.
+    const response = await request.post(`${API_URL}/api/trees/${tree.treeId}/deletions`, {
+      headers: owner,
+      data: { confirm: tree.name },
+    })
+    expect(response.status()).toBe(202)
+  }
+}

@@ -9,6 +9,7 @@ import {
   personSchema,
   sourceSchema,
   startImportResponseSchema,
+  treeSummarySchema,
   type Change,
   type ChangesResponse,
   type ClearJob,
@@ -21,6 +22,7 @@ import {
   type PersonLink,
   type Source,
   type StartImportResponse,
+  type TreeSummary,
   treeGraphSchema,
   type TreeGraph,
 } from '@dendrogeny/domain'
@@ -67,6 +69,12 @@ export interface Api {
   setMyPerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
   /** Sets the tree's home person, or clears it with null. Owners only. */
   setHomePerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
+  /** Creates a tree owned by the caller, who must own one already (ADR 0011). */
+  createTree(accessToken: string, name: string): Promise<TreeSummary>
+  /** Starts deleting the tree, confirmed with its exact name. */
+  startDeletion(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
+  /** Follows a deletion, which the person who started it may do after the tree has gone. */
+  fetchDeletion(accessToken: string, treeId: string, deletionId: string): Promise<ClearJob>
   /** Creates, updates and deletes records, all together or not at all (ADR 0009). */
   saveChanges(accessToken: string, treeId: string, changes: Change[]): Promise<ChangesResponse>
 }
@@ -183,6 +191,22 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         method: 'PUT',
         body: { personId },
       }),
+
+    createTree: (accessToken, name) =>
+      call('/api/trees', accessToken, treeSummarySchema, { method: 'POST', body: { name } }),
+
+    startDeletion: (accessToken, treeId, confirm) =>
+      call(treePath(treeId, 'deletions'), accessToken, clearJobSchema, {
+        method: 'POST',
+        body: { confirm },
+      }),
+
+    fetchDeletion: (accessToken, treeId, deletionId) =>
+      call(
+        treePath(treeId, `deletions/${encodeURIComponent(deletionId)}`),
+        accessToken,
+        clearJobSchema,
+      ),
 
     saveChanges: (accessToken, treeId, changes) =>
       call(treePath(treeId, 'changes'), accessToken, changesResponseSchema, {

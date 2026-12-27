@@ -1,4 +1,4 @@
-import { roleSchema, type Role } from '@dendrogeny/domain'
+import { MAX_TREE_NAME_LENGTH, roleSchema, type Role } from '@dendrogeny/domain'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 
@@ -31,7 +31,6 @@ export class UsageError extends Error {
 }
 
 const TREE_ID = /^[A-Za-z0-9-]{1,64}$/
-const MAX_TREE_NAME_LENGTH = 100
 
 export function parseInviteArgs(args: string[]): InviteOptions {
   let values: Record<string, string | undefined>

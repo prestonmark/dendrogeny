@@ -1,7 +1,10 @@
 import type { ClearCounts, ClearFailure, ClearJob } from '@dendrogeny/domain'
 
-/** A clear job as stored (ADR 0009): what the owner sees, plus its tree and who started it. */
-export type StoredClearJob = ClearJob & { treeId: string; createdBy: string }
+/**
+ * A clear job as stored (ADR 0009): what the owner sees, plus its tree and who started it.
+ * deletesTree marks a deletion (#109): a clear that then removes the tree itself.
+ */
+export type StoredClearJob = ClearJob & { treeId: string; createdBy: string; deletesTree?: true }
 
 /** What starting a clear did: started it, or found the tree missing or held by another job. */
 export type ClearStartOutcome = 'started' | 'no_tree' | 'import_running' | 'clear_running'
@@ -17,6 +20,8 @@ export interface ClearRepository {
     id: string
     createdBy: string
     startedAt: Date
+    /** Removes the tree too, once it is cleared. */
+    deletesTree?: true
   }): Promise<ClearStartOutcome>
 
   /** One job, or undefined when the tree has none with that ID. */
@@ -24,6 +29,19 @@ export interface ClearRepository {
 
   /** Marks a running job done with its counts, clears the mark and increases the tree version. */
   finish(treeId: string, clearId: string, deleted: ClearCounts, finishedAt: Date): Promise<void>
+
+  /**
+   * Finishes a deletion once the tree is cleared: removes the tree's other clear jobs and its
+   * members, then, in one transaction, marks the job done and removes META. Only the job
+   * itself is left, so the person who deleted the tree can follow it. Until that transaction,
+   * the tree and its owner remain, so a failure can be followed by deleting again.
+   */
+  finishDeletion(
+    treeId: string,
+    clearId: string,
+    deleted: ClearCounts,
+    finishedAt: Date,
+  ): Promise<void>
 
   /** Marks a running job failed, clears the mark and increases the tree version. */
   fail(treeId: string, clearId: string, failure: ClearFailure, finishedAt: Date): Promise<void>

@@ -5,6 +5,7 @@ import type { Api } from '../api.ts'
 import { PageHeading } from '../shell/page.tsx'
 import { CARD } from '../ui.tsx'
 import { ClearSection } from './ClearSection.tsx'
+import { DeleteSection } from './DeleteSection.tsx'
 import { ExportSection } from './ExportSection.tsx'
 import { ImportSection } from './ImportSection.tsx'
 
@@ -14,10 +15,21 @@ export interface ManageTreeProps {
   tree: Pick<TreeSummary, 'treeId' | 'name'>
   /** Called when an import or a clear has changed the tree, so it can be loaded again. */
   onTreeChanged: () => void
+  /** Whether the owner owns another tree; the only one they own can't be deleted. */
+  ownsAnotherTree: boolean
+  /** Called once the tree has been deleted. */
+  onTreeDeleted: () => void
 }
 
-/** The owner's sections for importing, exporting and clearing a tree (#65). */
-export default function ManageTree({ api, accessToken, tree, onTreeChanged }: ManageTreeProps) {
+/** The owner's sections for importing, exporting, clearing (#65) and deleting (#109) a tree. */
+export default function ManageTree({
+  api,
+  accessToken,
+  tree,
+  onTreeChanged,
+  ownsAnotherTree,
+  onTreeDeleted,
+}: ManageTreeProps) {
   const props = { api, accessToken, treeId: tree.treeId }
   return (
     <>
@@ -30,6 +42,14 @@ export default function ManageTree({ api, accessToken, tree, onTreeChanged }: Ma
       </Section>
       <Section title="Clear the tree">
         <ClearSection {...props} treeName={tree.name} onTreeChanged={onTreeChanged} />
+      </Section>
+      <Section title="Delete the tree">
+        <DeleteSection
+          {...props}
+          treeName={tree.name}
+          ownsAnotherTree={ownsAnotherTree}
+          onDeleted={onTreeDeleted}
+        />
       </Section>
     </>
   )
