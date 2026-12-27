@@ -20,15 +20,14 @@ import {
   BOX_HEIGHT,
   BOX_WIDTH,
   boxCenter,
+  boxLines,
   centeredOn,
-  connectorLook,
-  DASHES,
-  fitName,
-  NAME_CHARACTERS,
-  wrapText,
-  YEARS_CHARACTERS,
+  lineDrawing,
+  lineKey,
+  lineLabels,
   motionDuration,
   prefersReducedMotion,
+  type BoxLine,
   type ViewTransform,
 } from './drawing.ts'
 import { nextBox, type Direction } from './keyboard.ts'
@@ -46,6 +45,7 @@ import {
 } from './layout.ts'
 import { LINK } from '../ui.tsx'
 import { outlineOf, type OutlinePerson } from './outline.ts'
+import { PrintedTree, savePicture } from './TreePicture.tsx'
 
 /**
  * The tree view (ADR 0010, #85): the layout drawn in SVG, centered on one person. Tapping
@@ -118,6 +118,7 @@ export default function TreeView({
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown>>(null)
   const sizeRef = useRef({ width: 0, height: 0 })
   const boxRefs = useRef(new Map<string, SVGGElement>())
+  const pictureRef = useRef<SVGSVGElement>(null)
   const [view, setView] = useState<ViewTransform>({ x: 0, y: 0, k: 1 })
 
   /** Moves the view, gliding unless asked not to or the device asks for less motion. */
@@ -246,25 +247,9 @@ export default function TreeView({
   if (!layout) return null
 
   const byKey = new Map(layout.boxes.map((box) => [box.key, box]))
-  const linksTo = new Map<string, Set<string>>()
-  for (const connector of layout.connectors) {
-    if (connector.kind !== 'child') continue
-    const kinds = linksTo.get(connector.child) ?? new Set()
-    kinds.add(connector.relationship)
-    linksTo.set(connector.child, kinds)
-  }
-  // One label per child where the lines meet, or one per line where they don't.
-  const labelled = new Set<string>()
-  const labelledChildren = new Set<string>()
-  for (const connector of layout.connectors) {
-    if (connector.kind !== 'child') continue
-    if (linksTo.get(connector.child)?.size !== 1 || !labelledChildren.has(connector.child)) {
-      labelled.add(lineKey(connector))
-      labelledChildren.add(connector.child)
-    }
-  }
-  const mixed = new Set([...linksTo].filter(([, kinds]) => kinds.size > 1).map(([child]) => child))
+  const { labelled, mixed } = lineLabels(layout.connectors)
   const focusPerson = people.get(focusId)
+  const title = `Family tree centered on ${focusPerson?.name || 'No name recorded'}`
 
   const recenter = (personId: string) => {
     void navigate({
@@ -382,6 +367,20 @@ export default function TreeView({
         >
           More generations below
         </ToolButton>
+        <ToolButton
+          onClick={() => {
+            window.print()
+          }}
+        >
+          Print
+        </ToolButton>
+        <ToolButton
+          onClick={() => {
+            if (pictureRef.current) savePicture(pictureRef.current)
+          }}
+        >
+          Save as image
+        </ToolButton>
       </div>
 
       <div
@@ -391,7 +390,7 @@ export default function TreeView({
         <svg
           ref={svgRef}
           role="group"
-          aria-label={`Family tree centered on ${focusPerson?.name || 'No name recorded'}`}
+          aria-label={title}
           aria-describedby={instructions}
           className="block h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
         >
@@ -499,6 +498,8 @@ export default function TreeView({
         tree on the person selected and Enter opens their page.
       </p>
 
+      <PrintedTree layout={layout} people={people} title={title} pictureRef={pictureRef} />
+
       {outline && (
         <section
           aria-label="People shown"
@@ -561,7 +562,7 @@ function PersonBoxView({
   const left = x - BOX_WIDTH / 2
   const top = y - BOX_HEIGHT / 2
   const label = describe(person)
-  const lines = boxLines(person, y)
+  const lines = boxLines(person?.name ?? '', person && lifeYears(person), y)
   return (
     <g
       ref={boxRef}
@@ -601,7 +602,7 @@ function PersonBoxView({
           // The spaces keep the words apart in the box's text, as its name reads them.
           <Fragment key={position}>
             {position > 0 && ' '}
-            <tspan x={x} y={line.baseline} className={line.className}>
+            <tspan x={x} y={line.baseline} className={LINE_CLASSES[line.kind]}>
               {line.text}
             </tspan>
           </Fragment>
@@ -612,34 +613,10 @@ function PersonBoxView({
   )
 }
 
-const NAME_LINE = { height: 17, size: 14 }
-const YEARS_LINE = { height: 15, size: 12 }
-
-/** The lines of text in a box, centered on `y`: up to two of name and two of life years. */
-function boxLines(person: TreeGraphPerson | undefined, y: number) {
-  const name = person?.name ?? ''
-  const years = person && lifeYears(person)
-  const rows = [
-    ...(name === ''
-      ? [{ text: fitName(''), line: NAME_LINE, className: 'fill-quiet text-sm italic' }]
-      : wrapText(name, NAME_CHARACTERS, 2).map((text) => ({
-          text,
-          line: NAME_LINE,
-          className: 'fill-ink text-sm font-semibold',
-        }))),
-    ...(years === undefined ? [] : wrapText(years, YEARS_CHARACTERS, 2)).map((text) => ({
-      text,
-      line: YEARS_LINE,
-      className: 'fill-quiet text-xs',
-    })),
-  ]
-  let top = y - rows.reduce((sum, row) => sum + row.line.height, 0) / 2
-  return rows.map(({ text, line, className }) => {
-    // From the middle of the line to the baseline of its letters.
-    const baseline = top + line.height / 2 + line.size * 0.35
-    top += line.height
-    return { text, className, baseline }
-  })
+const LINE_CLASSES: Record<BoxLine['kind'], string> = {
+  name: 'fill-ink text-sm font-semibold',
+  'no-name': 'fill-quiet text-sm italic',
+  years: 'fill-quiet text-xs',
 }
 
 /** The dashed box for a parent who isn't recorded, as a picture. */
@@ -734,12 +711,6 @@ function MissingParentDrawing({
   )
 }
 
-function lineKey(connector: Connector): string {
-  return connector.kind === 'partners'
-    ? `p:${connector.from}:${connector.to}`
-    : `c:${connector.parent}:${connector.child}`
-}
-
 /** Partners are joined side by side; a child hangs below each parent shown. */
 function Line({
   connector,
@@ -754,53 +725,28 @@ function Line({
   /** Whether this line carries the label saying how the child is linked. */
   labelled: boolean
 }) {
+  const line = lineDrawing(connector, byKey, { mixed, labelled })
+  if (!line) return null
   if (connector.kind === 'partners') {
-    const from = byKey.get(connector.from)
-    const to = byKey.get(connector.to)
-    if (!from || !to) return null
-    const a = boxCenter(from)
-    const b = boxCenter(to)
-    const [left, right] = a.x < b.x ? [a, b] : [b, a]
-    // Next to each other, or ancestors (whose row has no one else between them), a straight
-    // line; further apart in a row with others between, a bracket below those boxes, so it
-    // doesn't look as if they were partners too.
-    const straight = Math.abs(from.x - to.x) <= 1 || from.generation < 0
-    const d = straight
-      ? `M${String(left.x + BOX_WIDTH / 2)},${String(left.y)}H${String(right.x - BOX_WIDTH / 2)}`
-      : `M${String(left.x)},${String(left.y + BOX_HEIGHT / 2)}v12H${String(right.x)}v-12`
-    return <path d={d} className="fill-none stroke-quiet stroke-2" />
+    return <path d={line.d} className="fill-none stroke-quiet stroke-2" />
   }
-
-  const parent = byKey.get(connector.parent)
-  const child = byKey.get(connector.child)
-  if (!parent || !child) return null
-  const p = boxCenter(parent)
-  const c = boxCenter(child)
-  const look = connectorLook(connector.relationship)
-  // When a child's links differ, such as birth and adopted, each parent's line meets the child
-  // a little to its own side, so both patterns stay visible all the way down.
-  const side = mixed.has(connector.child) ? Math.sign(p.x - c.x) * 12 : 0
-  const top = p.y + BOX_HEIGHT / 2
-  const bottom = c.y - BOX_HEIGHT / 2
-  const middle = (top + bottom) / 2
-  const end = c.x + side
   return (
     <>
       <path
-        data-relationship={connector.relationship}
-        d={`M${String(p.x)},${String(top)}V${String(middle)}H${String(end)}V${String(bottom)}`}
-        strokeDasharray={DASHES[look.pattern]}
+        data-relationship={line.relationship}
+        d={line.d}
+        strokeDasharray={line.dashes}
         className="fill-none stroke-quiet stroke-[1.5]"
       />
-      {labelled && look.label !== undefined && (
+      {line.label && (
         <text
-          x={end + (side < 0 ? -4 : 4)}
-          y={(middle + bottom) / 2}
-          textAnchor={side < 0 ? 'end' : 'start'}
+          x={line.label.x}
+          y={line.label.y}
+          textAnchor={line.label.anchor}
           dominantBaseline="middle"
           className="fill-quiet text-xs italic"
         >
-          {look.label}
+          {line.label.text}
         </text>
       )}
     </>

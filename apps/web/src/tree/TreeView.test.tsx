@@ -451,3 +451,164 @@ describe('adding a parent from a placeholder (#91)', () => {
     expect(within(await drawing()).queryAllByRole('button', { name: /^Add a parent/ })).toEqual([])
   })
 })
+
+describe('printing and saving as an image (#93)', () => {
+  const editor: Me = {
+    userId: 'user-1',
+    trees: [{ treeId: TREE, name: 'Ash Family', role: 'editor' }],
+  }
+  const SVG = 'http://www.w3.org/2000/svg'
+  let files: Blob[]
+  let downloads: { href: string; name: string }[]
+
+  beforeEach(() => {
+    files = []
+    downloads = []
+    // jsdom has no object URLs, and following a download link would leave the page.
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn((file: Blob) => {
+        files.push(file)
+        return 'blob:tree-picture'
+      }),
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push({ href: this.href, name: this.download })
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(URL, 'createObjectURL')
+    Reflect.deleteProperty(URL, 'revokeObjectURL')
+  })
+
+  const readText = (file: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => {
+        resolve(typeof reader.result === 'string' ? reader.result : '')
+      }
+      reader.onerror = () => {
+        reject(new Error('The file could not be read'))
+      }
+      reader.readAsText(file)
+    })
+
+  /** Saves the tree as shown, and gives back the file as a parsed document and as text. */
+  async function save() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as image' }))
+    await waitFor(() => {
+      expect(downloads).toHaveLength(1)
+    })
+    const file = files[0]
+    if (!file) throw new Error('No file was made')
+    const text = await readText(file)
+    const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement
+    return { file, text, svg, download: downloads[0] }
+  }
+
+  it('downloads the tree as shown as an SVG file that stands on its own', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    const { file, text, svg, download } = await save()
+
+    expect(download).toEqual({ href: 'blob:tree-picture', name: 'family-tree.svg' })
+    expect(file.type).toBe('image/svg+xml')
+    expect(text.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true)
+    expect(svg.getElementsByTagName('parsererror')).toHaveLength(0)
+    expect(svg.namespaceURI).toBe(SVG)
+    expect(svg.localName).toBe('svg')
+    // A size of its own, so it opens at a readable size in a browser.
+    expect(svg.getAttribute('viewBox')).toMatch(/^-?[\d.]+ -?[\d.]+ [\d.]+ [\d.]+$/)
+    expect(Number(svg.getAttribute('width'))).toBeGreaterThan(0)
+    expect(Number(svg.getAttribute('height'))).toBeGreaterThan(0)
+    expect(svg.querySelector('title')?.textContent).toBe('Family tree centered on Wren Larkspur')
+
+    const words = svg.textContent
+    for (const shown of [
+      'Wren Larkspur',
+      'Ivy Larkspur',
+      'about 1850 – 1921',
+      'Rowan Larkspur',
+      'born 1848',
+      'Ash Thistlewood',
+      'Moss Thistlewood',
+      'No name recorded',
+      'adopted',
+    ]) {
+      expect(words).toContain(shown)
+    }
+  })
+
+  it('holds the boxes and connectors shown, and none of the controls', async () => {
+    renderTree(`/trees/${TREE}?person=${IVY}`, editor)
+    const tree = await drawing()
+    const boxes = tree.querySelectorAll('[data-box], [data-missing-parent]').length
+    const lines = tree.querySelectorAll('[data-viewport] path').length
+    const { svg } = await save()
+
+    // One rectangle for each box, and one for the paper behind them.
+    expect(svg.querySelectorAll('rect')).toHaveLength(boxes + 1)
+    expect(svg.querySelectorAll('path')).toHaveLength(lines)
+    // Placeholders are pictures in the file, not the editor's buttons.
+    expect(svg.textContent).toContain('Not recorded')
+    for (const control of ['Add a parent', 'Zoom', 'Center', 'More generations', 'Open']) {
+      expect(svg.textContent).not.toContain(control)
+    }
+    expect(svg.querySelectorAll('[role="button"], [tabindex], [aria-current]')).toHaveLength(0)
+  })
+
+  it('is drawn black on white without the app’s style sheet', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    const { svg } = await save()
+
+    expect(svg.querySelectorAll('[class], [style]')).toHaveLength(0)
+    expect(svg.getAttribute('font-family')).toMatch(/sans-serif/)
+    const paper = svg.querySelector('rect')
+    expect(paper?.getAttribute('fill')).toBe('#ffffff')
+    expect([paper?.getAttribute('width'), paper?.getAttribute('height')]).toEqual([
+      svg.getAttribute('width'),
+      svg.getAttribute('height'),
+    ])
+    const all = [svg, ...svg.querySelectorAll('*')]
+    const strokes = new Set(all.flatMap((each) => each.getAttribute('stroke') ?? []))
+    const fills = new Set(all.flatMap((each) => each.getAttribute('fill') ?? []))
+    expect([...strokes]).toEqual(['#000000'])
+    expect([...fills].filter((fill) => !['#000000', '#ffffff', 'none'].includes(fill))).toEqual([])
+  })
+
+  it('saves the tree as it is now, after recentering', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    fireEvent.click(await box('Ivy Larkspur, about 1850 – 1921'))
+    await waitFor(async () => {
+      expect((await center()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
+    })
+    const { svg } = await save()
+    expect(svg.querySelector('title')?.textContent).toBe('Family tree centered on Ivy Larkspur')
+  })
+
+  it('opens the browser’s print dialog with the Print button', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Print' }))
+    expect(print).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the picture to print outside the app, hidden from screen readers, while the tree is open', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}`)
+    await drawing()
+    const copy = document.body.querySelector(':scope > [data-print-tree]')
+    expect(copy?.getAttribute('aria-hidden')).toBe('true')
+    expect(copy?.querySelector('svg > title')?.textContent).toBe(
+      'Family tree centered on Wren Larkspur',
+    )
+
+    // Other pages print as they are.
+    fireEvent.click(await center())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Wren Larkspur' })).toBeDefined()
+    expect(document.body.querySelector('[data-print-tree]')).toBeNull()
+  })
+})
