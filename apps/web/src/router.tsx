@@ -114,6 +114,12 @@ const editPersonRoute = createRoute({
   component: lazyRouteComponent(() => import('./people/EditPersonPage.tsx'), 'EditPersonPage'),
 })
 
+const familyLinksRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/$personId/family',
+  component: lazyRouteComponent(() => import('./people/FamilyLinksPage.tsx'), 'FamilyLinksPage'),
+})
+
 const relationshipRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'relationship',
@@ -138,6 +144,7 @@ const routeTree = rootRoute.addChildren([
       addPersonRoute,
       personRoute,
       editPersonRoute,
+      familyLinksRoute,
       relationshipRoute,
       manageRoute,
     ]),
