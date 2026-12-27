@@ -28,6 +28,10 @@ export const lifeEventSchema = z.object({
   date: z.string().optional(),
   /** A year for sorting and life spans. Absent for dates that aren't sorted (ADR 0008). */
   year: z.number().int().optional(),
+  /** How the year is qualified, for search (#87). Absent for an exact date. */
+  qualifier: z.enum(['about', 'before', 'after', 'between']).optional(),
+  /** The last year of a range, with the qualifier `between`. */
+  endYear: z.number().int().optional(),
 })
 
 export const treeGraphPersonSchema = z.object({
@@ -103,13 +107,33 @@ export function eventYear(date: GenealogicalDate): number | undefined {
   }
 }
 
+/** How a dated year is qualified, and where a range ends, for search. */
+function qualify(date: GenealogicalDate): Pick<LifeEvent, 'qualifier' | 'endYear'> {
+  switch (date.kind) {
+    case 'about':
+    case 'calculated':
+    case 'estimated':
+      return { qualifier: 'about' }
+    case 'before':
+    case 'after':
+      return { qualifier: date.kind }
+    case 'between':
+    case 'period': {
+      const endYear = date.from && date.to && pointYear(date.to)
+      return endYear === undefined ? {} : { qualifier: 'between', endYear }
+    }
+    default:
+      return {}
+  }
+}
+
 function toLifeEvent(event: PersonEvent & { type: LifeEvent['type'] }): LifeEvent {
   if (!event.date) return { type: event.type }
   const year = eventYear(event.date)
   return {
     type: event.type,
     date: formatDate(event.date),
-    ...(year !== undefined && { year }),
+    ...(year !== undefined && { year, ...qualify(event.date) }),
   }
 }
 

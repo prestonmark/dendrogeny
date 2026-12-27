@@ -18,7 +18,7 @@ export function Header({
   brand: ReactNode
   /** The tree being looked at, for the menu. */
   tree?: TreeSummary
-  /** The search box goes here (#87). */
+  /** The search box, in a tree (#87). */
   children?: ReactNode
 }) {
   return (
