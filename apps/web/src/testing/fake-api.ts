@@ -26,6 +26,9 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     setMyPerson: vi.fn<Api['setMyPerson']>(overrides.setMyPerson ?? unused),
     setHomePerson: vi.fn<Api['setHomePerson']>(overrides.setHomePerson ?? unused),
     saveChanges: vi.fn<Api['saveChanges']>(overrides.saveChanges ?? unused),
+    createTree: vi.fn<Api['createTree']>(overrides.createTree ?? unused),
+    startDeletion: vi.fn<Api['startDeletion']>(overrides.startDeletion ?? unused),
+    fetchDeletion: vi.fn<Api['fetchDeletion']>(overrides.fetchDeletion ?? unused),
   }
 }
 

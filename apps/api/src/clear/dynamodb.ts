@@ -1,7 +1,11 @@
 import {
+  BatchWriteCommand,
   GetCommand,
+  QueryCommand,
   TransactWriteCommand,
+  type BatchWriteCommandOutput,
   type GetCommandOutput,
+  type QueryCommandOutput,
   type TransactWriteCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { clearJobSchema } from '@dendrogeny/domain'
@@ -23,13 +27,26 @@ import { CLEAR_TIMEOUT_SECONDS } from './state.ts'
  *   Tree   PK TREE#<treeId>  SK META
  *          runningJob, runningJobKind 'clear' and runningUntil while it runs, as for an
  *          import (imports/dynamodb.ts). Clearing never deletes CLEAR# items.
+ *
+ * A deletion (#109) is a clear job with deletesTree. Once the tree is cleared it deletes the
+ * other CLEAR# items and every MEMBER# item, then META, leaving only its own job, which
+ * expires with the others.
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses. */
 export interface ClearDocumentClient {
   send(command: GetCommand): Promise<GetCommandOutput>
+  send(command: QueryCommand): Promise<QueryCommandOutput>
+  send(command: BatchWriteCommand): Promise<BatchWriteCommandOutput>
   send(command: TransactWriteCommand): Promise<TransactWriteCommandOutput>
 }
+
+/** DynamoDB's limit on items in one transaction. */
+const TRANSACTION_LIMIT = 100
+/** DynamoDB's limit on requests in one batch write. */
+const BATCH_LIMIT = 25
+/** Tries for a batch whose items DynamoDB leaves unprocessed under load. */
+const BATCH_ATTEMPTS = 8
 
 export interface DynamoClearOptions {
   client: ClearDocumentClient
@@ -37,7 +54,11 @@ export interface DynamoClearOptions {
 }
 
 const storedJobSchema = z
-  .object({ treeId: z.string().min(1), createdBy: z.string().min(1) })
+  .object({
+    treeId: z.string().min(1),
+    createdBy: z.string().min(1),
+    deletesTree: z.literal(true).optional(),
+  })
   .and(clearJobSchema)
 
 /**
@@ -126,14 +147,53 @@ export function createDynamoClearRepository({
     )
   }
 
+  /** The keys of every item under the tree whose sort key starts with the prefix. */
+  async function keysUnder(treeId: string, prefix: string): Promise<{ PK: string; SK: string }[]> {
+    const keys: { PK: string; SK: string }[] = []
+    let startKey: Record<string, unknown> | undefined
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':tree': `TREE#${treeId}`, ':prefix': prefix },
+          ProjectionExpression: 'PK, SK',
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      for (const item of page.Items ?? []) keys.push({ PK: String(item.PK), SK: String(item.SK) })
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
+    return keys
+  }
+
+  /** Deletes the items in batches, trying again for any DynamoDB leaves unprocessed. */
+  async function batchDelete(keys: { PK: string; SK: string }[]): Promise<void> {
+    for (let start = 0; start < keys.length; start += BATCH_LIMIT) {
+      let pending: Record<string, unknown>[] = keys
+        .slice(start, start + BATCH_LIMIT)
+        .map((key) => ({ DeleteRequest: { Key: key } }))
+      for (let attempt = 1; pending.length > 0; attempt += 1) {
+        if (attempt > BATCH_ATTEMPTS) throw new Error('A batch delete was left unprocessed')
+        if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt))
+        const result = await client.send(
+          new BatchWriteCommand({ RequestItems: { [tableName]: pending } }),
+        )
+        pending = result.UnprocessedItems?.[tableName] ?? []
+      }
+    }
+  }
+
   return {
-    async start({ treeId, id, createdBy, startedAt }): Promise<ClearStartOutcome> {
+    async start({ treeId, id, createdBy, startedAt, deletesTree }): Promise<ClearStartOutcome> {
       const job: StoredClearJob = {
         treeId,
         id,
         state: 'running',
         createdBy,
         startedAt: startedAt.toISOString(),
+        ...(deletesTree && { deletesTree }),
       }
       const ttl = Math.floor(startedAt.getTime() / 1000) + JOB_KEPT_DAYS * 24 * 60 * 60
       try {
@@ -191,6 +251,51 @@ export function createDynamoClearRepository({
 
     finish(treeId, clearId, deleted, finishedAt) {
       return end(treeId, clearId, finishedAt, { state: 'done', deleted })
+    },
+
+    async finishDeletion(treeId, clearId, deleted, finishedAt) {
+      const [jobs, members] = await Promise.all([
+        keysUnder(treeId, 'CLEAR#'),
+        keysUnder(treeId, 'MEMBER#'),
+      ])
+      const ownJob = jobKey(treeId, clearId).SK
+      // The job's own update and META's delete leave room for this many members.
+      const inTransaction = members.slice(0, TRANSACTION_LIMIT - 2)
+      await batchDelete([
+        ...jobs.filter((key) => key.SK !== ownJob),
+        ...members.slice(TRANSACTION_LIMIT - 2),
+      ])
+      await client.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Update: {
+                TableName: tableName,
+                Key: jobKey(treeId, clearId),
+                UpdateExpression:
+                  'SET #state = :done, finishedAt = :finishedAt, deleted = :deleted',
+                ConditionExpression: '#state = :running',
+                ExpressionAttributeNames: { '#state': 'state' },
+                ExpressionAttributeValues: {
+                  ':done': 'done',
+                  ':running': 'running',
+                  ':finishedAt': finishedAt.toISOString(),
+                  ':deleted': deleted,
+                },
+              },
+            },
+            {
+              Delete: {
+                TableName: tableName,
+                Key: metaKey(treeId),
+                ConditionExpression: 'runningJob = :id',
+                ExpressionAttributeValues: { ':id': clearId },
+              },
+            },
+            ...inTransaction.map((key) => ({ Delete: { TableName: tableName, Key: key } })),
+          ],
+        }),
+      )
     },
 
     fail(treeId, clearId, failure, finishedAt) {

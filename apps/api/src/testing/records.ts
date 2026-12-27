@@ -52,7 +52,7 @@ export function unusedDependencies(): {
     },
     uploads: { signImportUpload: unused },
     exportStore: { save: unused, signDownload: unused },
-    clears: { start: unused, get: unused, finish: unused, fail: unused },
+    clears: { start: unused, get: unused, finish: unused, finishDeletion: unused, fail: unused },
     clearStarter: { start: unused },
     links: { setHomePerson: unused, setOwnPerson: unused },
   }

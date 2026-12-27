@@ -82,6 +82,7 @@ Done when members can explore the tree on a phone or a computer, and owners and 
 - [x] Search by name, ignoring accents and narrowing by year (#87)
 - [x] Relationship finder in plain English (#88)
 - [x] Start from scratch with the first person (#89)
+- [x] Create and delete trees from the web app (#109)
 - [ ] Edit or delete a person, with conflict checks (#90)
 - [ ] Add a parent, partner, child or sibling (#91)
 - [ ] Link and unlink relatives, and set each child's relationship to each parent (#92)

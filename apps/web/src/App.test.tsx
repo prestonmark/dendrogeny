@@ -404,7 +404,12 @@ describe('the page for managing a tree', () => {
   it('shows the owner the import, export and clear sections', async () => {
     renderApp({ path: '/trees/tree-a/manage' })
     await pageHeading('Manage this tree')
-    for (const name of ['Import a GEDCOM file', 'Download a copy', 'Clear the tree']) {
+    for (const name of [
+      'Import a GEDCOM file',
+      'Download a copy',
+      'Clear the tree',
+      'Delete the tree',
+    ]) {
       expect(screen.getByRole('heading', { level: 2, name })).toBeDefined()
     }
     expect(document.title).toBe(`Manage · ${SITE}`)
@@ -442,6 +447,56 @@ describe('the page for managing a tree', () => {
     await waitFor(() => {
       expect(api.fetchGraph).toHaveBeenCalledTimes(2)
     })
+  })
+})
+
+describe('deleting a tree (#109)', () => {
+  const ALSO_OWNED = { treeId: 'tree-c', name: 'Cedar Family', role: 'owner' } as const
+  const BEFORE: Me = { userId: 'user-1', trees: [OWNED, VIEWED, ALSO_OWNED] }
+  const AFTER: Me = { userId: 'user-1', trees: [ALSO_OWNED] }
+
+  async function deleteAshFamily(api: ReturnType<typeof fakeApi>) {
+    const rendered = renderApp({ path: '/trees/tree-a/manage', api })
+    await screen.findByRole('heading', { level: 2, name: 'Delete the tree' })
+    const section = screen.getByRole('region', { name: 'Delete the tree' })
+    fireEvent.change(
+      within(section).getByLabelText("Type the tree's name, Ash Family, to confirm"),
+      { target: { value: 'Ash Family' } },
+    )
+    fireEvent.click(within(section).getByRole('button', { name: 'Delete the tree' }))
+    return rendered
+  }
+
+  it('goes to the list of trees once it is done, saying so, without the tree', async () => {
+    const { history } = await deleteAshFamily(
+      treeApi({
+        me: [BEFORE, AFTER],
+        startDeletion: () => Promise.resolve(clearJobs.running),
+        fetchDeletion: () => Promise.resolve(clearJobs.done),
+      }),
+    )
+    await pageHeading('Your family trees')
+    expect(history.location.pathname).toBe('/')
+    expect(screen.getByRole('status').textContent).toBe('Ash Family has been deleted.')
+    // One tree left, but the list stays, so the message can be read.
+    const list = await screen.findByRole('list', { name: 'Your family trees' })
+    await waitFor(() => {
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Cedar FamilyOwnerManage'])
+    })
+  })
+
+  it('offers no deletion of the only tree someone owns', async () => {
+    renderApp({ path: '/trees/tree-a/manage' })
+    expect(
+      await screen.findByText(
+        'This is the only tree you own. Create another tree before deleting this one, so you can still create trees.',
+      ),
+    ).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Delete the tree' })).toBeNull()
   })
 })
 

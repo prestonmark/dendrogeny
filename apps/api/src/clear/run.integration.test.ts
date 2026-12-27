@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { GetCommand } from '@aws-sdk/lib-dynamodb'
+import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
@@ -267,5 +267,156 @@ describe('a clear that fails', () => {
     expect(text).toContain('"failure":"internal_error"')
     expect(text).toContain('SecretError')
     expect(text).not.toContain('Test tree')
+  })
+})
+
+// Deleting a tree (#109) runs as a clear marked deletesTree, which then removes the tree too.
+
+const memberships = createDynamoMembershipRepository(table)
+
+/** Starts a deletion as the route does, and returns what the function is sent. */
+async function startDeletion(world: TestWorld, startedAt = new Date()) {
+  const clearId = randomUUID()
+  const outcome = await clears.start({
+    treeId: world.tree.treeId,
+    id: clearId,
+    createdBy: world.users.owner,
+    startedAt,
+    deletesTree: true,
+  })
+  expect(outcome).toBe('started')
+  return { treeId: world.tree.treeId, clearId }
+}
+
+/** The sort keys of every item left under a tree's partition key. */
+async function itemsUnder(treeId: string): Promise<string[]> {
+  const { Items = [] } = await table.client.send(
+    new QueryCommand({
+      TableName: table.tableName,
+      KeyConditionExpression: 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': `TREE#${treeId}` },
+      ConsistentRead: true,
+    }),
+  )
+  return Items.map((item) => String(item.SK))
+}
+
+describe('deleting a tree in the background', () => {
+  it('removes its records, jobs, memberships and META, keeping only its own job', async () => {
+    const world = await filledWorld()
+    // An earlier clear's job, which goes too.
+    const earlier = await startClear(world)
+    await run(earlier)
+    const request = await startDeletion(world)
+
+    expect(await run(request)).toBe('done')
+    expect(await itemsUnder(world.tree.treeId)).toEqual([`CLEAR#${request.clearId}`])
+    expect(await clears.get(world.tree.treeId, request.clearId)).toMatchObject({
+      state: 'done',
+      deleted: EMPTY,
+      deletesTree: true,
+    })
+  })
+
+  it('reports what it deleted', async () => {
+    const world = await filledWorld()
+    const request = await startDeletion(world)
+    await run(request)
+    expect(await clears.get(world.tree.treeId, request.clearId)).toMatchObject({
+      state: 'done',
+      deleted: FILLED,
+    })
+  })
+
+  it("drops out of every member's list, and leaves the other tree", async () => {
+    const world = await filledWorld()
+    await run(await startDeletion(world))
+    for (const user of [world.users.owner, world.users.editor, world.users.viewer]) {
+      expect(await memberships.listTreesForUser(user)).toEqual([])
+    }
+    expect(await memberships.listTreesForUser(world.users.otherTreeMember)).toHaveLength(1)
+    expect(await records.list(world.otherTree.treeId, 'source')).toHaveLength(1)
+  })
+
+  it('removes more members than one transaction can hold', async () => {
+    const world = await seedWorld(table)
+    const many = Array.from({ length: 120 }, () => randomUUID())
+    for (const userId of many) {
+      await memberships.addMembership({ treeId: world.tree.treeId, userId, role: 'viewer' })
+    }
+    const request = await startDeletion(world)
+    expect(await run(request)).toBe('done')
+    expect(await itemsUnder(world.tree.treeId)).toEqual([`CLEAR#${request.clearId}`])
+  })
+
+  it('logs IDs, counts and the time taken as tree_deleted, never the tree name', async () => {
+    const logged: string[] = []
+    vi.spyOn(console, 'info').mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(' '))
+    })
+    const world = await filledWorld()
+    const request = await startDeletion(world)
+    await run(request)
+
+    const text = logged.join('\n')
+    expect(text).toContain('"event":"tree_deleted"')
+    expect(text).toContain(request.clearId)
+    expect(text).toContain('"people":40')
+    expect(text).not.toContain('Test tree')
+  })
+})
+
+describe('a deletion that fails', () => {
+  it('keeps the tree and its members, frees it, and fails the job', async () => {
+    const world = await filledWorld()
+    const request = await startDeletion(world)
+    const failing: RecordRepository = {
+      ...records,
+      deleteAll: () => Promise.reject(new Error('Throttled')),
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    expect(await run(request, failing)).toBe('failed')
+    expect(await clears.get(world.tree.treeId, request.clearId)).toMatchObject({
+      state: 'failed',
+      failure: 'internal_error',
+    })
+    expect(await records.runningJob(world.tree.treeId)).toBeUndefined()
+    expect(await memberships.listTreesForUser(world.users.viewer)).toHaveLength(1)
+  })
+
+  it('keeps the tree when removing it fails at the last step', async () => {
+    const world = await filledWorld()
+    const request = await startDeletion(world)
+    const failingClears = {
+      ...clears,
+      finishDeletion: () => Promise.reject(new Error('TransactionCanceledException')),
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    expect(await runClear({ records, clears: failingClears }, request)).toBe('failed')
+    expect(await clears.get(world.tree.treeId, request.clearId)).toMatchObject({
+      state: 'failed',
+    })
+    expect(await memberships.getMembership(world.tree.treeId, world.users.owner)).toMatchObject({
+      role: 'owner',
+    })
+    expect(await itemsUnder(world.tree.treeId)).toContain('META')
+  })
+
+  it('stops at its stop time and fails with timed_out, keeping the tree', async () => {
+    const world = await filledWorld()
+    const startedAt = new Date()
+    const request = await startDeletion(world, startedAt)
+    const late = new Date(startedAt.getTime() + CLEAR_STOP_SECONDS * 1000)
+    const lateRecords = createDynamoRecordRepository({ ...table, now: () => late })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    expect(await run(request, lateRecords)).toBe('failed')
+    expect(await clears.get(world.tree.treeId, request.clearId)).toMatchObject({
+      state: 'failed',
+      failure: 'timed_out',
+    })
+    expect(await itemsUnder(world.tree.treeId)).toContain('META')
   })
 })

@@ -1,6 +1,6 @@
 import type { Me, Role } from '@dendrogeny/domain'
-import { Link, Navigate } from '@tanstack/react-router'
-import { Status } from '../ui.tsx'
+import { Link, Navigate, useLocation } from '@tanstack/react-router'
+import { LINK, Status } from '../ui.tsx'
 import { SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useMe } from '../shell/queries.ts'
@@ -14,25 +14,42 @@ const ROLE_LABELS: Record<Role, string> = {
 
 const HEADING_ID = 'your-trees'
 
-/** The trees the person belongs to. With only one, it goes straight there. */
+/**
+ * The trees the person belongs to. With only one, it goes straight there, unless it has just
+ * said a tree was deleted.
+ */
 export function TreeListPage() {
   usePageTitle('Your trees')
   const me = useMe()
   const { user } = useSession()
   const { auth } = useServices()
+  const deleted = useLocation({ select: (location) => location.state.deletedTreeName })
 
   const only = me.data?.trees.length === 1 ? me.data.trees[0] : undefined
-  if (only) return <Navigate to="/trees/$treeId" params={{ treeId: only.treeId }} replace />
+  if (only && deleted === undefined) {
+    return <Navigate to="/trees/$treeId" params={{ treeId: only.treeId }} replace />
+  }
+  const ownsATree = me.data?.trees.some((tree) => tree.role === 'owner') ?? false
 
   return (
     <SitePage>
       <PageHeading id={HEADING_ID}>Your family trees</PageHeading>
       {user.email && <p className="text-quiet">Signed in as {user.email}</p>}
+      {deleted !== undefined && (
+        <p role="status" className="rounded-2xl border border-line bg-surface p-4 text-ink">
+          {deleted} has been deleted.
+        </p>
+      )}
       {me.isPending && <Status>Loading your trees…</Status>}
       {me.isError && (
         <LoadError error={me.error} what="your trees" onRetry={() => void me.refetch()} />
       )}
       {me.data && <TreeList me={me.data} />}
+      {ownsATree && (
+        <Link to="/trees/new" className={`self-start ${LINK}`}>
+          Create a tree
+        </Link>
+      )}
 
       <section aria-labelledby="passkey-heading" className="flex flex-col gap-2">
         <h2 id="passkey-heading" className="text-lg font-semibold text-ink">

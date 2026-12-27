@@ -14,6 +14,7 @@ Short records of significant decisions: the context, what was decided, and the c
 | [0008](0008-family-data-model.md)                       | Family data model                                     | Accepted |
 | [0009](0009-family-data-api.md)                         | Family data API                                       | Accepted |
 | [0010](0010-web-app-structure.md)                       | Web app structure                                     | Accepted |
+| [0011](0011-creating-and-deleting-trees.md)             | Creating and deleting trees                           | Accepted |
 
 ## Template
 

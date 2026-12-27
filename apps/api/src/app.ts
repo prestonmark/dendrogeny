@@ -18,6 +18,7 @@ import type { MembershipRepository } from './members/repository.ts'
 import type { RecordRepository } from './records/repository.ts'
 import { recordRoutes } from './records/routes.ts'
 import type { TreeRepository } from './trees/repository.ts'
+import { treeRoutes } from './trees/route.ts'
 
 export interface AppDependencies {
   memberships: MembershipRepository
@@ -83,7 +84,10 @@ function apiRoutes({
     return c.json(me)
   })
 
-  // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>) (ADR 0009).
+  // Creating a tree needs a tree owned already, which the route checks itself (ADR 0011).
+  // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>) (ADR 0009); only
+  // following a deletion checks for itself, as its tree may have gone.
+  api.route('/', treeRoutes({ trees, memberships, clears, starter: clearStarter }, auth))
   api.route('/', graphRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes(records, auth))
