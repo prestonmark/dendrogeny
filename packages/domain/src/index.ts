@@ -88,6 +88,15 @@ export {
   type TreeGraphPerson,
 } from './tree-graph.ts'
 export {
+  alreadyRelated,
+  familyRemovedBy,
+  linkOptions,
+  linkProblem,
+  linkRelativeChanges,
+  setChildRelationship,
+  unlinkChanges,
+} from './relative-links.ts'
+export {
   RELATIVE_KINDS,
   addRelativeChanges,
   relativeOptions,

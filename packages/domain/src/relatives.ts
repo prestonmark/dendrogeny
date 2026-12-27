@@ -92,52 +92,58 @@ export function relativeOptions(
 type PersonContent = Omit<Person, 'version'>
 
 /**
+ * The family change that puts someone in the place chosen: the family joined (its whole record,
+ * at its version) or the family started. Undefined when the family, freshly loaded, no longer
+ * fits: it isn't the one chosen, it's missing, it already has two partners, or they're in it.
+ */
+export function placeChange(
+  kind: RelativeKind,
+  option: RelativeOption,
+  personId: string,
+  { family, newFamilyId }: { family?: Family | undefined; newFamilyId: string },
+): Change | undefined {
+  const asPartner = joinsAsPartner(kind)
+
+  if (option.familyId === undefined) {
+    const partners = asPartner ? [...option.partners, personId] : option.partners
+    const children = asPartner ? option.children : [...option.children, personId]
+    return {
+      action: 'create',
+      type: 'family',
+      record: {
+        id: newFamilyId,
+        partners,
+        children: children.map((child) => ({ personId: child })),
+      },
+    }
+  }
+
+  if (family?.id !== option.familyId) return undefined
+  const inFamily =
+    family.partners.includes(personId) ||
+    family.children.some((child) => child.personId === personId)
+  if (inFamily || (asPartner && family.partners.length >= 2)) return undefined
+  const { version, ...content } = family
+  return {
+    action: 'update',
+    type: 'family',
+    version,
+    record: asPartner
+      ? { ...content, partners: [...family.partners, personId] }
+      : { ...content, children: [...family.children, { personId }] },
+  }
+}
+
+/**
  * The changes that add the new person in the place chosen: the person, then the family joined
- * (its whole record, at its version) or the family started. Undefined when the family, freshly
- * loaded, no longer fits: it isn't the one chosen, it's missing, it already has two partners,
- * or the new person is in it.
+ * or started. Undefined when the family no longer fits, as `placeChange` says.
  */
 export function addRelativeChanges(
   kind: RelativeKind,
   option: RelativeOption,
   person: PersonContent,
-  { family, newFamilyId }: { family?: Family; newFamilyId: string },
+  place: { family?: Family; newFamilyId: string },
 ): Change[] | undefined {
-  const created: Change = { action: 'create', type: 'person', record: person }
-  const asPartner = joinsAsPartner(kind)
-
-  if (option.familyId === undefined) {
-    const partners = asPartner ? [...option.partners, person.id] : option.partners
-    const children = asPartner ? option.children : [...option.children, person.id]
-    return [
-      created,
-      {
-        action: 'create',
-        type: 'family',
-        record: {
-          id: newFamilyId,
-          partners,
-          children: children.map((personId) => ({ personId })),
-        },
-      },
-    ]
-  }
-
-  if (family?.id !== option.familyId) return undefined
-  const inFamily =
-    family.partners.includes(person.id) ||
-    family.children.some((child) => child.personId === person.id)
-  if (inFamily || (asPartner && family.partners.length >= 2)) return undefined
-  const { version, ...content } = family
-  return [
-    created,
-    {
-      action: 'update',
-      type: 'family',
-      version,
-      record: asPartner
-        ? { ...content, partners: [...family.partners, person.id] }
-        : { ...content, children: [...family.children, { personId: person.id }] },
-    },
-  ]
+  const family = placeChange(kind, option, person.id, place)
+  return family && [{ action: 'create', type: 'person', record: person }, family]
 }

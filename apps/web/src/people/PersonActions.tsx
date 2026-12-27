@@ -192,6 +192,13 @@ export function PersonActions({ personId }: { personId: string }) {
             >
               Edit
             </Link>
+            <Link
+              to="/trees/$treeId/people/$personId/family"
+              params={{ treeId, personId }}
+              className={PILL}
+            >
+              Family links
+            </Link>
             <DeletePerson personId={personId} />
           </>
         )}

@@ -25,3 +25,6 @@ export function saveFailure(
 export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409 && error.code === 'conflict'
 }
+
+/** A family, freshly loaded, no longer fits the change: someone else changed it first. */
+export class FamilyChanged extends Error {}
