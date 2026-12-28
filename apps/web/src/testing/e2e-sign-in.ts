@@ -49,9 +49,9 @@ export function createTestAuthClient(
       storage.setItem(E2E_SIGNED_IN_KEY, '1')
       return Promise.resolve(userOf(name))
     },
-    signOut() {
+    signOut(options = {}) {
       storage.removeItem(E2E_SIGNED_IN_KEY)
-      go('/')
+      go(options.goodbye === true ? '/goodbye' : '/')
       return Promise.resolve()
     },
     addPasskeyUrl: () => '/',

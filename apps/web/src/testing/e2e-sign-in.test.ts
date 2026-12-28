@@ -60,6 +60,15 @@ describe('the test sign-in', () => {
     expect(window.sessionStorage.getItem(E2E_USER_KEY)).toBe('local-owner')
   })
 
+  it('signs out to the goodbye page once the account has been deleted (#121)', async () => {
+    const { auth, go } = setUp()
+    window.sessionStorage.setItem(E2E_USER_KEY, 'local-viewer')
+    await auth.completeSignIn('http://127.0.0.1:4174/auth/callback?code=e2e')
+    await auth.signOut({ goodbye: true })
+    expect(await auth.getUser()).toBeNull()
+    expect(go).toHaveBeenLastCalledWith('/goodbye')
+  })
+
   it('has a passkey link that stays on the site', () => {
     const { auth } = setUp()
     expect(auth.addPasskeyUrl().startsWith('/')).toBe(true)

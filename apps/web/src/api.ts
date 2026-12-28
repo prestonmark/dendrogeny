@@ -1,4 +1,5 @@
 import {
+  accountDeletionPlanSchema,
   changesResponseSchema,
   clearJobSchema,
   exportResponseSchema,
@@ -13,6 +14,8 @@ import {
   sourceSchema,
   startImportResponseSchema,
   treeSummarySchema,
+  type AccountDeletionPlan,
+  type AccountDeletionRequest,
   type Change,
   type ChangesResponse,
   type ClearJob,
@@ -97,6 +100,10 @@ export interface Api {
   removeMember(accessToken: string, treeId: string, userId: string): Promise<void>
   /** The caller leaves the tree; their account goes too when they're in no other tree. */
   leaveTree(accessToken: string, treeId: string): Promise<void>
+  /** What deleting the caller's account would do to each of their trees (#121). */
+  fetchAccountDeletion(accessToken: string): Promise<AccountDeletionPlan>
+  /** Deletes the caller's account, with the exact names of the trees that go with it. */
+  deleteAccount(accessToken: string, trees: AccountDeletionRequest['trees']): Promise<void>
 }
 
 const errorBodySchema = z.object({ error: z.string() })
@@ -281,5 +288,11 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
     leaveTree: (accessToken, treeId) =>
       call(treePath(treeId, 'membership'), accessToken, z.undefined(), { method: 'DELETE' }),
+
+    fetchAccountDeletion: (accessToken) =>
+      call('/api/me/deletion', accessToken, accountDeletionPlanSchema),
+
+    deleteAccount: (accessToken, trees) =>
+      call('/api/me/deletion', accessToken, z.undefined(), { method: 'POST', body: { trees } }),
   }
 }

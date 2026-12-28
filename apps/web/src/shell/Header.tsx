@@ -117,6 +117,11 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
               </li>
             )}
             <li>
+              <Link to="/account" onClick={close} className={menuItem}>
+                Your account
+              </Link>
+            </li>
+            <li>
               <a href={auth.addPasskeyUrl()} className={menuItem}>
                 Add a passkey
               </a>
@@ -136,7 +141,13 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
               </li>
             )}
             <li>
-              <button type="button" onClick={signOut} className={menuItem}>
+              <button
+                type="button"
+                onClick={() => {
+                  signOut()
+                }}
+                className={menuItem}
+              >
                 Sign out
               </button>
             </li>

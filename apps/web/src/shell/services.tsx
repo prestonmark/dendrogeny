@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Api } from '../api.ts'
-import type { AuthClient, SignedInUser } from '../auth/auth-client.ts'
+import type { AuthClient, SignedInUser, SignOutOptions } from '../auth/auth-client.ts'
 
 export type SessionStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
@@ -31,8 +31,8 @@ export interface Session {
   user: SignedInUser
   /** Signs in again, coming back to the address the person is at. */
   signInAgain: () => void
-  /** Forgets everything loaded, then signs out. */
-  signOut: () => void
+  /** Forgets everything loaded, then signs out: to the goodbye page once the account has gone. */
+  signOut: (options?: SignOutOptions) => void
 }
 
 export const SessionContext = createContext<Session | null>(null)

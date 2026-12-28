@@ -36,6 +36,10 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     changeRole: vi.fn<Api['changeRole']>(overrides.changeRole ?? unused),
     removeMember: vi.fn<Api['removeMember']>(overrides.removeMember ?? unused),
     leaveTree: vi.fn<Api['leaveTree']>(overrides.leaveTree ?? unused),
+    fetchAccountDeletion: vi.fn<Api['fetchAccountDeletion']>(
+      overrides.fetchAccountDeletion ?? unused,
+    ),
+    deleteAccount: vi.fn<Api['deleteAccount']>(overrides.deleteAccount ?? unused),
   }
 }
 

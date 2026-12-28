@@ -38,6 +38,8 @@ export const apiErrorSchema = z.object({
   record: z.object({ type: z.enum(RECORD_TYPES), id: recordIdSchema }).optional(),
   /** For `email_failed`: the member, who was added though their email wasn't sent. */
   member: memberSchema.optional(),
+  /** For `last_owner`, `confirmation_mismatch` and a busy tree on deleting an account: which trees. */
+  trees: z.array(z.string()).optional(),
 })
 
 /** One source in the list for choosing a citation's source. */

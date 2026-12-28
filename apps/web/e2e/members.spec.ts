@@ -135,8 +135,8 @@ test('an invited member leaves the tree, which was their only one', async ({ pag
     await dialog.getByRole('button', { name: `Leave ${TREE_NAME}` }).click()
   })
 
-  await test.step('they are signed out, and no longer a member', async () => {
-    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+  await test.step('they are signed out to the goodbye page, and no longer a member', async () => {
+    await expect(heading(page, 'Your account has been deleted')).toBeVisible()
     const members = await request.get(`${API_URL}/api/trees/${treeId}/members`, { headers: OWNER })
     const { members: listed } = (await members.json()) as { members: { userId: string }[] }
     expect(listed.map((member) => member.userId)).not.toContain(userId)

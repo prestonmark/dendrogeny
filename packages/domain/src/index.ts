@@ -15,6 +15,14 @@ export {
   type MemberList,
   type RoleChangeRequest,
 } from './members.ts'
+export {
+  accountDeletionPlanSchema,
+  accountDeletionRequestSchema,
+  planAccountDeletion,
+  type AccountDeletionPlan,
+  type AccountDeletionRequest,
+  type TreeMembers,
+} from './account.ts'
 export { SIGN_IN_MESSAGES, type SignInMessage } from './sign-in-messages.ts'
 export { ageAt, type Age } from './age.ts'
 export { parseTypedDate } from './typed-dates.ts'
