@@ -1,4 +1,4 @@
-import type { ClearFailure } from '@dendrogeny/domain'
+import type { ClearFailure, ClearJob } from '@dendrogeny/domain'
 import { useId, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
 import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep, Status } from '../ui.tsx'
@@ -27,6 +27,11 @@ export interface DeleteSectionProps {
   treeName: string
   /** Whether the owner owns another tree; the only one they own can't be deleted. */
   ownsAnotherTree: boolean
+  /**
+   * Starts the deletion with the typed name. By default the owner's route; the admin's page
+   * passes the admin's (#125).
+   */
+  start?: (confirm: string) => Promise<ClearJob>
   /** How long to wait between checks on the job. */
   pollMs?: number
   /** Called once the tree has gone. */
@@ -43,6 +48,7 @@ export function DeleteSection({
   treeId,
   treeName,
   ownsAnotherTree,
+  start = (confirm) => api.startDeletion(accessToken, treeId, confirm),
   pollMs = 2000,
   onDeleted,
 }: DeleteSectionProps) {
@@ -61,7 +67,7 @@ export function DeleteSection({
     setState({ kind: 'deleting' })
     let deletionId: string
     try {
-      deletionId = (await api.startDeletion(accessToken, treeId, typed)).id
+      deletionId = (await start(typed)).id
     } catch (error) {
       fail(refusal(error))
       return

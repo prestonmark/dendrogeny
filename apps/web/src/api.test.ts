@@ -519,3 +519,133 @@ describe('deleting your own account (#121)', () => {
     expect(error).toMatchObject({ status: 409, code: 'last_owner' })
   })
 })
+
+describe('the admin (#125)', () => {
+  const USER = {
+    userId: 'user-2',
+    email: 'birch@example.com',
+    status: 'joined',
+    createdAt: '2026-12-27T10:00:00.000Z',
+    memberships: [{ treeId: TREE, treeName: 'Ash Family', role: 'editor' }],
+  }
+  const ADMIN_TREE = {
+    treeId: TREE,
+    name: 'Ash Family',
+    createdAt: '2026-12-27T10:00:00.000Z',
+    memberCount: 1,
+    owners: [{ userId: 'user-1', email: 'ash@example.com' }],
+  }
+  const MEMBER = { userId: 'user-2', email: 'birch@example.com', role: 'editor', status: 'joined' }
+
+  it('lists a page of accounts, and asks for the next with its cursor', async () => {
+    const fetchFn = fakeFetch(
+      Response.json({ users: [USER], nextCursor: 'next+page/1=' }),
+      Response.json({ users: [] }),
+    )
+    const api = createApi(fetchFn)
+    expect(await api.fetchAdminUsers('token-1')).toEqual({
+      users: [USER],
+      nextCursor: 'next+page/1=',
+    })
+    expect(await api.fetchAdminUsers('token-1', 'next+page/1=')).toEqual({ users: [] })
+    expect(requestOf(fetchFn, 0).url).toBe('/api/admin/users')
+    expect(requestOf(fetchFn, 1).url).toBe('/api/admin/users?cursor=next%2Bpage%2F1%3D')
+    expect(requestOf(fetchFn, 0).init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it('reads one account, with its ID encoded', async () => {
+    const fetchFn = fakeFetch(Response.json(USER))
+    expect(await createApi(fetchFn).fetchAdminUser('token-1', 'user/2')).toEqual(USER)
+    expect(requestOf(fetchFn).url).toBe('/api/admin/users/user%2F2')
+  })
+
+  it('lists a page of trees, and reads one tree with its members', async () => {
+    const fetchFn = fakeFetch(
+      Response.json({ trees: [ADMIN_TREE], nextCursor: 'abc' }),
+      Response.json({ trees: [] }),
+      Response.json({ ...ADMIN_TREE, members: [MEMBER] }),
+    )
+    const api = createApi(fetchFn)
+    expect(await api.fetchAdminTrees('token-1')).toEqual({ trees: [ADMIN_TREE], nextCursor: 'abc' })
+    expect(await api.fetchAdminTrees('token-1', 'abc')).toEqual({ trees: [] })
+    expect(await api.fetchAdminTree('token-1', TREE)).toEqual({ ...ADMIN_TREE, members: [MEMBER] })
+    expect(requestOf(fetchFn, 0).url).toBe('/api/admin/trees')
+    expect(requestOf(fetchFn, 1).url).toBe('/api/admin/trees?cursor=abc')
+    expect(requestOf(fetchFn, 2).url).toBe(`/api/admin/trees/${TREE}`)
+  })
+
+  it('creates a tree for an owner by email', async () => {
+    const fetchFn = fakeFetch(Response.json(ADMIN_TREE, { status: 201 }))
+    const request = { name: 'Ash Family', ownerEmail: 'ash@example.com' }
+    expect(await createApi(fetchFn).createAdminTree('token-1', request)).toEqual(ADMIN_TREE)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe('/api/admin/trees')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"name":"Ash Family","ownerEmail":"ash@example.com"}')
+  })
+
+  it("fails creating a tree with the API's error code, such as tree_limit", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'tree_limit' }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .createAdminTree('token-1', { name: 'Ash Family', ownerEmail: 'ash@example.com' })
+      .catch((caught: unknown) => caught)
+    expect(error).toMatchObject({ status: 409, code: 'tree_limit' })
+  })
+
+  it("turns an account's sign-in off or on, and returns the account", async () => {
+    const off = { ...USER, status: 'sign_in_off' }
+    const fetchFn = fakeFetch(Response.json(off))
+    expect(await createApi(fetchFn).setSignIn('token-1', 'user-2', false)).toEqual(off)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe('/api/admin/users/user-2/sign-in')
+    expect(init.method).toBe('PUT')
+    expect(init.body).toBe('{"enabled":false}')
+  })
+
+  it('reads what deleting an account would do, then deletes it with the typed tree names', async () => {
+    const plan = { treesToLeave: [TREE], treesToDelete: ['tree-b'], lastOwnerOf: [] }
+    const fetchFn = fakeFetch(Response.json(plan), new Response(null, { status: 204 }))
+    const api = createApi(fetchFn)
+    expect(await api.fetchUserDeletion('token-1', 'user-2')).toEqual(plan)
+    await api.deleteUser('token-1', 'user-2', [{ treeId: 'tree-b', name: 'Birch Family' }])
+    expect(requestOf(fetchFn, 0).url).toBe('/api/admin/users/user-2/deletion')
+    const { url, init } = requestOf(fetchFn, 1)
+    expect(url).toBe('/api/admin/users/user-2/deletion')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"trees":[{"treeId":"tree-b","name":"Birch Family"}]}')
+  })
+
+  it('starts deleting any tree, confirmed with its typed name', async () => {
+    const job = { id: JOB, state: 'running', startedAt: '2026-12-26T10:00:00.000Z' }
+    const fetchFn = fakeFetch(Response.json(job, { status: 202 }))
+    expect(await createApi(fetchFn).startAdminTreeDeletion('token-1', TREE, 'Ash Family')).toEqual(
+      job,
+    )
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/admin/trees/${TREE}/deletions`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"confirm":"Ash Family"}')
+  })
+
+  it("changes any tree's members through the admin's routes", async () => {
+    const fetchFn = fakeFetch(
+      Response.json(MEMBER, { status: 201 }),
+      Response.json(MEMBER),
+      Response.json(MEMBER),
+      new Response(null, { status: 204 }),
+    )
+    const api = createApi(fetchFn)
+    const invite = { email: 'birch@example.com', role: 'editor' } as const
+    await api.inviteMember('token-1', TREE, invite, 'admin')
+    await api.resendInvitation('token-1', TREE, 'user-2', 'admin')
+    await api.changeRole('token-1', TREE, 'user-2', 'editor', 'admin')
+    await api.removeMember('token-1', TREE, 'user-2', 'admin')
+    const base = `/api/admin/trees/${TREE}`
+    expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([
+      `${base}/invitations`,
+      `${base}/members/user-2/invitation`,
+      `${base}/members/user-2/role`,
+      `${base}/members/user-2`,
+    ])
+  })
+})

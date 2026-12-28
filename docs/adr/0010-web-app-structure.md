@@ -34,6 +34,9 @@ What shapes it:
 | `/trees/<treeId>/members`               | Members: invite, roles, remove (owners)      | #119  |
 | `/account`                              | Your account: delete my account              | #121  |
 | `/admin`                                | Admin: the site admin's page                 | #122  |
+| `/admin/users`, `/admin/users/<userId>` | Admin: accounts, sign-in and deleting        | #125  |
+| `/admin/trees`, `/admin/trees/<treeId>` | Admin: trees, their members and deleting     | #125  |
+| `/admin/trees/new`                      | Admin: a tree for someone, invited as owner  | #125  |
 | `/privacy`, `/auth/callback`            | Public pages, as now                         |       |
 | `/goodbye`                              | Public: after deleting an account            | #121  |
 
@@ -141,7 +144,18 @@ The owner chose a look called Grove (#97): soft greens, the Figtree typeface, ro
 
 ### Code layout
 
-Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/`, `manage/` and `members/`, each with its tests beside it. The owner page, the Members page and the editing forms are loaded only when opened, so a viewer's phone downloads only what browsing needs.
+Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/`, `manage/`, `members/` and `admin/`, each with its tests beside it. The owner page, the Members page, the editing forms and the admin pages are loaded only when opened, so a viewer's phone downloads only what browsing needs.
+
+### Admin pages
+
+The site admin's pages (#125, ADR 0012) sit under `/admin`.
+
+- **Only the admin finds them.** A small check in the main bundle shows anyone else "Page not found", as for any address that leads nowhere, and never loads the pages behind it. The API refuses them anyway.
+- **Lists load every page as they open**, a request per 50 accounts or trees, then search in the browser, by any part of an email or a tree's name, ignoring case. At the site's size that's a handful of requests, and the API has no search. The search stays out of the address, since it may be part of an email.
+- **Tab titles are "Users", "User", "Trees", "Tree"**, never an email or a tree's name, as for other pages.
+- **A tree's page reuses the Members page's invite form and member list**, and the owner page's delete section, sending their requests through the admin's routes, without the rule that an owner keeps one tree. Members link to their accounts' pages.
+- **An account's page** turns sign-in off after asking in a dialog, or on at once. Deleting lists the trees the account leaves, asks for the exact name of each tree deleted with it and for their email, in any case, or the user ID of an account without one. The last owner of a tree with other members gets links to those trees instead. The admin's own account shows neither.
+- **Creating a tree** opens its page with a notice. If the invitation email fails, the tree stays and the page says to resend from its page.
 
 ### Tests
 

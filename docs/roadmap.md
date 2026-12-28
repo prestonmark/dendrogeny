@@ -103,7 +103,7 @@ Done when owners manage their members in the app, the system admin looks after a
 - [x] System admin role (#122)
 - [x] Admin API: users, trees, creating a tree for a new owner, and managing members (#123)
 - [x] Admin API: turn sign-in off, delete users and delete trees (#124)
-- [ ] Admin pages (#125)
+- [x] Admin pages (#125)
 - [ ] Getting-started help page (#126)
 - [ ] Tested restore from backup (#127)
 - [ ] Security review before launch (#128)
