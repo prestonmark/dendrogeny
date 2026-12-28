@@ -2,6 +2,7 @@ import { hasAtLeastRole, type Role } from '@dendrogeny/domain'
 import type { Context, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Membership, MembershipRepository } from '../members/repository.ts'
+import type { SignInRepository } from '../sign-in/repository.ts'
 import { isAdmin } from './groups.ts'
 
 /** Values the auth middleware adds to the request context. */
@@ -40,10 +41,12 @@ const accessTokenClaimsSchema = z.object({
 
 export interface AuthOptions {
   memberships: MembershipRepository
+  /** Accounts whose sign-in the admin has turned off, refused even with a valid token. */
+  signIns: SignInRepository
   getClaims: ClaimsReader
 }
 
-export function createAuth({ memberships, getClaims }: AuthOptions) {
+export function createAuth({ memberships, signIns, getClaims }: AuthOptions) {
   const authenticate: MiddlewareHandler<AuthEnv> = async (c, next) => {
     const claims = accessTokenClaimsSchema.safeParse(getClaims(c))
     if (!claims.success) {
@@ -51,7 +54,14 @@ export function createAuth({ memberships, getClaims }: AuthOptions) {
       console.warn(JSON.stringify({ level: 'warn', event: 'unauthenticated' }))
       return c.json({ error: 'unauthenticated' }, 401)
     }
-    c.set('userId', claims.data.sub)
+    const userId = claims.data.sub
+    // Cognito can't revoke an access token already issued, so the API refuses it itself
+    // (ADR 0012). A failed read throws, and the request fails rather than getting through.
+    if (await signIns.isSignInOff(userId)) {
+      console.warn(JSON.stringify({ level: 'warn', event: 'sign_in_off', userId }))
+      return c.json({ error: 'sign_in_off' }, 403)
+    }
+    c.set('userId', userId)
     c.set('isAdmin', isAdmin(getClaims(c)))
     await next()
   }

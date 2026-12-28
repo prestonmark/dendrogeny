@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handleError } from '../app.ts'
 import { createMemoryMembershipRepository } from '../members/memory.ts'
 import type { MembershipRepository } from '../members/repository.ts'
+import { createMemorySignInRepository } from '../sign-in/memory.ts'
+import type { SignInRepository } from '../sign-in/repository.ts'
 import { createAuth, type AuthEnv } from './middleware.ts'
 
 const USER = 'user-1'
@@ -46,8 +48,11 @@ function repositoryWith(role: Role): MembershipRepository {
 }
 
 /** A small app with one route per required role, mounted the way real tree routes are. */
-function buildApp(memberships: MembershipRepository) {
-  const auth = createAuth({ memberships, getClaims })
+function buildApp(
+  memberships: MembershipRepository,
+  signIns: SignInRepository = createMemorySignInRepository(),
+) {
+  const auth = createAuth({ memberships, signIns, getClaims })
   const app = new Hono<AuthEnv>()
   app.use('/api/*', auth.authenticate)
   app.get('/api/whoami', (c) => c.json({ userId: c.var.userId }))
@@ -201,6 +206,62 @@ describe('the system admin (ADR 0012, #122)', () => {
     await get(buildApp(repositoryWith('owner')), '/api/admin/check', accessClaims())
     expect(warn).toHaveBeenCalledWith(
       JSON.stringify({ level: 'warn', event: 'forbidden', userId: USER, required: 'admin' }),
+    )
+  })
+})
+
+describe('sign-in turned off (ADR 0012, #124)', () => {
+  const signedOff = () => createMemorySignInRepository([USER])
+
+  it.each([
+    ['any route', '/api/whoami'],
+    ['a tree route, even for a member', `/api/trees/${TREE}/needs-viewer`],
+  ])('refuses %s with 403 sign_in_off, while the token is still valid', async (_case, path) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const response = await get(buildApp(repositoryWith('owner'), signedOff()), path, accessClaims())
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'sign_in_off' })
+  })
+
+  it('refuses an admin whose sign-in is off too', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const claims = accessClaims({ 'cognito:groups': ['admins'] })
+    const app = buildApp(createMemoryMembershipRepository(), signedOff())
+    expect((await get(app, '/api/admin/check', claims)).status).toBe(403)
+  })
+
+  it('lets everyone else through', async () => {
+    const app = buildApp(repositoryWith('viewer'), createMemorySignInRepository(['someone-else']))
+    expect((await get(app, '/api/whoami', accessClaims())).status).toBe(200)
+  })
+
+  it('answers 401 for a missing token without reading sign-in', async () => {
+    const signIns: SignInRepository = {
+      ...createMemorySignInRepository(),
+      isSignInOff: () => Promise.reject(new Error('should not be read')),
+    }
+    expect((await get(buildApp(repositoryWith('viewer'), signIns), '/api/whoami')).status).toBe(401)
+  })
+
+  it('fails closed when sign-in cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const signIns: SignInRepository = {
+      ...createMemorySignInRepository(),
+      isSignInOff: () => Promise.reject(new Error('DynamoDB is unavailable')),
+    }
+    const response = await get(
+      buildApp(repositoryWith('viewer'), signIns),
+      '/api/whoami',
+      accessClaims(),
+    )
+    expect(response.status).toBe(500)
+  })
+
+  it('logs the refusal with the user ID only', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await get(buildApp(repositoryWith('viewer'), signedOff()), '/api/whoami', accessClaims())
+    expect(warn).toHaveBeenCalledWith(
+      JSON.stringify({ level: 'warn', event: 'sign_in_off', userId: USER }),
     )
   })
 })

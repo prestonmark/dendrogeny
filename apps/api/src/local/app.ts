@@ -17,6 +17,7 @@ import { createDynamoLinkRepository } from '../links/dynamodb.ts'
 import { createS3UploadSigner } from '../imports/uploads.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
+import { createDynamoSignInRepository } from '../sign-in/dynamodb.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import { readTestSignIn } from './test-sign-in.ts'
 import { localTransferRoutes } from './transfers.ts'
@@ -112,6 +113,7 @@ export function createLocalApp(
     clearStarter: { start: startClear ?? runInRequest },
     links: createDynamoLinkRepository({ client, tableName }),
     accounts,
+    signIns: createDynamoSignInRepository({ client, tableName }),
     mailer,
     site,
     getClaims: readTestSignIn,

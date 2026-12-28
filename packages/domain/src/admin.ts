@@ -76,6 +76,12 @@ export const adminTreeRequestSchema = z.strictObject({
   ownerEmail: invitationRequestSchema.shape.email,
 })
 
+/**
+ * `PUT /api/admin/users/:userId/sign-in` (#124): turning an account's sign-in off, which
+ * disables it and signs it out everywhere, or back on.
+ */
+export const adminSignInRequestSchema = z.strictObject({ enabled: z.boolean() })
+
 export type AdminMembership = z.infer<typeof adminMembershipSchema>
 export type AdminUser = z.infer<typeof adminUserSchema>
 export type AdminUserList = z.infer<typeof adminUserListSchema>
@@ -83,3 +89,4 @@ export type AdminTree = z.infer<typeof adminTreeSchema>
 export type AdminTreeList = z.infer<typeof adminTreeListSchema>
 export type AdminTreeDetail = z.infer<typeof adminTreeDetailSchema>
 export type AdminTreeRequest = z.infer<typeof adminTreeRequestSchema>
+export type AdminSignInRequest = z.infer<typeof adminSignInRequestSchema>

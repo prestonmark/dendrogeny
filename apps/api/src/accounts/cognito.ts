@@ -1,24 +1,47 @@
 import {
   AdminCreateUserCommand,
   AdminDeleteUserCommand,
+  AdminDisableUserCommand,
+  AdminEnableUserCommand,
   AdminGetUserCommand,
+  AdminListGroupsForUserCommand,
+  AdminUserGlobalSignOutCommand,
   ListUsersCommand,
   type AdminCreateUserCommandOutput,
   type AdminDeleteUserCommandOutput,
+  type AdminDisableUserCommandOutput,
+  type AdminEnableUserCommandOutput,
   type AdminGetUserCommandOutput,
+  type AdminListGroupsForUserCommandOutput,
+  type AdminUserGlobalSignOutCommandOutput,
   type AttributeType,
   type ListUsersCommandOutput,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider'
+import { ADMIN_GROUP } from '../auth/groups.ts'
 import { InvalidCursorError } from '../paging.ts'
 import type { Account, AccountDirectory } from './directory.ts'
 
 /** The subset of CognitoIdentityProviderClient used here, so tests can fake it. */
 export interface CognitoAccountClient {
   send(command: ListUsersCommand): Promise<ListUsersCommandOutput>
-  send(command: AdminDeleteUserCommand): Promise<AdminDeleteUserCommandOutput>
   send(command: AdminGetUserCommand): Promise<AdminGetUserCommandOutput>
   send(command: AdminCreateUserCommand): Promise<AdminCreateUserCommandOutput>
+  send(command: AdminListGroupsForUserCommand): Promise<AdminListGroupsForUserCommandOutput>
+  // One signature for these: their inputs and outputs have the same shape, so TypeScript can't
+  // tell them apart.
+  send(
+    command:
+      | AdminDeleteUserCommand
+      | AdminDisableUserCommand
+      | AdminEnableUserCommand
+      | AdminUserGlobalSignOutCommand,
+  ): Promise<
+    | AdminDeleteUserCommandOutput
+    | AdminDisableUserCommandOutput
+    | AdminEnableUserCommandOutput
+    | AdminUserGlobalSignOutCommandOutput
+  >
 }
 
 export interface CognitoAccountOptions {
@@ -132,6 +155,38 @@ export function createCognitoAccountDirectory({
       if (!SUB.test(userId)) return undefined
       const user = await find(userId)
       return user && toAccount(user)
+    },
+
+    async setSignIn(userId, enabled) {
+      const user = await find(userId)
+      if (!user?.Username) return
+      const input = { UserPoolId: userPoolId, Username: user.Username }
+      if (enabled) {
+        await client.send(new AdminEnableUserCommand(input))
+        return
+      }
+      // Disabled first, so no new sign-in starts; then every refresh token is revoked. Access
+      // tokens already issued stay valid until they expire, which the API's own mark covers.
+      await client.send(new AdminDisableUserCommand(input))
+      await client.send(new AdminUserGlobalSignOutCommand(input))
+    },
+
+    async isAdmin(userId) {
+      const user = await find(userId)
+      if (!user?.Username) return false
+      let nextToken: string | undefined
+      do {
+        const page = await client.send(
+          new AdminListGroupsForUserCommand({
+            UserPoolId: userPoolId,
+            Username: user.Username,
+            ...(nextToken !== undefined && { NextToken: nextToken }),
+          }),
+        )
+        if (page.Groups?.some((group) => group.GroupName === ADMIN_GROUP)) return true
+        nextToken = page.NextToken
+      } while (nextToken !== undefined)
+      return false
     },
 
     async createAccount(email) {

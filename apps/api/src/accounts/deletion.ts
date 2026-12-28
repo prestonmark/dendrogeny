@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto'
 import {
   accountDeletionRequestSchema,
   planAccountDeletion,
   type AccountDeletionPlan,
+  type AccountDeletionRequest,
 } from '@dendrogeny/domain'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -10,11 +10,12 @@ import type { AuthEnv } from '../auth/middleware.ts'
 import type { ClearRepository } from '../clear/repository.ts'
 import type { ClearStarter } from '../clear/starter.ts'
 import type { MembershipRepository } from '../members/repository.ts'
+import { startTreeDeletion } from '../trees/deletion.ts'
 import type { TreeRepository } from '../trees/repository.ts'
 import type { AccountDirectory } from './directory.ts'
 
 /** At most MAX_OWNED_TREES trees, each an ID and a name. */
-const MAX_BODY_BYTES = 8_000
+export const ACCOUNT_DELETION_BODY_BYTES = 8_000
 
 export interface AccountRouteOptions {
   memberships: MembershipRepository
@@ -31,19 +32,21 @@ function log(event: string, fields: Record<string, unknown>) {
   console.info(JSON.stringify({ level: 'info', event, ...fields }))
 }
 
+/** Why an account couldn't be deleted, as the API's error code, with the trees that stopped it. */
+export interface AccountDeletionRefusal {
+  refused: 'last_owner' | 'confirmation_mismatch' | 'import_in_progress' | 'clear_in_progress'
+  trees: string[]
+}
+
+/** The HTTP status for each refusal. */
+export const refusalStatus = (refusal: AccountDeletionRefusal) =>
+  refusal.refused === 'confirmation_mismatch' ? 400 : 409
+
 /**
- * Deleting your own account (ADR 0012, #121). Both routes act only on the caller's own
- * memberships, found from their user ID, so they need no tree role.
- *
- * - `GET /me/deletion` says what deleting would do: the trees left, the trees deleted with the
- *   account because the caller is their only member, and the trees that stop it because the
- *   caller is their only owner among other members.
- * - `POST /me/deletion` does it: 409 `last_owner` while any tree would be left without an
- *   owner; 400 `confirmation_mismatch` unless each tree to delete comes with its exact name.
- *   Then it starts each tree's deletion (#109), leaves the other trees and deletes the
- *   account. Each step can be repeated, so a failure part way can be followed by trying again.
+ * Deleting an account (ADR 0012), by the person themselves (#121) or by the admin (#124), who
+ * follow the same rules: what deleting would do, and doing it.
  */
-export function accountRoutes({
+export function createAccountDeletion({
   memberships,
   trees,
   accounts,
@@ -51,12 +54,6 @@ export function accountRoutes({
   starter,
   now = () => new Date(),
 }: AccountRouteOptions) {
-  const routes = new Hono<AuthEnv>()
-  const limit = bodyLimit({
-    maxSize: MAX_BODY_BYTES,
-    onError: (c) => c.json({ error: 'request_too_large' }, 413),
-  })
-
   async function planFor(userId: string): Promise<AccountDeletionPlan> {
     const summaries = await memberships.listTreesForUser(userId)
     const withMembers = await Promise.all(
@@ -72,32 +69,73 @@ export function accountRoutes({
     )
   }
 
-  /** Starts a tree's deletion; the error code when it can't start. */
-  async function startDeletion(treeId: string, userId: string): Promise<string | undefined> {
-    const deletionId = randomUUID()
-    const outcome = await clears.start({
-      treeId,
-      id: deletionId,
-      createdBy: userId,
-      startedAt: now(),
-      deletesTree: true,
-    })
-    // Gone already, perhaps by an earlier try.
-    if (outcome === 'no_tree') return undefined
-    if (outcome === 'import_running') return 'import_in_progress'
-    if (outcome === 'clear_running') return 'clear_in_progress'
-    log('tree_deletion_started', { treeId, clearId: deletionId, by: userId })
-    try {
-      await starter.start({ treeId, clearId: deletionId })
-    } catch (error) {
-      // Nothing will run the job: fail it, so the tree isn't held for five minutes.
-      await clears.fail(treeId, deletionId, 'internal_error', now())
-      throw error
+  /**
+   * Refuses while any tree would be left without an owner, or unless each tree to delete
+   * comes with its exact name. Then starts each tree's deletion (#109), leaves the other
+   * trees and deletes the account. Each step can be repeated, so a failure part way can be
+   * followed by trying again. `by` is who asked, who can follow the trees' deletions.
+   */
+  async function deleteAccount(
+    userId: string,
+    request: AccountDeletionRequest,
+    by: string,
+  ): Promise<{ deleted: AccountDeletionPlan } | AccountDeletionRefusal> {
+    const plan = await planFor(userId)
+    if (plan.lastOwnerOf.length > 0) return { refused: 'last_owner', trees: plan.lastOwnerOf }
+
+    // Exactly the name, as for deleting a tree: no trimming or folding of case.
+    const typed = new Map(request.trees.map((tree) => [tree.treeId, tree.name]))
+    const names = await Promise.all(
+      plan.treesToDelete.map(async (treeId) => ({ treeId, tree: await trees.getTree(treeId) })),
+    )
+    const unconfirmed = names
+      .filter(({ treeId, tree }) => tree !== undefined && typed.get(treeId) !== tree.name)
+      .map(({ treeId }) => treeId)
+    if (unconfirmed.length > 0) return { refused: 'confirmation_mismatch', trees: unconfirmed }
+
+    for (const treeId of plan.treesToDelete) {
+      const started = await startTreeDeletion({ clears, starter, now }, treeId, by)
+      // A tree gone already, perhaps by an earlier try, needs nothing more.
+      if ('refused' in started && started.refused !== 'not_found') {
+        return { refused: started.refused, trees: [treeId] }
+      }
     }
-    return undefined
+    for (const treeId of plan.treesToLeave) {
+      // false when they had left already; the plan has checked no tree loses its last owner.
+      await memberships.removeMembership(treeId, userId, userId)
+    }
+    await accounts.deleteAccount(userId)
+    log('account_deleted', {
+      userId,
+      treesLeft: plan.treesToLeave.length,
+      treesDeleted: plan.treesToDelete.length,
+      byThemselves: by === userId,
+    })
+    return { deleted: plan }
   }
 
-  routes.get('/me/deletion', async (c) => c.json(await planFor(c.var.userId)))
+  return { planFor, deleteAccount }
+}
+
+/**
+ * Deleting your own account (ADR 0012, #121). Both routes act only on the caller's own
+ * memberships, found from their user ID, so they need no tree role.
+ *
+ * - `GET /me/deletion` says what deleting would do: the trees left, the trees deleted with the
+ *   account because the caller is their only member, and the trees that stop it because the
+ *   caller is their only owner among other members.
+ * - `POST /me/deletion` does it: 409 `last_owner` while any tree would be left without an
+ *   owner; 400 `confirmation_mismatch` unless each tree to delete comes with its exact name.
+ */
+export function accountRoutes(options: AccountRouteOptions) {
+  const routes = new Hono<AuthEnv>()
+  const deletion = createAccountDeletion(options)
+  const limit = bodyLimit({
+    maxSize: ACCOUNT_DELETION_BODY_BYTES,
+    onError: (c) => c.json({ error: 'request_too_large' }, 413),
+  })
+
+  routes.get('/me/deletion', async (c) => c.json(await deletion.planFor(c.var.userId)))
 
   routes.post('/me/deletion', limit, async (c: Context<AuthEnv>) => {
     let body: unknown
@@ -116,38 +154,10 @@ export function accountRoutes({
     }
 
     const userId = c.var.userId
-    const plan = await planFor(userId)
-    if (plan.lastOwnerOf.length > 0) {
-      return c.json({ error: 'last_owner', trees: plan.lastOwnerOf }, 409)
+    const outcome = await deletion.deleteAccount(userId, parsed.data, userId)
+    if ('refused' in outcome) {
+      return c.json({ error: outcome.refused, trees: outcome.trees }, refusalStatus(outcome))
     }
-
-    // Exactly the name, as for deleting a tree: no trimming or folding of case.
-    const typed = new Map(parsed.data.trees.map((tree) => [tree.treeId, tree.name]))
-    const names = await Promise.all(
-      plan.treesToDelete.map(async (treeId) => ({ treeId, tree: await trees.getTree(treeId) })),
-    )
-    const unconfirmed = names
-      .filter(({ treeId, tree }) => tree !== undefined && typed.get(treeId) !== tree.name)
-      .map(({ treeId }) => treeId)
-    if (unconfirmed.length > 0) {
-      return c.json({ error: 'confirmation_mismatch', trees: unconfirmed }, 400)
-    }
-
-    for (const treeId of plan.treesToDelete) {
-      const refused = await startDeletion(treeId, userId)
-      if (refused !== undefined) return c.json({ error: refused, trees: [treeId] }, 409)
-    }
-    for (const treeId of plan.treesToLeave) {
-      // false when they had left already; the plan has checked no tree loses its last owner.
-      await memberships.removeMembership(treeId, userId, userId)
-    }
-    await accounts.deleteAccount(userId)
-    log('account_deleted', {
-      userId,
-      treesLeft: plan.treesToLeave.length,
-      treesDeleted: plan.treesToDelete.length,
-      byThemselves: true,
-    })
     return c.body(null, 204)
   })
 
