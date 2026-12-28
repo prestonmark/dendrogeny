@@ -77,6 +77,19 @@ export function TreeListPage() {
 }
 
 function TreeList({ me }: { me: Me }) {
+  if (me.trees.length === 0 && me.admin) {
+    return (
+      <>
+        <p className="text-quiet">
+          You&apos;re the site&apos;s admin, and not a member of any tree. You can&apos;t see a
+          tree&apos;s family details unless you&apos;re a member of it.
+        </p>
+        <Link to="/admin" className={`self-start ${LINK}`}>
+          Admin page
+        </Link>
+      </>
+    )
+  }
   if (me.trees.length === 0) {
     return (
       <p className="text-quiet">

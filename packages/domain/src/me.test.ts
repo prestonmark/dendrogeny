@@ -49,3 +49,21 @@ describe("each tree's home person and the caller's own person (ADR 0010)", () =>
     expect(meSchema.safeParse({ userId: 'user-1', trees: [tree] }).success).toBe(false)
   })
 })
+
+describe('the system admin (ADR 0012, #122)', () => {
+  it('says so for the admin', () => {
+    expect(meSchema.parse({ userId: 'user-1', trees: [], admin: true })).toEqual({
+      userId: 'user-1',
+      trees: [],
+      admin: true,
+    })
+  })
+
+  it('leaves it out for everyone else', () => {
+    expect(meSchema.parse({ userId: 'user-1', trees: [] })).not.toHaveProperty('admin')
+  })
+
+  it.each([false, 'true', 1])('rejects admin: %j', (admin) => {
+    expect(meSchema.safeParse({ userId: 'user-1', trees: [], admin }).success).toBe(false)
+  })
+})

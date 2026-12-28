@@ -16,11 +16,18 @@ export const LOCAL_TREE: LocalTree = {
   users: { owner: 'local-owner', editor: 'local-editor', viewer: 'local-viewer' },
 }
 
+/**
+ * The local site admin (ADR 0012), in no tree. The test sign-in makes them an admin when the
+ * request carries `x-test-groups: admins`, as the end-to-end build's sign-in does for them.
+ */
+export const LOCAL_ADMIN = 'local-admin'
+
 /** Made-up addresses for the local users' accounts, by user ID. */
 export const LOCAL_EMAILS: Record<string, string> = {
   'local-owner': 'owner@example.com',
   'local-editor': 'editor@example.com',
   'local-viewer': 'viewer@example.com',
+  [LOCAL_ADMIN]: 'admin@example.com',
 }
 
 /** Creates the sample tree and its members, skipping whatever already exists. */

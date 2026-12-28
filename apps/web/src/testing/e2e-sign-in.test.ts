@@ -89,6 +89,20 @@ describe('the test fetch', () => {
     expect(headers.get('if-none-match')).toBe('W/"3"')
   })
 
+  it('signs in the local admin as one of the admins group (#122)', async () => {
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}')))
+    await createTestFetch(fetchFn)('/api/me', { headers: { Authorization: 'Bearer local-admin' } })
+    const headers = new Headers(fetchFn.mock.calls[0]?.[1]?.headers)
+    expect(headers.get('x-test-user')).toBe('local-admin')
+    expect(headers.get('x-test-groups')).toBe('admins')
+  })
+
+  it('signs in everyone else with no groups', async () => {
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}')))
+    await createTestFetch(fetchFn)('/api/me', { headers: { Authorization: 'Bearer local-owner' } })
+    expect(new Headers(fetchFn.mock.calls[0]?.[1]?.headers).has('x-test-groups')).toBe(false)
+  })
+
   it('leaves a request without a token alone, such as an upload', async () => {
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })))
     const body = new FormData()

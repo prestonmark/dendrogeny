@@ -2,7 +2,7 @@ import { hasAtLeastRole, type Role } from '@dendrogeny/domain'
 
 /**
  * Every kind of caller a tree route must be tested with (CLAUDE.md): each role, someone signed
- * in but not a member, a member of another tree, and someone not signed in.
+ * in but not a member, a member of another tree, the site's admin, and someone not signed in.
  */
 export const CALLERS = [
   'owner',
@@ -10,6 +10,7 @@ export const CALLERS = [
   'viewer',
   'nonMember',
   'otherTreeMember',
+  'admin',
   'signedOut',
 ] as const
 
@@ -25,8 +26,10 @@ export function accessCases(required: Role, allowed = 200): [Caller, number][] {
     switch (caller) {
       case 'signedOut':
         return [caller, 401]
+      // The site's admin is in no tree, and never counts as a member of one (ADR 0012).
       case 'nonMember':
       case 'otherTreeMember':
+      case 'admin':
         return [caller, 403]
       default:
         return [caller, hasAtLeastRole(caller, required) ? allowed : 403]

@@ -25,6 +25,8 @@ export type TreeSummary = z.infer<typeof treeSummarySchema>
 export const meSchema = z.object({
   userId: z.string().min(1),
   trees: z.array(treeSummarySchema),
+  /** Present only for the site's admin (ADR 0012), who is never a member of a tree by it. */
+  admin: z.literal(true).optional(),
 })
 
 export type Me = z.infer<typeof meSchema>

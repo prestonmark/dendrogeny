@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from '../app.ts'
 import { createMemoryMembershipRepository } from '../members/memory.ts'
 import { unusedDependencies, unusedRecords } from '../testing/records.ts'
-import { TEST_USER_HEADER, readTestSignIn } from './test-sign-in.ts'
+import { TEST_GROUPS_HEADER, TEST_USER_HEADER, readTestSignIn } from './test-sign-in.ts'
 
 const app = createApp({
   memberships: createMemoryMembershipRepository({
@@ -40,6 +40,33 @@ describe('test sign-in', () => {
       expect(response.status).toBe(401)
     },
   )
+
+  it('signs the caller in as the admin with the groups header (#122)', async () => {
+    const response = await app.request('/api/me', {
+      headers: { [TEST_USER_HEADER]: 'local-admin', [TEST_GROUPS_HEADER]: 'admins' },
+    })
+    expect(meSchema.parse(await response.json())).toEqual({
+      userId: 'local-admin',
+      trees: [],
+      admin: true,
+    })
+  })
+
+  it.each([
+    ['other groups', 'others'],
+    ['the name in other letters', 'Admins'],
+    ['a value that is not a group name', 'admins; others'],
+  ])('reads no admin from %s', async (_case, value) => {
+    const response = await app.request('/api/me', {
+      headers: { [TEST_USER_HEADER]: 'local-admin', [TEST_GROUPS_HEADER]: value },
+    })
+    expect(meSchema.parse(await response.json())).not.toHaveProperty('admin')
+  })
+
+  it('gives the groups header no effect without a user', async () => {
+    const response = await app.request('/api/me', { headers: { [TEST_GROUPS_HEADER]: 'admins' } })
+    expect(response.status).toBe(401)
+  })
 
   it('ignores a bearer token, which only API Gateway can verify', async () => {
     const response = await app.request('/api/me', {

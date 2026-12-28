@@ -180,6 +180,15 @@ resource "cloudflare_dns_record" "auth" {
   comment = "${var.name_prefix} Cognito sign-in pages (managed by Terraform)"
 }
 
+# The site's admins (ADR 0012). Cognito puts the caller's groups in the access token as
+# cognito:groups, which the API reads. Only `pnpm admin`, with the owner's own credentials, adds
+# or removes members: the API function's role can't.
+resource "aws_cognito_user_group" "admins" {
+  name         = "admins"
+  user_pool_id = aws_cognito_user_pool.this.id
+  description  = "Site admins: accounts and trees, never family data unless a member"
+}
+
 # The web app is a public client: authorization code flow with PKCE, no client secret.
 resource "aws_cognito_user_pool_client" "web" {
   name         = "${var.name_prefix}-web"

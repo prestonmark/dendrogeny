@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { CALLERS, accessCases } from './callers.ts'
 
 describe('accessCases', () => {
+  // The system admin is in no tree, and never counts as a member of one (ADR 0012, #122).
+
   it('lists every kind of caller once', () => {
     expect(CALLERS).toEqual([
       'owner',
@@ -9,6 +11,7 @@ describe('accessCases', () => {
       'viewer',
       'nonMember',
       'otherTreeMember',
+      'admin',
       'signedOut',
     ])
   })
@@ -20,6 +23,7 @@ describe('accessCases', () => {
       ['viewer', 200],
       ['nonMember', 403],
       ['otherTreeMember', 403],
+      ['admin', 403],
       ['signedOut', 401],
     ])
   })
@@ -31,6 +35,7 @@ describe('accessCases', () => {
       ['viewer', 403],
       ['nonMember', 403],
       ['otherTreeMember', 403],
+      ['admin', 403],
       ['signedOut', 401],
     ])
   })
@@ -42,6 +47,7 @@ describe('accessCases', () => {
       ['viewer', 403],
       ['nonMember', 403],
       ['otherTreeMember', 403],
+      ['admin', 403],
       ['signedOut', 401],
     ])
   })
