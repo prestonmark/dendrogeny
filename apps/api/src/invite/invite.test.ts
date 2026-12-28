@@ -43,6 +43,7 @@ function fakes(world: World = {}) {
       }),
     },
     trees: {
+      renameTree: vi.fn(() => Promise.reject(new Error('not used'))),
       listTreeIds: vi.fn(() => {
         calls.push('listTreeIds')
         return Promise.resolve(trees.map((tree) => tree.treeId))

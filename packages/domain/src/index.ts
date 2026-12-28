@@ -194,6 +194,9 @@ export {
   MAX_TREE_NAME_LENGTH,
   createTreeRequestSchema,
   deleteTreeRequestSchema,
+  renamedTreeSchema,
+  renameTreeRequestSchema,
   type CreateTreeRequest,
   type DeleteTreeRequest,
+  type RenamedTree,
 } from './trees.ts'

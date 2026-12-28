@@ -31,7 +31,7 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 
 - **A tree always keeps at least one owner.** Removing or demoting the last owner, or the last owner leaving, is refused with 409 `last_owner`. An owner can demote themselves while another owner remains.
 - **Removing or leaving deletes the member item**, and with it their "This is me" link (ADR 0010). When the person then belongs to no tree at all, their Cognito user is deleted too, with its passkeys and linked Google identity, so nothing about them is kept. Removal is one DynamoDB transaction conditional on the owner count; the Cognito call comes after it, and a failed call leaves an account with no trees, which can sign in but sees nothing and which the admin can delete.
-- **Renaming a tree** uses the shared tree-name schema (ADR 0011). It changes only `META`'s name, not the tree version, so the graph's ETag stays valid. Like other writes it's refused with 409 while an import or clear holds the tree, because those jobs write `META` too.
+- **Renaming a tree** uses the shared tree-name schema (ADR 0011). It changes only `META`'s name, not the tree version, so the graph's ETag stays valid. Like other writes it's refused with 409 while an import or clear holds the tree, because those jobs write `META` too. `PUT /api/trees/:treeId/name` answers with `{ treeId, name }`, and the owner page's first section, Tree name, uses it (#120); the header and tree list show the new name at once.
 - Member changes don't change the tree version, as before (ADR 0009).
 
 ### Invitations

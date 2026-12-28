@@ -19,4 +19,12 @@ export interface TreeRepository {
    * exists without one. Fails if the tree already exists.
    */
   createTreeWithOwner(tree: Tree, owner: NewMembership): Promise<void>
+
+  /**
+   * Renames the tree, leaving its version alone (ADR 0012). Refused while an import or a clear
+   * holds the tree, since those jobs write its META item too.
+   */
+  renameTree(treeId: string, name: string): Promise<RenameOutcome>
 }
+
+export type RenameOutcome = 'renamed' | 'no_tree' | 'import_running' | 'clear_running'

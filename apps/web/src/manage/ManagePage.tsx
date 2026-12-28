@@ -11,7 +11,7 @@ import { Status } from '../ui.tsx'
 // Only owners use it, so other members never download it (ADR 0010).
 const ManageTree = lazy(() => import('./ManageTree.tsx'))
 
-/** The owner's page for importing, exporting, clearing and deleting the tree (#65, #109). */
+/** The owner's page for renaming, importing, exporting, clearing and deleting the tree. */
 export function ManagePage() {
   usePageTitle('Manage')
   const { tree } = useTree()
@@ -49,6 +49,20 @@ export function ManagePage() {
           void queryClient.invalidateQueries({ queryKey: graphKey(tree.treeId) })
         }
         ownsAnotherTree={ownsAnotherTree}
+        onTreeRenamed={(name) => {
+          // The header and the tree list read the name from here.
+          queryClient.setQueryData<Me>(
+            meKey,
+            (old) =>
+              old && {
+                ...old,
+                trees: old.trees.map((each) =>
+                  each.treeId === tree.treeId ? { ...each, name } : each,
+                ),
+              },
+          )
+          void queryClient.invalidateQueries({ queryKey: meKey })
+        }}
         onTreeDeleted={() => {
           void (async () => {
             // Leave the tree first, so its pages don't show it missing on the way out.

@@ -8,6 +8,7 @@ import { ClearSection } from './ClearSection.tsx'
 import { DeleteSection } from './DeleteSection.tsx'
 import { ExportSection } from './ExportSection.tsx'
 import { ImportSection } from './ImportSection.tsx'
+import { RenameSection } from './RenameSection.tsx'
 
 export interface ManageTreeProps {
   api: Api
@@ -19,9 +20,14 @@ export interface ManageTreeProps {
   ownsAnotherTree: boolean
   /** Called once the tree has been deleted. */
   onTreeDeleted: () => void
+  /** Called with the tree's new name once it's renamed. */
+  onTreeRenamed: (name: string) => void
 }
 
-/** The owner's sections for importing, exporting, clearing (#65) and deleting (#109) a tree. */
+/**
+ * The owner's sections for renaming (#120), importing, exporting, clearing (#65) and deleting
+ * (#109) a tree.
+ */
 export default function ManageTree({
   api,
   accessToken,
@@ -29,11 +35,15 @@ export default function ManageTree({
   onTreeChanged,
   ownsAnotherTree,
   onTreeDeleted,
+  onTreeRenamed,
 }: ManageTreeProps) {
   const props = { api, accessToken, treeId: tree.treeId }
   return (
     <>
       <PageHeading>Manage this tree</PageHeading>
+      <Section title="Tree name">
+        <RenameSection {...props} treeName={tree.name} onRenamed={onTreeRenamed} />
+      </Section>
       <Section title="Import a GEDCOM file">
         <ImportSection {...props} onTreeChanged={onTreeChanged} />
       </Section>

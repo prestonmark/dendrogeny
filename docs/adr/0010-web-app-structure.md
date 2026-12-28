@@ -30,7 +30,7 @@ What shapes it:
 | `/trees/<treeId>/people/new?…`          | Add the first person, or a relative          | #89   |
 | `/trees/new`                            | Create a tree                                | #109  |
 | `/trees/<treeId>/relationship?a=&b=`    | Relationship finder                          | #88   |
-| `/trees/<treeId>/manage`                | Owner page (exists)                          | #65   |
+| `/trees/<treeId>/manage`                | Owner page: rename, import, export, clear    | #65   |
 | `/trees/<treeId>/members`               | Members: invite, roles, remove (owners)      | #119  |
 | `/privacy`, `/auth/callback`            | Public pages, as now                         |       |
 
