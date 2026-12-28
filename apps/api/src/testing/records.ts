@@ -1,6 +1,8 @@
 import type { ClearRepository } from '../clear/repository.ts'
 import type { ClearStarter } from '../clear/starter.ts'
 import type { AccountDirectory } from '../accounts/directory.ts'
+import type { Site } from '../email/invitation.ts'
+import type { Mailer } from '../email/mailer.ts'
 import type { ExportStore } from '../exports/files.ts'
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
@@ -40,6 +42,8 @@ export function unusedDependencies(): {
   clearStarter: ClearStarter
   links: PersonLinkRepository
   accounts: AccountDirectory
+  mailer: Mailer
+  site: Site
 } {
   const unused = () => Promise.reject(new Error('This test does not use these dependencies'))
   return {
@@ -57,6 +61,13 @@ export function unusedDependencies(): {
     clears: { start: unused, get: unused, finish: unused, finishDeletion: unused, fail: unused },
     clearStarter: { start: unused },
     links: { setHomePerson: unused, setOwnPerson: unused },
-    accounts: { emailOf: unused, deleteAccount: unused },
+    accounts: {
+      emailOf: unused,
+      deleteAccount: unused,
+      findByEmail: unused,
+      createAccount: unused,
+    },
+    mailer: { send: unused },
+    site: { name: 'Unused site', url: 'https://unused.example.com' },
   }
 }

@@ -2,6 +2,7 @@ import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { LambdaClient } from '@aws-sdk/client-lambda'
 import { S3Client } from '@aws-sdk/client-s3'
+import { SESv2Client } from '@aws-sdk/client-sesv2'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { handle } from '@hono/aws-lambda'
 import { z } from 'zod'
@@ -9,6 +10,7 @@ import { createCognitoAccountDirectory } from './accounts/cognito.ts'
 import { createApp } from './app.ts'
 import { createDynamoClearRepository } from './clear/dynamodb.ts'
 import { createLambdaClearStarter } from './clear/starter.ts'
+import { createSesMailer } from './email/ses.ts'
 import { createS3ExportStore } from './exports/files.ts'
 import { createDynamoImportRepository } from './imports/dynamodb.ts'
 import { createS3UploadSigner } from './imports/uploads.ts'
@@ -38,6 +40,12 @@ const clearFunctionName = process.env.CLEAR_FUNCTION_NAME
 if (!clearFunctionName) throw new Error('CLEAR_FUNCTION_NAME is not set')
 const userPoolId = process.env.USER_POOL_ID
 if (!userPoolId) throw new Error('USER_POOL_ID is not set')
+const siteName = process.env.SITE_NAME
+if (!siteName) throw new Error('SITE_NAME is not set')
+const siteUrl = process.env.SITE_URL
+if (!siteUrl) throw new Error('SITE_URL is not set')
+const emailFrom = process.env.EMAIL_FROM
+if (!emailFrom) throw new Error('EMAIL_FROM is not set')
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 const s3 = new S3Client({})
@@ -59,6 +67,8 @@ const app = createApp({
     client: new CognitoIdentityProviderClient({}),
     userPoolId,
   }),
+  mailer: createSesMailer({ client: new SESv2Client({}), from: emailFrom }),
+  site: { name: siteName, url: siteUrl },
   getClaims: (c) =>
     claimsFromRequestContext((c.env as { requestContext?: unknown } | undefined)?.requestContext),
 })

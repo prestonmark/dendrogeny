@@ -10,4 +10,11 @@ export interface AccountDirectory {
    * account has already gone.
    */
   deleteAccount(userId: string): Promise<void>
+  /** The user ID of the account with this email (trimmed and lowercased), if there is one. */
+  findByEmail(email: string): Promise<string | undefined>
+  /**
+   * Creates an account for an invited person, with the email verified and no password, sending
+   * nothing itself: the invitation is the API's own email. Answers with the new user ID.
+   */
+  createAccount(email: string): Promise<string>
 }

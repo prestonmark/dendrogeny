@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  invitationRequestSchema,
   leavesNoOwner,
+  MAX_INVITATIONS_PER_DAY,
+  MAX_MEMBERS_PER_TREE,
   memberListSchema,
   memberSchema,
   roleChangeRequestSchema,
@@ -98,5 +101,32 @@ describe('leavesNoOwner', () => {
   it('is false for keeping an owner an owner, or for someone not in the list', () => {
     expect(leavesNoOwner(one, { userId: OWNER, role: 'owner' })).toBe(false)
     expect(leavesNoOwner(one, { userId: SECOND_OWNER, role: null })).toBe(false)
+  })
+})
+
+describe('invitationRequestSchema (#118)', () => {
+  it('trims and lowercases the email, as Cognito holds it', () => {
+    expect(
+      invitationRequestSchema.parse({ email: '  New.Person@Example.COM ', role: 'editor' }),
+    ).toEqual({
+      email: 'new.person@example.com',
+      role: 'editor',
+    })
+  })
+
+  it.each([
+    ['an address that is not one', { email: 'not-an-email', role: 'viewer' }],
+    ['an address with a quote in it', { email: 'a"b@example.com', role: 'viewer' }],
+    ['an address too long for email', { email: `${'a'.repeat(250)}@example.com`, role: 'viewer' }],
+    ['an unknown role', { email: 'person@example.com', role: 'admin' }],
+    ['no role', { email: 'person@example.com' }],
+    ['anything else', { email: 'person@example.com', role: 'viewer', treeId: 'x' }],
+  ])('refuses %s', (_case, value) => {
+    expect(invitationRequestSchema.safeParse(value).success).toBe(false)
+  })
+
+  it('has the limits ADR 0012 sets', () => {
+    expect(MAX_MEMBERS_PER_TREE).toBe(100)
+    expect(MAX_INVITATIONS_PER_DAY).toBe(20)
   })
 })

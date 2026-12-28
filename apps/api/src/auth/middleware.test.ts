@@ -142,6 +142,10 @@ describe('requireRole', () => {
       changeRole: () => Promise.resolve(undefined),
       removeMembership: () => Promise.resolve(false),
       recordFirstSignIn: () => Promise.resolve(),
+      getMember: () => Promise.resolve(undefined),
+      inviteMember: () => Promise.reject(new Error('not used')),
+      countInvitation: () => Promise.resolve(),
+      invitationsToday: () => Promise.resolve(0),
     }
     const response = await get(buildApp(failing), `/api/trees/${TREE}/needs-viewer`, accessClaims())
     expect(response.status).toBe(500)
@@ -167,6 +171,10 @@ describe('logging', () => {
       changeRole: () => Promise.resolve(undefined),
       removeMembership: () => Promise.resolve(false),
       recordFirstSignIn: () => Promise.resolve(),
+      getMember: () => Promise.resolve(undefined),
+      inviteMember: () => Promise.reject(new Error('not used')),
+      countInvitation: () => Promise.resolve(),
+      invitationsToday: () => Promise.resolve(0),
     }
     const claimsWithDetails = accessClaims({
       email: 'person@example.com',

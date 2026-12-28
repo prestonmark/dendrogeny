@@ -29,6 +29,35 @@ export const roleChangeRequestSchema = z.strictObject({ role: roleSchema })
 
 export type RoleChangeRequest = z.infer<typeof roleChangeRequestSchema>
 
+/** At most this many members in a tree (ADR 0012): a limit against misuse, not a plan. */
+export const MAX_MEMBERS_PER_TREE = 100
+
+/** At most this many invitation emails per tree per UTC day, resends included (ADR 0012). */
+export const MAX_INVITATIONS_PER_DAY = 20
+
+/** The longest address email allows (RFC 5321). */
+const MAX_EMAIL_LENGTH = 254
+
+/**
+ * Body of POST /api/trees/:treeId/invitations. The email is trimmed and lowercased, as Cognito
+ * holds it. Quotes are refused: Zod's email check allows none, and addresses never need them.
+ */
+export const invitationRequestSchema = z.strictObject({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(
+      z
+        .email()
+        .max(MAX_EMAIL_LENGTH)
+        .refine((email) => !email.includes('"')),
+    ),
+  role: roleSchema,
+})
+
+export type InvitationRequest = z.infer<typeof invitationRequestSchema>
+
 /**
  * Whether a change would leave the tree with no owner: removing someone (`role: null`) or
  * giving them `role`. A tree always keeps at least one owner (ADR 0012).

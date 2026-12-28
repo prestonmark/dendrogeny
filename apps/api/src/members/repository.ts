@@ -30,6 +30,16 @@ export class NoLongerOwnerError extends Error {
   override name = 'NoLongerOwnerError'
 }
 
+/** The person is a member of the tree already (409 `already_member`). */
+export class AlreadyMemberError extends Error {
+  override name = 'AlreadyMemberError'
+}
+
+/** The tree has sent its invitation emails for the day (429 `invitation_limit`). */
+export class InvitationLimitError extends Error {
+  override name = 'InvitationLimitError'
+}
+
 /**
  * Where memberships are stored. Route handlers and middleware only see this interface;
  * AWS SDK code stays in the DynamoDB implementation.
@@ -46,6 +56,21 @@ export interface MembershipRepository {
 
   /** The tree's members, by email, then user ID for those without one. */
   listMembers(treeId: string): Promise<Member[]>
+
+  /** One member as the tree's owners see them, or undefined when they aren't one. */
+  getMember(treeId: string, userId: string): Promise<Member | undefined>
+
+  /**
+   * Adds an invited member and counts their email against the tree's daily limit, together, and
+   * answers with them. Throws AlreadyMemberError or InvitationLimitError, changing nothing.
+   */
+  inviteMember(membership: NewMembership): Promise<Member>
+
+  /** Counts an invitation sent again. Throws InvitationLimitError past the daily limit. */
+  countInvitation(treeId: string): Promise<void>
+
+  /** How many invitation emails the tree has sent today (UTC). */
+  invitationsToday(treeId: string): Promise<number>
 
   /**
    * Gives a member another role, and answers with them; undefined when they aren't a member.

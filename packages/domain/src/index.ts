@@ -2,11 +2,15 @@ export { ROLES, hasAtLeastRole, roleSchema, type Role } from './roles.ts'
 export { meSchema, treeSummarySchema, type Me, type TreeSummary } from './me.ts'
 export { personLinkSchema, type PersonLink } from './person-link.ts'
 export {
+  MAX_INVITATIONS_PER_DAY,
+  MAX_MEMBERS_PER_TREE,
   MEMBER_STATUSES,
+  invitationRequestSchema,
   leavesNoOwner,
   memberListSchema,
   memberSchema,
   roleChangeRequestSchema,
+  type InvitationRequest,
   type Member,
   type MemberList,
   type RoleChangeRequest,

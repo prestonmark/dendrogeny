@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
+import { GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createTestTable } from '../testing/dynamodb.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import { createDynamoMembershipRepository } from './dynamodb.ts'
+import { AlreadyMemberError, InvitationLimitError } from './repository.ts'
 
 const table = await createTestTable()
 afterAll(() => table.drop())
@@ -159,5 +160,78 @@ describe('DynamoDB memberships, against DynamoDB Local', () => {
       }),
     )
     expect(page.Items).toEqual([expect.objectContaining({ SK: 'META', name: 'Indexed' })])
+  })
+
+  describe('invitations (#118)', () => {
+    let clock = new Date('2026-12-27T23:00:00.000Z')
+    const timed = createDynamoMembershipRepository({ ...table, now: () => clock })
+    const invite = (treeId: string, invitedBy: string) =>
+      timed.inviteMember({
+        treeId,
+        userId: randomUUID(),
+        role: 'viewer',
+        email: `${randomUUID()}@example.com`,
+        invitedBy,
+      })
+
+    it('adds an invited member, counting the email, and answers with them', async () => {
+      const tree = await newTree()
+      const member = await invite(tree.treeId, tree.ownerId)
+      expect(member).toMatchObject({ role: 'viewer', status: 'invited' })
+      expect(member.invitedAt).toBe(clock.toISOString())
+      expect((await timed.listMembers(tree.treeId)).map((m) => m.userId)).toContain(member.userId)
+    })
+
+    it('allows 20 invitation emails per tree per day (UTC), resends included', async () => {
+      clock = new Date('2026-12-27T23:00:00.000Z')
+      const tree = await newTree()
+      const other = await newTree()
+      for (let sent = 0; sent < 10; sent += 1) await invite(tree.treeId, tree.ownerId)
+      for (let sent = 0; sent < 10; sent += 1) await timed.countInvitation(tree.treeId)
+
+      await expect(timed.countInvitation(tree.treeId)).rejects.toBeInstanceOf(InvitationLimitError)
+      const before = (await timed.listMembers(tree.treeId)).length
+      await expect(invite(tree.treeId, tree.ownerId)).rejects.toBeInstanceOf(InvitationLimitError)
+      // Refused together: no member without their email.
+      expect(await timed.listMembers(tree.treeId)).toHaveLength(before)
+      // Another tree's count is its own.
+      await expect(timed.countInvitation(other.treeId)).resolves.toBeUndefined()
+
+      // The day's count expires on its own, two days on.
+      const counter = await table.client.send(
+        new GetCommand({
+          TableName: table.tableName,
+          Key: { PK: `TREE#${tree.treeId}`, SK: 'INVITES#2026-12-27' },
+        }),
+      )
+      expect(counter.Item?.ttl).toBe(Date.parse('2026-12-29T23:00:00.000Z') / 1000)
+
+      clock = new Date('2026-12-28T00:30:00.000Z')
+      await expect(timed.countInvitation(tree.treeId)).resolves.toBeUndefined()
+    })
+
+    it('refuses someone who is a member already, without counting it', async () => {
+      clock = new Date('2026-12-30T12:00:00.000Z')
+      const tree = await newTree()
+      const userId = randomUUID()
+      await timed.addMembership({ treeId: tree.treeId, userId, role: 'editor' })
+      await expect(
+        timed.inviteMember({
+          treeId: tree.treeId,
+          userId,
+          role: 'viewer',
+          email: 'again@example.com',
+          invitedBy: tree.ownerId,
+        }),
+      ).rejects.toBeInstanceOf(AlreadyMemberError)
+      expect((await timed.getMembership(tree.treeId, userId))?.role).toBe('editor')
+      const counter = await table.client.send(
+        new GetCommand({
+          TableName: table.tableName,
+          Key: { PK: `TREE#${tree.treeId}`, SK: 'INVITES#2026-12-30' },
+        }),
+      )
+      expect(counter.Item).toBeUndefined()
+    })
   })
 })

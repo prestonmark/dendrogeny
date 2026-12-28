@@ -70,6 +70,10 @@ function fakes(world: World = {}) {
       changeRole: vi.fn(() => Promise.reject(new Error('not used'))),
       removeMembership: vi.fn(() => Promise.reject(new Error('not used'))),
       recordFirstSignIn: vi.fn(() => Promise.reject(new Error('not used'))),
+      getMember: vi.fn(() => Promise.reject(new Error('not used'))),
+      inviteMember: vi.fn(() => Promise.reject(new Error('not used'))),
+      countInvitation: vi.fn(() => Promise.reject(new Error('not used'))),
+      invitationsToday: vi.fn(() => Promise.reject(new Error('not used'))),
       addMembership: vi.fn((membership: NewMembership) => {
         calls.push(
           `addMembership ${membership.treeId} ${membership.userId} ${membership.role} ${membership.email ?? '-'}`,

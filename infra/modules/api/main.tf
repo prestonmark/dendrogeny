@@ -23,6 +23,10 @@ module "function" {
     TRANSFERS_BUCKET    = var.transfers_bucket_name
     CLEAR_FUNCTION_NAME = var.clear_function_name
     USER_POOL_ID        = var.user_pool_id
+    SITE_NAME           = var.site_name
+    SITE_URL            = var.site_url
+    # The same sender as Cognito's sign-in codes (see the auth module).
+    EMAIL_FROM = "${var.site_name} <${var.sender_address}>"
   }
 }
 
@@ -88,13 +92,18 @@ resource "aws_iam_role_policy" "clear" {
   policy = data.aws_iam_policy_document.clear.json
 }
 
-# Accounts in the environment's own user pool (ADR 0012): finding one by user ID, for an
-# email, and deleting one left in no tree. Never the group actions: only the `pnpm admin`
-# script can make someone an admin.
+# Accounts in the environment's own user pool (ADR 0012): finding one by user ID or email,
+# creating one for an invitation, and deleting one left in no tree. Never the group actions:
+# only the `pnpm admin` script can make someone an admin.
 data "aws_iam_policy_document" "accounts" {
   statement {
-    sid       = "FindAndDeleteAccounts"
-    actions   = ["cognito-idp:ListUsers", "cognito-idp:AdminDeleteUser"]
+    sid = "FindCreateAndDeleteAccounts"
+    actions = [
+      "cognito-idp:AdminCreateUser",
+      "cognito-idp:AdminDeleteUser",
+      "cognito-idp:AdminGetUser",
+      "cognito-idp:ListUsers",
+    ]
     resources = [var.user_pool_arn]
   }
 }
@@ -103,6 +112,27 @@ resource "aws_iam_role_policy" "accounts" {
   name   = "accounts"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.accounts.json
+}
+
+# Invitation emails (ADR 0012), from the environment's own SES identity and sender address only.
+data "aws_iam_policy_document" "email" {
+  statement {
+    sid       = "SendInvitations"
+    actions   = ["ses:SendEmail"]
+    resources = [var.email_identity_arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = [var.sender_address]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "email" {
+  name   = "send-invitations"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.email.json
 }
 
 resource "aws_apigatewayv2_api" "this" {
