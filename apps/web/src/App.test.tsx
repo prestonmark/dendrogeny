@@ -174,6 +174,15 @@ describe('the privacy policy', () => {
     expect(screen.getByText(/only as a member of it, which its owners can see/)).toBeDefined()
   })
 
+  it('says members can leave a tree themselves, and what happens to their account (#119)', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
+    expect(screen.getByText(/choose Leave this tree from the tree's menu/)).toBeDefined()
+    expect(
+      screen.getByText(/If you leave your only tree, your account is deleted too/),
+    ).toBeDefined()
+  })
+
   it('links back to the home page', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     expect(

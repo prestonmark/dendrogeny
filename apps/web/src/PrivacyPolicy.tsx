@@ -80,9 +80,12 @@ export function PrivacyPolicy({
 
       <Section title="Changing or removing details">
         <p>
-          To have your own details or a relative&apos;s corrected or removed from the tree, or to
-          stop being a member, email {contact}. Removed details disappear from backups within 35
-          days.
+          To stop being a member of a tree, choose Leave this tree from the tree&apos;s menu. If you
+          leave your only tree, your account is deleted too.
+        </p>
+        <p>
+          To have your own details or a relative&apos;s corrected or removed from the tree, email{' '}
+          {contact}. Removed details disappear from backups within 35 days.
         </p>
       </Section>
 

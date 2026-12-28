@@ -16,7 +16,7 @@ const HEADING_ID = 'your-trees'
 
 /**
  * The trees the person belongs to. With only one, it goes straight there, unless it has just
- * said a tree was deleted.
+ * said a tree was deleted or left.
  */
 export function TreeListPage() {
   usePageTitle('Your trees')
@@ -24,9 +24,10 @@ export function TreeListPage() {
   const { user } = useSession()
   const { auth } = useServices()
   const deleted = useLocation({ select: (location) => location.state.deletedTreeName })
+  const left = useLocation({ select: (location) => location.state.leftTreeName })
 
   const only = me.data?.trees.length === 1 ? me.data.trees[0] : undefined
-  if (only && deleted === undefined) {
+  if (only && deleted === undefined && left === undefined) {
     return <Navigate to="/trees/$treeId" params={{ treeId: only.treeId }} replace />
   }
   const ownsATree = me.data?.trees.some((tree) => tree.role === 'owner') ?? false
@@ -38,6 +39,11 @@ export function TreeListPage() {
       {deleted !== undefined && (
         <p role="status" className="rounded-2xl border border-line bg-surface p-4 text-ink">
           {deleted} has been deleted.
+        </p>
+      )}
+      {left !== undefined && (
+        <p role="status" className="rounded-2xl border border-line bg-surface p-4 text-ink">
+          You&apos;ve left {left}.
         </p>
       )}
       {me.isPending && <Status>Loading your trees…</Status>}

@@ -31,10 +31,11 @@ What shapes it:
 | `/trees/new`                            | Create a tree                                | #109  |
 | `/trees/<treeId>/relationship?a=&b=`    | Relationship finder                          | #88   |
 | `/trees/<treeId>/manage`                | Owner page (exists)                          | #65   |
+| `/trees/<treeId>/members`               | Members: invite, roles, remove (owners)      | #119  |
 | `/privacy`, `/auth/callback`            | Public pages, as now                         |       |
 
 - Addresses hold only IDs, never names, so a shared link says nothing to someone who isn't a member. The API refuses them anyway.
-- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, and a menu with Manage for owners and Sign out.
+- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, and a menu with Manage and Members for owners, Leave this tree for every member, and Sign out.
 - Page titles name the page and the site, such as "Person · Site", **not the person**: browser history is kept on disk, and the reason for `no-store` applies to it too.
 - Moving between pages puts focus on the new page's heading and announces it.
 
@@ -90,7 +91,7 @@ What shapes it:
 - **On a 409 `conflict`**, the form says someone else changed or deleted the record, loads the latest copy, and keeps what the editor typed alongside it so nothing is lost. On `import_in_progress` or `clear_in_progress` it explains that the tree is busy and keeps the form as it was.
   - When editing a person (#90), the latest copy is shown in brief below the form, and saving again sends the editor's names, sex, events and notes at the latest version, on top of the rest of that version: the editor's text replaces theirs. There is no merging. If the person was deleted, saving is turned off.
 - **Controls follow the role**: viewers see no edit buttons, editors see editing, and owners also see Manage and Make home person. The API's role checks remain the guard.
-- Forms are full pages, on phones and computers alike. Native `<dialog>` is used only for confirmations, such as deleting a person.
+- Forms are full pages, on phones and computers alike. Native `<dialog>` is used only for confirmations, such as deleting a person, removing a member or leaving a tree.
 - **One person form** (#89), shared by adding the first person, adding relatives (#91) and editing (#90): every part and kind of name, with "Add another name"; sex, defaulting to "Not known"; and birth and death, each with a date and a place. A birth or death is saved when either is filled in, and extra names left blank are dropped. The first name needs a given name, surname or nickname, as the schema says. A field's error goes once the field is changed, and the summary with it.
 - **Editing a person** (#90) fills the same form from their whole record, which it loads once so a change to the tree can't reset it. The form adds "Other events" (kind, a name for a custom one, date and place) and "Notes", on the add form too. The first birth and first death fill Birth and Death; every other event is an other event.
   - Each name, event and note in the form remembers the item it came from. Saving starts from that item and changes only the fields that were changed, so citations, notes on names and events, coordinates, raw GEDCOM, attributes and the order of events are kept exactly. Saving an unchanged form gives back the same record. A changed place keeps only its name, since the old coordinates were for the old place.
@@ -137,7 +138,7 @@ The owner chose a look called Grove (#97): soft greens, the Figtree typeface, ro
 
 ### Code layout
 
-Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/` and `manage/`, each with its tests beside it. The owner page and the editing forms are loaded only when opened, so a viewer's phone downloads only what browsing needs.
+Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/`, `manage/` and `members/`, each with its tests beside it. The owner page, the Members page and the editing forms are loaded only when opened, so a viewer's phone downloads only what browsing needs.
 
 ### Tests
 

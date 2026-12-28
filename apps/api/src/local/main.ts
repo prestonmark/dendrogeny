@@ -2,9 +2,10 @@
 // (`pnpm dynamodb:start`). Callers sign in with the x-test-user header instead of a token.
 // Never deployed: scripts/bundle.ts keeps this folder out of every Lambda bundle.
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
+import { createMemoryAccountDirectory } from '../accounts/memory.ts'
 import { createLocalApp, startLocalServer } from './app.ts'
 import { LocalConfigError, localDynamoClient, readLocalConfig } from './config.ts'
-import { seedLocalTree } from './seed.ts'
+import { LOCAL_EMAILS, seedLocalTree } from './seed.ts'
 import { ensureTable } from './table.ts'
 import { TEST_USER_HEADER } from './test-sign-in.ts'
 
@@ -21,7 +22,11 @@ async function main(): Promise<void> {
   const table = { client: DynamoDBDocumentClient.from(dynamo), tableName: config.tableName }
   const tree = await seedLocalTree(table)
   const server = await startLocalServer(
-    createLocalApp(table, { transfersUrl: config.transfersUrl }),
+    // Accounts for the local users, and any invited while it runs; emails are never sent.
+    createLocalApp(table, {
+      transfersUrl: config.transfersUrl,
+      accounts: createMemoryAccountDirectory(LOCAL_EMAILS),
+    }),
     config.port,
   )
 
