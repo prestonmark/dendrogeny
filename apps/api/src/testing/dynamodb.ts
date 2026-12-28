@@ -4,7 +4,7 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import type { LocalTable } from '../local/app.ts'
 import { localDynamoClient, readLocalConfig } from '../local/config.ts'
 import { createTable, dropTable } from '../local/table.ts'
-import { TEST_USER_HEADER } from '../local/test-sign-in.ts'
+import { TEST_GROUPS_HEADER, TEST_USER_HEADER } from '../local/test-sign-in.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import type { Tree } from '../trees/repository.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
@@ -61,6 +61,8 @@ export async function seedWorld(table: LocalTable): Promise<TestWorld> {
     viewer: randomUUID(),
     nonMember: randomUUID(),
     otherTreeMember: randomUUID(),
+    // In the admins group, and in no tree (ADR 0012).
+    admin: randomUUID(),
   }
   const emails = Object.fromEntries(
     Object.entries(users).map(([caller, userId]) => [
@@ -101,5 +103,6 @@ export async function callAs(
 ): Promise<Response> {
   const headers = new Headers(init.headers)
   if (caller !== 'signedOut') headers.set(TEST_USER_HEADER, world.users[caller])
+  if (caller === 'admin') headers.set(TEST_GROUPS_HEADER, 'admins')
   return app.request(path, { ...init, headers })
 }

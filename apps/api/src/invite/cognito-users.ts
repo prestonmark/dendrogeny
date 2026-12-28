@@ -22,26 +22,32 @@ function toAccount(attributes: AttributeType[] | undefined, status: string | und
   return { userId, status: status ?? 'UNKNOWN' } satisfies UserAccount
 }
 
+/** The ID of the one user pool with this name, paging through the account's pools. */
+export async function findUserPoolId(
+  client: { send(command: ListUserPoolsCommand): Promise<ListUserPoolsCommandOutput> },
+  name: string,
+): Promise<string> {
+  const ids: string[] = []
+  let nextToken: string | undefined
+  do {
+    const page = await client.send(
+      new ListUserPoolsCommand({ MaxResults: 60, ...(nextToken && { NextToken: nextToken }) }),
+    )
+    for (const pool of page.UserPools ?? []) {
+      if (pool.Name === name && pool.Id) ids.push(pool.Id)
+    }
+    nextToken = page.NextToken
+  } while (nextToken)
+
+  const [id, ...others] = ids
+  if (id === undefined) throw new Error(`No user pool is named ${name}`)
+  if (others.length > 0) throw new Error(`More than one user pool is named ${name}`)
+  return id
+}
+
 export function createCognitoUserAccounts(client: CognitoAdminClient): UserAccounts {
   return {
-    async findUserPoolId(name) {
-      const ids: string[] = []
-      let nextToken: string | undefined
-      do {
-        const page = await client.send(
-          new ListUserPoolsCommand({ MaxResults: 60, ...(nextToken && { NextToken: nextToken }) }),
-        )
-        for (const pool of page.UserPools ?? []) {
-          if (pool.Name === name && pool.Id) ids.push(pool.Id)
-        }
-        nextToken = page.NextToken
-      } while (nextToken)
-
-      const [id, ...others] = ids
-      if (id === undefined) throw new Error(`No user pool is named ${name}`)
-      if (others.length > 0) throw new Error(`More than one user pool is named ${name}`)
-      return id
-    },
+    findUserPoolId: (name) => findUserPoolId(client, name),
 
     async findUser(poolId, email) {
       try {

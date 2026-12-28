@@ -5,9 +5,9 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { createMemoryAccountDirectory } from '../accounts/memory.ts'
 import { createLocalApp, startLocalServer } from './app.ts'
 import { LocalConfigError, localDynamoClient, readLocalConfig } from './config.ts'
-import { LOCAL_EMAILS, seedLocalTree } from './seed.ts'
+import { LOCAL_ADMIN, LOCAL_EMAILS, seedLocalTree } from './seed.ts'
 import { ensureTable } from './table.ts'
-import { TEST_USER_HEADER } from './test-sign-in.ts'
+import { TEST_GROUPS_HEADER, TEST_USER_HEADER } from './test-sign-in.ts'
 
 async function main(): Promise<void> {
   const config = readLocalConfig(process.env)
@@ -33,6 +33,7 @@ async function main(): Promise<void> {
   console.log(`Local API at ${server.url}/api, using table ${config.tableName}`)
   console.log(`Sample tree ${tree.treeId}, with users ${Object.values(tree.users).join(', ')}`)
   console.log(`Try: curl -H '${TEST_USER_HEADER}: ${tree.users.owner}' ${server.url}/api/me`)
+  console.log(`The site admin is ${LOCAL_ADMIN}, signed in with '${TEST_GROUPS_HEADER}: admins'`)
 }
 
 try {

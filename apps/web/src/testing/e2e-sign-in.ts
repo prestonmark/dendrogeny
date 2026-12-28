@@ -15,6 +15,9 @@ export const E2E_USER_KEY = 'dendrogeny:e2e-user'
 export const E2E_SIGNED_IN_KEY = 'dendrogeny:e2e-signed-in'
 
 const TEST_USER_HEADER = 'x-test-user'
+const TEST_GROUPS_HEADER = 'x-test-groups'
+/** The local server's site admin (apps/api/src/local/seed.ts), in the admins group. */
+export const E2E_ADMIN = 'local-admin'
 
 /** What config.json would give: the pages' settings, without sign-in addresses. */
 export const TEST_SITE = {
@@ -65,7 +68,9 @@ export function createTestFetch(fetchFn: typeof fetch = (...args) => fetch(...ar
     const authorization = headers.get('authorization')
     if (authorization?.startsWith('Bearer ') !== true) return fetchFn(input, init)
     headers.delete('authorization')
-    headers.set(TEST_USER_HEADER, authorization.slice('Bearer '.length))
+    const user = authorization.slice('Bearer '.length)
+    headers.set(TEST_USER_HEADER, user)
+    if (user === E2E_ADMIN) headers.set(TEST_GROUPS_HEADER, 'admins')
     return fetchFn(input, { ...init, headers })
   }
 }

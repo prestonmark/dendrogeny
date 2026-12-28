@@ -116,6 +116,13 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
                 </Link>
               </li>
             )}
+            {me.data?.admin && (
+              <li>
+                <Link to="/admin" onClick={close} className={menuItem}>
+                  Admin
+                </Link>
+              </li>
+            )}
             <li>
               <Link to="/account" onClick={close} className={menuItem}>
                 Your account

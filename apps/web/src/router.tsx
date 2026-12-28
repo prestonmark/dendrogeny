@@ -96,6 +96,13 @@ const accountRoute = createRoute({
   component: lazyRouteComponent(() => import('./account/AccountPage.tsx'), 'AccountPage'),
 })
 
+const adminRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/admin',
+  // Only the site's admin uses it, so it loads only when opened (ADR 0010).
+  component: lazyRouteComponent(() => import('./admin/AdminPage.tsx'), 'AdminPage'),
+})
+
 const treeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/trees/$treeId',
@@ -163,6 +170,7 @@ const routeTree = rootRoute.addChildren([
     treeListRoute,
     createTreeRoute,
     accountRoute,
+    adminRoute,
     treeRoute.addChildren([
       treePageRoute,
       addPersonRoute,

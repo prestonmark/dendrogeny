@@ -76,6 +76,12 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 
   The member routes are repeated under `/api/admin` and share their handlers, rather than letting the admin through the tree routes, so "tree routes need a membership" stays true without exceptions. The rules still hold for the admin: a tree keeps an owner, the limits apply, and an owner still owns at most 20 trees.
 
+- **How it's built (#122):**
+  - The shared middleware reads the groups claim once per request and marks the caller as admin. One check on `/api/admin/*` stops everyone else before any admin route runs, so a route added there can't miss it. Tree routes never look at the flag.
+  - `GET /api/me` adds `admin: true` for the admin, and the web app's menu then shows an Admin link to `/admin`, which the admin pages (#125) fill in.
+  - Every tree route's access tests include the admin, who is in no tree, among the callers they refuse.
+  - The local server's test sign-in takes the groups from an `x-test-groups` header, beside `x-test-user`. Its site admin is `local-admin`, in no tree.
+  - `pnpm admin --env <env> --email <address> [--remove]` changes the group and prints user IDs only. Removing someone takes full effect when their access token expires, within an hour, as the API trusts the token's groups until then.
 - **The admin can't turn off or delete an admin account**, including their own, through the API; that goes through the script, so the site can't be left without anyone to look after it by one mistaken click.
 - **Every admin action is logged** with the admin's user ID, the action, and the tree and user IDs it touched: never emails or names. CloudWatch keeps these logs as it keeps the others.
 - **Account status for the admin's list:** _sign-in off_ when Cognito has the user disabled, otherwise _joined_ when any of their memberships has `joinedAt`, otherwise _invited_.

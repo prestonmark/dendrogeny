@@ -2,11 +2,17 @@ import { hasAtLeastRole, type Role } from '@dendrogeny/domain'
 import type { Context, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Membership, MembershipRepository } from '../members/repository.ts'
+import { isAdmin } from './groups.ts'
 
 /** Values the auth middleware adds to the request context. */
 export interface AuthVariables {
   /** The caller's Cognito user ID (`sub`). Linked Google sign-ins share it. */
   userId: string
+  /**
+   * Whether the caller is the site's admin (ADR 0012), from the token's groups. It opens the
+   * routes under /api/admin and nothing else: tree routes still need a membership.
+   */
+  isAdmin: boolean
   /** The caller's membership of the tree in the path. Set by requireRole. */
   membership: Membership
 }
@@ -46,6 +52,17 @@ export function createAuth({ memberships, getClaims }: AuthOptions) {
       return c.json({ error: 'unauthenticated' }, 401)
     }
     c.set('userId', claims.data.sub)
+    c.set('isAdmin', isAdmin(getClaims(c)))
+    await next()
+  }
+
+  /** For routes under /api/admin: the caller must be in the admins group. */
+  const requireAdmin: MiddlewareHandler<AuthEnv> = async (c, next) => {
+    if (!c.var.isAdmin) {
+      const userId = c.var.userId
+      console.warn(JSON.stringify({ level: 'warn', event: 'forbidden', userId, required: 'admin' }))
+      return c.json({ error: 'forbidden' }, 403)
+    }
     await next()
   }
 
@@ -66,5 +83,5 @@ export function createAuth({ memberships, getClaims }: AuthOptions) {
     }
   }
 
-  return { authenticate, requireRole }
+  return { authenticate, requireAdmin, requireRole }
 }

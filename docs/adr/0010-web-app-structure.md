@@ -33,11 +33,12 @@ What shapes it:
 | `/trees/<treeId>/manage`                | Owner page: rename, import, export, clear    | #65   |
 | `/trees/<treeId>/members`               | Members: invite, roles, remove (owners)      | #119  |
 | `/account`                              | Your account: delete my account              | #121  |
+| `/admin`                                | Admin: the site admin's page                 | #122  |
 | `/privacy`, `/auth/callback`            | Public pages, as now                         |       |
 | `/goodbye`                              | Public: after deleting an account            | #121  |
 
 - Addresses hold only IDs, never names, so a shared link says nothing to someone who isn't a member. The API refuses them anyway.
-- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, and a menu with Manage and Members for owners, Leave this tree for every member, Your account on every signed-in page (#121), and Sign out.
+- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, and a menu with Manage and Members for owners, Leave this tree for every member, Your account on every signed-in page (#121), Admin for the site's admin (#122), and Sign out.
 - Page titles name the page and the site, such as "Person · Site", **not the person**: browser history is kept on disk, and the reason for `no-store` applies to it too.
 - Moving between pages puts focus on the new page's heading and announces it.
 

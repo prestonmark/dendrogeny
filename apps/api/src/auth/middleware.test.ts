@@ -51,6 +51,8 @@ function buildApp(memberships: MembershipRepository) {
   const app = new Hono<AuthEnv>()
   app.use('/api/*', auth.authenticate)
   app.get('/api/whoami', (c) => c.json({ userId: c.var.userId }))
+  app.use('/api/admin/*', auth.requireAdmin)
+  app.get('/api/admin/check', (c) => c.json({ userId: c.var.userId, isAdmin: c.var.isAdmin }))
   for (const role of ROLES) {
     app.get(`/api/trees/:treeId/needs-${role}`, auth.requireRole(role), (c) =>
       c.json({ treeId: c.req.param('treeId'), role: c.var.membership.role }),
@@ -150,6 +152,55 @@ describe('requireRole', () => {
     const response = await get(buildApp(failing), `/api/trees/${TREE}/needs-viewer`, accessClaims())
     expect(response.status).toBe(500)
     expect(await response.json()).toEqual({ error: 'internal_error' })
+  })
+})
+
+describe('the system admin (ADR 0012, #122)', () => {
+  const adminClaims = accessClaims({ 'cognito:groups': '[admins]' })
+
+  it('lets the admin through admin routes', async () => {
+    const app = buildApp(createMemoryMembershipRepository())
+    const response = await get(app, '/api/admin/check', adminClaims)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ userId: USER, isAdmin: true })
+  })
+
+  it.each([
+    ['no groups', accessClaims()],
+    ['other groups', accessClaims({ 'cognito:groups': ['others'] })],
+  ])('refuses someone with %s on admin routes, even an owner', async (_case, claims) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const response = await get(buildApp(repositoryWith('owner')), '/api/admin/check', claims)
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'forbidden' })
+  })
+
+  it('needs signing in before the admin check', async () => {
+    const response = await get(buildApp(repositoryWith('owner')), '/api/admin/check')
+    expect(response.status).toBe(401)
+  })
+
+  it('never lets the admin into a tree they are not a member of', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const app = buildApp(createMemoryMembershipRepository())
+    for (const role of ROLES) {
+      const response = await get(app, `/api/trees/${TREE}/needs-${role}`, adminClaims)
+      expect(response.status).toBe(403)
+    }
+  })
+
+  it('gives an admin who is a member of the tree only their role there', async () => {
+    const app = buildApp(repositoryWith('viewer'))
+    expect((await get(app, `/api/trees/${TREE}/needs-viewer`, adminClaims)).status).toBe(200)
+    expect((await get(app, `/api/trees/${TREE}/needs-editor`, adminClaims)).status).toBe(403)
+  })
+
+  it('logs a refusal with the user ID only', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await get(buildApp(repositoryWith('owner')), '/api/admin/check', accessClaims())
+    expect(warn).toHaveBeenCalledWith(
+      JSON.stringify({ level: 'warn', event: 'forbidden', userId: USER, required: 'admin' }),
+    )
   })
 })
 

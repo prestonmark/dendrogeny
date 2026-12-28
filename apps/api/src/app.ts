@@ -91,6 +91,10 @@ function apiRoutes({
 
   api.use('*', auth.authenticate)
 
+  // The site admin's routes (ADR 0012): everything under /admin needs the admins group, before
+  // any route runs, so a route added there can't miss the check.
+  api.use('/admin/*', auth.requireAdmin)
+
   api.get('/me', async (c) => {
     const userId = c.var.userId
     const [trees] = await Promise.all([
@@ -104,7 +108,8 @@ function apiRoutes({
       }),
     ])
     trees.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
-    const me: Me = { userId, trees }
+    // The admin is told so, for the menu; it adds nothing to their trees.
+    const me: Me = { userId, trees, ...(c.var.isAdmin && { admin: true as const }) }
     return c.json(me)
   })
 
