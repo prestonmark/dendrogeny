@@ -101,7 +101,7 @@ Done when owners manage their members in the app, the system admin looks after a
 - [x] Rename a tree (#120)
 - [x] Delete my account (#121)
 - [x] System admin role (#122)
-- [ ] Admin API: users, trees, creating a tree for a new owner, and managing members (#123)
+- [x] Admin API: users, trees, creating a tree for a new owner, and managing members (#123)
 - [ ] Admin API: turn sign-in off, delete users and delete trees (#124)
 - [ ] Admin pages (#125)
 - [ ] Getting-started help page (#126)

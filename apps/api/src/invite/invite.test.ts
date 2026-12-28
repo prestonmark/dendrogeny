@@ -44,6 +44,8 @@ function fakes(world: World = {}) {
     },
     trees: {
       renameTree: vi.fn(() => Promise.reject(new Error('not used'))),
+      getTreeInfo: vi.fn(() => Promise.reject(new Error('not used'))),
+      listTrees: vi.fn(() => Promise.reject(new Error('not used'))),
       listTreeIds: vi.fn(() => {
         calls.push('listTreeIds')
         return Promise.resolve(trees.map((tree) => tree.treeId))
@@ -67,6 +69,7 @@ function fakes(world: World = {}) {
         return Promise.resolve(memberships.find((m) => m.treeId === treeId && m.userId === userId))
       }),
       listTreesForUser: vi.fn(() => Promise.reject(new Error('not used'))),
+      listMembershipsForUser: vi.fn(() => Promise.reject(new Error('not used'))),
       listMembers: vi.fn(() => Promise.reject(new Error('not used'))),
       changeRole: vi.fn(() => Promise.reject(new Error('not used'))),
       removeMembership: vi.fn(() => Promise.reject(new Error('not used'))),

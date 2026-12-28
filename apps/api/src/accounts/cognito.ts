@@ -10,7 +10,8 @@ import {
   type ListUsersCommandOutput,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider'
-import type { AccountDirectory } from './directory.ts'
+import { InvalidCursorError } from '../paging.ts'
+import type { Account, AccountDirectory } from './directory.ts'
 
 /** The subset of CognitoIdentityProviderClient used here, so tests can fake it. */
 export interface CognitoAccountClient {
@@ -30,6 +31,17 @@ const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const isUserNotFound = (error: unknown) =>
   error instanceof Error && error.name === 'UserNotFoundException'
+
+/** A Cognito user as the admin sees them. */
+function toAccount(user: UserType): Account {
+  const email = user.Attributes?.find((attribute) => attribute.Name === 'email')?.Value
+  return {
+    userId: subOf(user.Attributes),
+    ...(email !== undefined && { email }),
+    ...(user.UserCreateDate !== undefined && { createdAt: user.UserCreateDate.toISOString() }),
+    enabled: user.Enabled !== false,
+  }
+}
 
 /** The user's `sub` from their attributes. */
 function subOf(attributes: AttributeType[] | undefined): string {
@@ -85,6 +97,41 @@ export function createCognitoAccountDirectory({
         if (isUserNotFound(error)) return undefined
         throw error
       }
+    },
+
+    async listAccounts({ cursor, limit }) {
+      let page
+      try {
+        page = await client.send(
+          new ListUsersCommand({
+            UserPoolId: userPoolId,
+            Limit: limit,
+            ...(cursor !== undefined && { PaginationToken: cursor }),
+          }),
+        )
+      } catch (error) {
+        // Cognito's answer to a token it didn't give.
+        if (
+          cursor !== undefined &&
+          error instanceof Error &&
+          error.name === 'InvalidParameterException'
+        ) {
+          throw new InvalidCursorError()
+        }
+        throw error
+      }
+      const next = page.PaginationToken
+      return {
+        accounts: (page.Users ?? []).map(toAccount),
+        ...(next !== undefined && { nextCursor: next }),
+      }
+    },
+
+    async getAccount(userId) {
+      // Not a Cognito user ID, so no account has it.
+      if (!SUB.test(userId)) return undefined
+      const user = await find(userId)
+      return user && toAccount(user)
     },
 
     async createAccount(email) {

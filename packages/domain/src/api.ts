@@ -40,6 +40,8 @@ export const apiErrorSchema = z.object({
   member: memberSchema.optional(),
   /** For `last_owner`, `confirmation_mismatch` and a busy tree on deleting an account: which trees. */
   trees: z.array(z.string()).optional(),
+  /** For `email_failed` on the admin's new tree: the tree, made though the email wasn't sent. */
+  tree: z.object({ treeId: z.string().min(1), name: z.string() }).optional(),
 })
 
 /** One source in the list for choosing a citation's source. */
