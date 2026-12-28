@@ -116,6 +116,10 @@ module "api" {
   clear_function_arn    = module.clear.function_arn
   user_pool_id          = module.auth.user_pool_id
   user_pool_arn         = module.auth.user_pool_arn
+  site_name             = var.site_name
+  site_url              = "https://${local.site_address}"
+  email_identity_arn    = module.email.identity_arn
+  sender_address        = module.email.sender_address
   issuer                = module.auth.issuer
   audience              = [module.auth.web_client_id]
 }

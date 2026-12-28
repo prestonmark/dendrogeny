@@ -6,6 +6,9 @@ vi.hoisted(() => {
   process.env.TRANSFERS_BUCKET = 'test-transfers'
   process.env.CLEAR_FUNCTION_NAME = 'test-clear'
   process.env.USER_POOL_ID = 'us-east-2_test'
+  process.env.SITE_NAME = 'Example Family Tree'
+  process.env.SITE_URL = 'https://tree.example.com'
+  process.env.EMAIL_FROM = 'Example Family Tree <noreply@tree.example.com>'
 })
 
 const { claimsFromRequestContext, handler } = await import('./lambda.ts')

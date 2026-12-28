@@ -37,14 +37,15 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 ### Invitations
 
 - **`POST /api/trees/:treeId/invitations`** with `{ email, role }`:
-  1. finds the Cognito user by email, or creates one with `email_verified` set, no password and no Cognito message, as the script does (ADR 0003)
+  1. finds the Cognito user by email, or creates one with `email_verified` set, no password and no Cognito message, as the script does (ADR 0003). The pool accepts an email in place of a username, so the lookup builds no filter from the address.
   2. in one transaction, adds the member item and counts the invitation against the day's limit
   3. sends the email through SES, from `noreply@` the environment's domain with the site's name as the sender's name
+- The email is trimmed and lowercased; an address with a quote or over 254 characters is refused. The refusals below are checked before an account is created. If the day's limit is reached in a race after that, the account just created is deleted again.
 - Inviting a current member is refused with 409 `already_member`. Inviting someone who already has an account adds them and sends the same email, which then says they've been added rather than invited.
 - **If the email fails** after the member is written, the API answers 502 `email_failed` with the new member, and the owner can send it again.
-- **Sending again** is for members who haven't joined (409 `already_joined` otherwise), and counts against the same limit.
-- **Limits:** at most **100 members per tree** (409 `member_limit`) and **20 invitation emails per tree per day** (429 `invitation_limit`). The day's count is an item, `TREE#<treeId>` / `INVITES#<date>`, that expires after two days. With at most 20 trees per owner (ADR 0011), one account can send at most 400 emails a day, which keeps a misused account from harming the site's sending reputation.
-- **The email** has a plain text part and a simple HTML part. It names the tree, the site and the role, links to the site's sign-in and to the help page, and says how to sign in: with a code sent to that address, or with Google if it's a Google address. It names no one: not the person who sent it, nor anyone in the tree. The tree's name is the only text an owner chooses, and it's escaped in the HTML part.
+- **Sending again** is for members who haven't joined (409 `already_joined` otherwise), and counts against the same limit. It goes to the address the member was invited at; for a member added before emails were kept, to their account's address, and 409 `no_account` when they have no account.
+- **Limits:** at most **100 members per tree** (409 `member_limit`) and **20 invitation emails per tree per day** (429 `invitation_limit`). The day's count is an item, `TREE#<treeId>` / `INVITES#<date>` (the UTC date), that a condition keeps from passing 20 and that expires two days after the day's first email; a deleted tree's count is left to expire. The member limit is checked just before the write rather than within it, so two invitations at the same moment could take a tree to 101: it's there against misuse, and that's close enough. With at most 20 trees per owner (ADR 0011), one account can send at most 400 emails a day, which keeps a misused account from harming the site's sending reputation.
+- **The email** has a plain text part and a simple HTML part. It names the tree, the site and the role, links to the site's sign-in and to the help page (added with the help page, #126), and says how to sign in: with a code sent to that address, or with Google if it's a Google address. It names no one: not the person who sent it, nor anyone in the tree. The tree's name is the only text an owner chooses, and it's escaped in the HTML part.
 
 ### Deleting your own account
 
@@ -92,7 +93,8 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 
 ### Permissions
 
-- The API function's role gains, on its own user pool only: `AdminCreateUser`, `AdminGetUser`, `AdminDeleteUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminUserGlobalSignOut` and `ListUsers`, each with the issue that first needs it. Members (#117) need `ListUsers`, to find an account by user ID, since a pool that signs in by email gives each user a username of its own, and `AdminDeleteUser`. It gains `ses:SendEmail` from the environment's SES identity only.
+- The API function's role gains, on its own user pool only: `AdminCreateUser`, `AdminGetUser`, `AdminDeleteUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminUserGlobalSignOut` and `ListUsers`, each with the issue that first needs it. Members (#117) need `ListUsers`, to find an account by user ID, since a pool that signs in by email gives each user a username of its own, and `AdminDeleteUser`. Invitations (#118) need `AdminGetUser` and `AdminCreateUser`. It gains `ses:SendEmail` from the environment's SES identity and its `noreply@` address only.
+- The API function's environment gains `SITE_NAME`, `SITE_URL` and `EMAIL_FROM` for the email.
 - These sit within the permissions boundary (`infra/bootstrap`), which already allows Cognito admin actions on the account's user pools and sending email.
 - The `pnpm admin` script uses the owner's own AWS credentials, like `pnpm invite`, for `AdminAddUserToGroup`, `AdminRemoveUserFromGroup` and `AdminListGroupsForUser`.
 

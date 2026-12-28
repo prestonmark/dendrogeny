@@ -1,5 +1,7 @@
 import {
+  AdminCreateUserCommand,
   AdminDeleteUserCommand,
+  AdminGetUserCommand,
   ListUsersCommand,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider'
@@ -14,7 +16,8 @@ const USER = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
 /** A fake client holding some users, recording each command it's sent. */
 function fakeClient(users: UserType[]) {
   const sent: (ListUsersCommand | AdminDeleteUserCommand)[] = []
-  const client: CognitoAccountClient = {
+  // The client's other commands aren't sent in these tests.
+  const client = {
     send(command: ListUsersCommand | AdminDeleteUserCommand) {
       sent.push(command)
       if (command instanceof ListUsersCommand) {
@@ -26,7 +29,7 @@ function fakeClient(users: UserType[]) {
       }
       return Promise.resolve({ $metadata: {} })
     },
-  }
+  } as unknown as CognitoAccountClient
   return { client, sent }
 }
 
@@ -79,4 +82,58 @@ describe('createCognitoAccountDirectory', () => {
       expect(sent).toEqual([])
     },
   )
+})
+
+describe('finding and creating accounts by email (#118)', () => {
+  /** A fake that knows one email, and creates users with a fixed sub. */
+  function emailClient(known: Record<string, string>) {
+    const sent: (AdminGetUserCommand | AdminCreateUserCommand)[] = []
+    const client = {
+      send(command: AdminGetUserCommand | AdminCreateUserCommand) {
+        sent.push(command)
+        if (command instanceof AdminGetUserCommand) {
+          const sub = known[command.input.Username ?? '']
+          if (sub === undefined) {
+            return Promise.reject(
+              Object.assign(new Error('User does not exist.'), { name: 'UserNotFoundException' }),
+            )
+          }
+          return Promise.resolve({ UserAttributes: [{ Name: 'sub', Value: sub }], $metadata: {} })
+        }
+        return Promise.resolve({
+          User: { Attributes: [{ Name: 'sub', Value: USER }] },
+          $metadata: {},
+        })
+      },
+    } as unknown as CognitoAccountClient
+    return { client, sent }
+  }
+
+  it("finds an account's user ID by its email, which the pool takes as a username", async () => {
+    const { client, sent } = emailClient({ 'person@example.com': USER })
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.findByEmail('person@example.com')).toBe(USER)
+    expect(sent[0]?.input).toEqual({ UserPoolId: POOL, Username: 'person@example.com' })
+  })
+
+  it('finds nothing for an address with no account', async () => {
+    const { client } = emailClient({})
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.findByEmail('nobody@example.com')).toBeUndefined()
+  })
+
+  it('creates an account with a verified email, no password and no message from Cognito', async () => {
+    const { client, sent } = emailClient({})
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.createAccount('new@example.com')).toBe(USER)
+    expect(sent[0]?.input).toEqual({
+      UserPoolId: POOL,
+      Username: 'new@example.com',
+      UserAttributes: [
+        { Name: 'email', Value: 'new@example.com' },
+        { Name: 'email_verified', Value: 'true' },
+      ],
+      MessageAction: 'SUPPRESS',
+    })
+  })
 })

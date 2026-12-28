@@ -1,7 +1,12 @@
 import {
+  AdminCreateUserCommand,
   AdminDeleteUserCommand,
+  AdminGetUserCommand,
   ListUsersCommand,
+  type AdminCreateUserCommandOutput,
   type AdminDeleteUserCommandOutput,
+  type AdminGetUserCommandOutput,
+  type AttributeType,
   type ListUsersCommandOutput,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider'
@@ -11,6 +16,8 @@ import type { AccountDirectory } from './directory.ts'
 export interface CognitoAccountClient {
   send(command: ListUsersCommand): Promise<ListUsersCommandOutput>
   send(command: AdminDeleteUserCommand): Promise<AdminDeleteUserCommandOutput>
+  send(command: AdminGetUserCommand): Promise<AdminGetUserCommandOutput>
+  send(command: AdminCreateUserCommand): Promise<AdminCreateUserCommandOutput>
 }
 
 export interface CognitoAccountOptions {
@@ -21,9 +28,20 @@ export interface CognitoAccountOptions {
 /** Cognito's user IDs are lowercase UUIDs. Anything else could change the ListUsers filter. */
 const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
+const isUserNotFound = (error: unknown) =>
+  error instanceof Error && error.name === 'UserNotFoundException'
+
+/** The user's `sub` from their attributes. */
+function subOf(attributes: AttributeType[] | undefined): string {
+  const sub = attributes?.find((attribute) => attribute.Name === 'sub')?.Value
+  if (sub === undefined) throw new Error('Cognito user has no sub')
+  return sub
+}
+
 /**
  * Accounts in one Cognito user pool. A pool that signs people in by email gives each user a
  * username of its own, so users are found by `sub` with ListUsers, then deleted by username.
+ * The pool takes an email in place of a username, so finding one by email needs no filter.
  */
 export function createCognitoAccountDirectory({
   client,
@@ -52,9 +70,36 @@ export function createCognitoAccountDirectory({
         )
       } catch (error) {
         // Deleted by someone else between the lookup and now.
-        if (error instanceof Error && error.name === 'UserNotFoundException') return
+        if (isUserNotFound(error)) return
         throw error
       }
+    },
+
+    async findByEmail(email) {
+      try {
+        const user = await client.send(
+          new AdminGetUserCommand({ UserPoolId: userPoolId, Username: email }),
+        )
+        return subOf(user.UserAttributes)
+      } catch (error) {
+        if (isUserNotFound(error)) return undefined
+        throw error
+      }
+    },
+
+    async createAccount(email) {
+      const result = await client.send(
+        new AdminCreateUserCommand({
+          UserPoolId: userPoolId,
+          Username: email,
+          UserAttributes: [
+            { Name: 'email', Value: email },
+            { Name: 'email_verified', Value: 'true' },
+          ],
+          MessageAction: 'SUPPRESS',
+        }),
+      )
+      return subOf(result.User?.Attributes)
     },
   }
 }

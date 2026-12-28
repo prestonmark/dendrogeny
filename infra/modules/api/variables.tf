@@ -54,7 +54,7 @@ variable "clear_function_arn" {
 }
 
 variable "user_pool_id" {
-  description = "The environment's Cognito user pool, whose accounts the API looks up and deletes."
+  description = "The environment's Cognito user pool, whose accounts the API finds, creates and deletes."
   type        = string
 }
 
@@ -83,4 +83,24 @@ variable "throttling_burst_limit" {
   description = "Requests allowed at once above the steady rate."
   type        = number
   default     = 50
+}
+
+variable "site_name" {
+  description = "Site name shown to people, such as the sender name on invitation emails."
+  type        = string
+}
+
+variable "site_url" {
+  description = "The site's address, such as https://example.com, that invitation emails link to."
+  type        = string
+}
+
+variable "email_identity_arn" {
+  description = "ARN of the environment's SES identity, which invitation emails are sent from."
+  type        = string
+}
+
+variable "sender_address" {
+  description = "Address that invitation emails are sent from, at that identity."
+  type        = string
 }

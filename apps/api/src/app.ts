@@ -7,6 +7,8 @@ import { changeRoutes } from './changes/route.ts'
 import type { ClearRepository } from './clear/repository.ts'
 import { clearRoutes } from './clear/route.ts'
 import type { ClearStarter } from './clear/starter.ts'
+import type { Site } from './email/invitation.ts'
+import type { Mailer } from './email/mailer.ts'
 import type { ExportStore } from './exports/files.ts'
 import { exportRoutes } from './exports/routes.ts'
 import { graphRoutes } from './graph/route.ts'
@@ -15,6 +17,7 @@ import { importRoutes } from './imports/routes.ts'
 import type { UploadSigner } from './imports/uploads.ts'
 import { linkRoutes } from './links/route.ts'
 import type { PersonLinkRepository } from './links/repository.ts'
+import { invitationRoutes } from './members/invitations.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import { memberRoutes } from './members/routes.ts'
 import type { RecordRepository } from './records/repository.ts'
@@ -36,8 +39,12 @@ export interface AppDependencies {
   clearStarter: ClearStarter
   /** The tree's home person and each member's own person. */
   links: PersonLinkRepository
-  /** Sign-in accounts: emails for new owners, and deleting accounts left in no tree. */
+  /** Sign-in accounts: finding and creating them for invitations, and deleting them. */
   accounts: AccountDirectory
+  /** Sends invitation emails. */
+  mailer: Mailer
+  /** The site's name and address, for emails. */
+  site: Site
   /** How to read the verified token claims; differs between Lambda and a local server. */
   getClaims: ClaimsReader
 }
@@ -60,6 +67,8 @@ function apiRoutes({
   clearStarter,
   links,
   accounts,
+  mailer,
+  site,
   getClaims,
 }: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
@@ -110,6 +119,7 @@ function apiRoutes({
   api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))
   api.route('/', linkRoutes(links, auth))
   api.route('/', memberRoutes({ memberships, accounts }, auth))
+  api.route('/', invitationRoutes({ memberships, accounts, trees, mailer, site }, auth))
 
   return api
 }

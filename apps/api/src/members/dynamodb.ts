@@ -1,5 +1,6 @@
 import {
   leavesNoOwner,
+  MAX_INVITATIONS_PER_DAY,
   roleSchema,
   type Member,
   type Role,
@@ -22,6 +23,8 @@ import {
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
 import {
+  AlreadyMemberError,
+  InvitationLimitError,
   LastOwnerError,
   NoLongerOwnerError,
   type MembershipRepository,
@@ -36,6 +39,9 @@ import {
  *           joinedAt? (ADR 0012)
  *   Tree    PK TREE#<treeId>  SK META              GSI1PK TREES          GSI1SK TREE#<treeId>
  *           treeId, name, version, createdAt, homePersonId?
+ *   Invitations sent on one UTC day, for the daily limit (ADR 0012):
+ *           PK TREE#<treeId>  SK INVITES#<YYYY-MM-DD>
+ *           count, ttl (two days after the first, in epoch seconds)
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -133,6 +139,15 @@ const isCancelled = (error: unknown) =>
 
 const isConditionFailure = (error: unknown) =>
   error instanceof Error && error.name === 'ConditionalCheckFailedException'
+
+/** Which items of a cancelled transaction failed their condition, by position. */
+function failedConditions(error: unknown): boolean[] {
+  const reasons = (error as { CancellationReasons?: { Code?: string }[] }).CancellationReasons
+  return (reasons ?? []).map((reason) => reason.Code === 'ConditionalCheckFailed')
+}
+
+/** How long a day's invitation count is kept: long enough to outlast the day anywhere. */
+const INVITATION_COUNT_SECONDS = 2 * 24 * 60 * 60
 
 /** Exponential backoff with jitter, as DynamoDB recommends for unprocessed keys. */
 function backoff(attempt: number): Promise<void> {
@@ -248,6 +263,65 @@ export function createDynamoMembershipRepository({
       return (await queryTreeMembers(treeId)).map(toMember).sort(byEmail)
     },
 
+    async getMember(treeId, userId) {
+      const result = await client.send(
+        new GetCommand({
+          TableName: tableName,
+          Key: { PK: `TREE#${treeId}`, SK: `MEMBER#${userId}` },
+          ConsistentRead: true,
+        }),
+      )
+      return result.Item && toMember(memberItemSchema.parse(result.Item))
+    },
+
+    async inviteMember(membership) {
+      const at = now()
+      const item = memberItem(membership, at)
+      try {
+        await client.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                Put: {
+                  TableName: tableName,
+                  Item: item,
+                  ConditionExpression: 'attribute_not_exists(PK)',
+                },
+              },
+              { Update: countUpdate(membership.treeId, at) },
+            ],
+          }),
+        )
+      } catch (error) {
+        if (!isCancelled(error)) throw error
+        const [memberExists, limitReached] = failedConditions(error)
+        if (memberExists) throw new AlreadyMemberError()
+        if (limitReached) throw new InvitationLimitError()
+        throw error
+      }
+      return toMember(memberItemSchema.parse(item))
+    },
+
+    async countInvitation(treeId) {
+      try {
+        await client.send(new UpdateCommand(countUpdate(treeId, now())))
+      } catch (error) {
+        if (isConditionFailure(error)) throw new InvitationLimitError()
+        throw error
+      }
+    },
+
+    async invitationsToday(treeId) {
+      const result = await client.send(
+        new GetCommand({
+          TableName: tableName,
+          Key: countKey(treeId, now()),
+          ConsistentRead: true,
+        }),
+      )
+      return z.object({ count: z.number() }).safeParse(result.Item).data?.count ?? 0
+    },
+
     async changeRole(treeId, userId, role, by) {
       const target = await changeMembership(treeId, userId, role, by, (key, current) => ({
         Update: {
@@ -297,6 +371,27 @@ export function createDynamoMembershipRepository({
         }),
       )
     },
+  }
+
+  /** The item counting a tree's invitation emails on the UTC day of `at`. */
+  function countKey(treeId: string, at: Date): Key {
+    return { PK: `TREE#${treeId}`, SK: `INVITES#${at.toISOString().slice(0, 10)}` }
+  }
+
+  /** Adds one to the day's count, unless the limit is reached, expiring two days on. */
+  function countUpdate(treeId: string, at: Date) {
+    return {
+      TableName: tableName,
+      Key: countKey(treeId, at),
+      UpdateExpression: 'ADD #count :one SET #ttl = if_not_exists(#ttl, :ttl)',
+      ConditionExpression: 'attribute_not_exists(#count) OR #count < :max',
+      ExpressionAttributeNames: { '#count': 'count', '#ttl': 'ttl' },
+      ExpressionAttributeValues: {
+        ':one': 1,
+        ':max': MAX_INVITATIONS_PER_DAY,
+        ':ttl': Math.floor(at.getTime() / 1000) + INVITATION_COUNT_SECONDS,
+      },
+    }
   }
 
   /** Every member item of a tree, read consistently. */

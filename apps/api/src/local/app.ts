@@ -5,6 +5,9 @@ import { createApp } from '../app.ts'
 import type { AccountDirectory } from '../accounts/directory.ts'
 import { createMemoryAccountDirectory } from '../accounts/memory.ts'
 import { createDynamoClearRepository } from '../clear/dynamodb.ts'
+import type { Site } from '../email/invitation.ts'
+import type { Mailer } from '../email/mailer.ts'
+import { createMemoryMailer } from '../email/memory.ts'
 import type { ClearRequest } from '../clear/event.ts'
 import { runClear } from '../clear/run.ts'
 import type { ExportStore } from '../exports/files.ts'
@@ -53,7 +56,14 @@ export interface LocalAppOptions {
   startClear?: (request: ClearRequest) => Promise<void>
   /** Sign-in accounts. There is no local Cognito, so by default an empty one in memory. */
   accounts?: AccountDirectory
+  /** Sends email. By default one that keeps it in memory: the local server sends none. */
+  mailer?: Mailer
+  /** The site's name and address, for emails. Defaults to LOCAL_SITE. */
+  site?: Site
 }
+
+/** The site as the local server names it in emails. */
+export const LOCAL_SITE: Site = { name: 'Dendrogeny (local)', url: 'http://localhost:5173' }
 
 /** The same app as Lambda runs, but signing callers in with the test header. */
 export function createLocalApp(
@@ -63,6 +73,8 @@ export function createLocalApp(
     exportFiles = new Map(),
     startClear,
     accounts = createMemoryAccountDirectory(),
+    mailer = createMemoryMailer(),
+    site = LOCAL_SITE,
   }: LocalAppOptions = {},
 ) {
   // Links are signed as for S3, with the bucket in the path, at the local server's address.
@@ -97,6 +109,8 @@ export function createLocalApp(
     clearStarter: { start: startClear ?? runInRequest },
     links: createDynamoLinkRepository({ client, tableName }),
     accounts,
+    mailer,
+    site,
     getClaims: readTestSignIn,
   })
   app.route(

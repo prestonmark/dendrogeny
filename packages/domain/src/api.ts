@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { memberSchema } from './members.ts'
 import { RECORD_TYPES, recordIdSchema } from './records.ts'
 
 /**
@@ -35,6 +36,8 @@ export const apiErrorSchema = z.object({
   conflicts: z.array(conflictSchema).optional(),
   /** For `record_too_large`: which record. */
   record: z.object({ type: z.enum(RECORD_TYPES), id: recordIdSchema }).optional(),
+  /** For `email_failed`: the member, who was added though their email wasn't sent. */
+  member: memberSchema.optional(),
 })
 
 /** One source in the list for choosing a citation's source. */
