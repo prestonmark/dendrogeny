@@ -84,6 +84,10 @@ export function PrivacyPolicy({
           leave your only tree, your account is deleted too.
         </p>
         <p>
+          To delete your account, choose Your account from the menu. You leave every tree, and any
+          tree where you&apos;re the only member is deleted with it.
+        </p>
+        <p>
           To have your own details or a relative&apos;s corrected or removed from the tree, email{' '}
           {contact}. Removed details disappear from backups within 35 days.
         </p>

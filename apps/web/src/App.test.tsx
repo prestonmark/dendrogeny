@@ -183,11 +183,35 @@ describe('the privacy policy', () => {
     ).toBeDefined()
   })
 
+  it('says members can delete their own account from the app (#121)', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
+    expect(
+      screen.getByText(/To delete your account, choose Your account from the menu/),
+    ).toBeDefined()
+  })
+
   it('links back to the home page', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     expect(
       (await screen.findByRole('link', { name: `Back to ${SITE}` })).getAttribute('href'),
     ).toBe('/')
+  })
+})
+
+describe('the goodbye page (#121)', () => {
+  it('says the account has gone, without signing in or calling the API', async () => {
+    const { auth, api } = renderApp({ path: '/goodbye', auth: fakeAuth() })
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Your account has been deleted' }),
+    ).toBeDefined()
+    expect(
+      screen.getByText(/You've been signed out. If you're invited again, you can sign in again./),
+    ).toBeDefined()
+    expect(auth.getUser).not.toHaveBeenCalled()
+    expect(api.fetchMe).not.toHaveBeenCalled()
+    expect(document.title).toBe(`Goodbye · ${SITE}`)
+    expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
   })
 })
 

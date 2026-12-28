@@ -1,6 +1,7 @@
 import type { Me } from '@dendrogeny/domain'
 import { Hono, type ErrorHandler } from 'hono'
 import { compress } from 'hono/compress'
+import { accountRoutes } from './accounts/deletion.ts'
 import type { AccountDirectory } from './accounts/directory.ts'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
 import { changeRoutes } from './changes/route.ts'
@@ -106,6 +107,9 @@ function apiRoutes({
     const me: Me = { userId, trees }
     return c.json(me)
   })
+
+  // Deleting your own account acts only on the caller's own memberships (ADR 0012).
+  api.route('/', accountRoutes({ memberships, trees, accounts, clears, starter: clearStarter }))
 
   // Creating a tree needs a tree owned already, which the route checks itself (ADR 0011).
   // Tree routes go under /trees/:treeId, each with auth.requireRole(<role>) (ADR 0009); only

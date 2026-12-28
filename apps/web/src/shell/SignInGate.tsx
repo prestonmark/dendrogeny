@@ -16,7 +16,7 @@ type State =
   | { kind: 'signed-out' }
   | { kind: 'signed-in'; user: SignedInUser }
   | { kind: 'sign-in-failed'; message: string }
-  | { kind: 'signing-out' }
+  | { kind: 'signing-out'; goodbye: boolean }
 
 /**
  * Works out who is signed in, finishing a sign-in first when Cognito has just sent us back,
@@ -95,11 +95,12 @@ export function SignInGate() {
   }, [])
 
   // Signing out first takes the pages away, so nothing loads the data again, then forgets it.
+  const goodbye = state.kind === 'signing-out' && state.goodbye
   useEffect(() => {
     if (state.kind !== 'signing-out') return
     queryClient.clear()
-    void auth.signOut()
-  }, [state.kind, queryClient, auth])
+    void (goodbye ? auth.signOut({ goodbye: true }) : auth.signOut())
+  }, [state.kind, goodbye, queryClient, auth])
 
   /** Signs in, coming back to this address afterwards. */
   const signIn = useMemo(
@@ -116,8 +117,8 @@ export function SignInGate() {
         ? {
             user: state.user,
             signInAgain: signIn,
-            signOut: () => {
-              setState({ kind: 'signing-out' })
+            signOut: (options = {}) => {
+              setState({ kind: 'signing-out', goodbye: options.goodbye === true })
             },
           }
         : undefined,

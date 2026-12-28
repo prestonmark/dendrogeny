@@ -13,9 +13,10 @@ locals {
     ["https://${var.site_address}/auth/callback"],
     var.allow_localhost ? ["${local.local_app_origin}/auth/callback"] : [],
   )
+  # The home page, and the goodbye page after deleting an account (#121).
   logout_urls = concat(
-    ["https://${var.site_address}/"],
-    var.allow_localhost ? ["${local.local_app_origin}/"] : [],
+    ["https://${var.site_address}/", "https://${var.site_address}/goodbye"],
+    var.allow_localhost ? ["${local.local_app_origin}/", "${local.local_app_origin}/goodbye"] : [],
   )
 }
 

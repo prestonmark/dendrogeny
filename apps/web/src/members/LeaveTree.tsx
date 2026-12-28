@@ -48,7 +48,7 @@ export function LeaveDialog({ tree, onClose }: { tree: TreeSummary; onClose: () 
     onSuccess: async () => {
       // They're in no tree now, so their account has gone (ADR 0012).
       if (onlyTree) {
-        signOut()
+        signOut({ goodbye: true })
         return
       }
       // Leave the tree first, so its pages don't show it missing on the way out.

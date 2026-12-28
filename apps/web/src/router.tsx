@@ -8,6 +8,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router'
 import { z } from 'zod'
+import { GoodbyePage } from './account/GoodbyePage.tsx'
 import { ManagePage } from './manage/ManagePage.tsx'
 import { PersonPage } from './people/PersonPage.tsx'
 import { PrivacyPolicy } from './PrivacyPolicy.tsx'
@@ -59,6 +60,13 @@ const privacyRoute = createRoute({
   component: PrivacyPage,
 })
 
+/** After deleting an account (#121): public, since they're signed out. */
+const goodbyeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/goodbye',
+  component: GoodbyePage,
+})
+
 /** Everything under here waits for sign-in. */
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', component: SignInGate })
 
@@ -79,6 +87,13 @@ const createTreeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/trees/new',
   component: lazyRouteComponent(() => import('./trees/CreateTreePage.tsx'), 'CreateTreePage'),
+})
+
+const accountRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/account',
+  // Rarely opened, so it loads only when it is (ADR 0010).
+  component: lazyRouteComponent(() => import('./account/AccountPage.tsx'), 'AccountPage'),
 })
 
 const treeRoute = createRoute({
@@ -142,10 +157,12 @@ const membersRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   privacyRoute,
+  goodbyeRoute,
   appRoute.addChildren([
     callbackRoute,
     treeListRoute,
     createTreeRoute,
+    accountRoute,
     treeRoute.addChildren([
       treePageRoute,
       addPersonRoute,

@@ -7,6 +7,11 @@ export interface SignedInUser {
   accessToken: string
 }
 
+export interface SignOutOptions {
+  /** The account has been deleted: land on the goodbye page. */
+  goodbye?: boolean
+}
+
 /** Sign-in through Cognito's managed pages. The app's components only see this interface. */
 export interface AuthClient {
   /** The current user, refreshing an expired session when possible; null if signed out. */
@@ -15,8 +20,11 @@ export interface AuthClient {
   signIn(): Promise<void>
   /** Finishes sign-in on /auth/callback by exchanging the code for tokens. */
   completeSignIn(url: string): Promise<SignedInUser>
-  /** Forgets the tokens and signs out of Cognito too. */
-  signOut(): Promise<void>
+  /**
+   * Forgets the tokens and signs out of Cognito too, coming back to the home page, or to the
+   * goodbye page once the account has been deleted (#121).
+   */
+  signOut(options?: SignOutOptions): Promise<void>
   /** Cognito's page for adding a passkey, which needs the sign-in session in this browser. */
   addPasskeyUrl(): string
 }
@@ -37,6 +45,8 @@ export function createCognitoAuthClient(
 ): AuthClient {
   const callbackUrl = `${origin}/auth/callback`
   const homeUrl = `${origin}/`
+  // Cognito allows only the sign-out addresses listed in infra/modules/auth.
+  const goodbyeUrl = `${origin}/goodbye`
   const store = new WebStorageStateStore({ store: window.sessionStorage })
 
   const manager = new UserManager({
@@ -83,7 +93,7 @@ export function createCognitoAuthClient(
       return toSignedInUser(await manager.signinRedirectCallback(url))
     },
 
-    async signOut() {
+    async signOut(options = {}) {
       try {
         await manager.revokeTokens(['refresh_token'])
       } catch {
@@ -93,7 +103,7 @@ export function createCognitoAuthClient(
       // Cognito's logout takes client_id and logout_uri rather than the standard parameters.
       const logout = new URL(`${config.signInUrl}/logout`)
       logout.searchParams.set('client_id', config.clientId)
-      logout.searchParams.set('logout_uri', homeUrl)
+      logout.searchParams.set('logout_uri', options.goodbye === true ? goodbyeUrl : homeUrl)
       window.location.assign(logout.href)
     },
 

@@ -487,3 +487,35 @@ describe('renameTree (#120)', () => {
     expect(error).toMatchObject({ status: 409, code: 'import_in_progress' })
   })
 })
+
+describe('deleting your own account (#121)', () => {
+  it('fetches what deleting the account would do', async () => {
+    const plan = { treesToLeave: ['t1'], treesToDelete: ['t2'], lastOwnerOf: [] }
+    const fetchFn = fakeFetch(Response.json(plan))
+    expect(await createApi(fetchFn).fetchAccountDeletion('token-1')).toEqual(plan)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe('/api/me/deletion')
+    expect(init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it('deletes the account with the names typed for the trees that go with it', async () => {
+    const fetchFn = fakeFetch(new Response(null, { status: 204 }))
+    await expect(
+      createApi(fetchFn).deleteAccount('token-1', [{ treeId: 't2', name: 'Hazel family' }]),
+    ).resolves.toBeUndefined()
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe('/api/me/deletion')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"trees":[{"treeId":"t2","name":"Hazel family"}]}')
+  })
+
+  it("fails with the API's error code, such as last_owner", async () => {
+    const fetchFn = fakeFetch(
+      Response.json({ error: 'last_owner', trees: ['t1'] }, { status: 409 }),
+    )
+    const error: unknown = await createApi(fetchFn)
+      .deleteAccount('token-1', [])
+      .catch((caught: unknown) => caught)
+    expect(error).toMatchObject({ status: 409, code: 'last_owner' })
+  })
+})
