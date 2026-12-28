@@ -93,15 +93,21 @@ resource "aws_iam_role_policy" "clear" {
 }
 
 # Accounts in the environment's own user pool (ADR 0012): finding one by user ID or email,
-# creating one for an invitation, and deleting one left in no tree. Never the group actions:
-# only the `pnpm admin` script can make someone an admin.
+# creating one for an invitation, and deleting one left in no tree. The admin turns sign-in
+# off and on (#124), and the API reads an account's groups to refuse doing that, or deleting,
+# to an admin. Never the actions that change groups: only the `pnpm admin` script can make
+# someone an admin.
 data "aws_iam_policy_document" "accounts" {
   statement {
-    sid = "FindCreateAndDeleteAccounts"
+    sid = "ManageAccounts"
     actions = [
       "cognito-idp:AdminCreateUser",
       "cognito-idp:AdminDeleteUser",
+      "cognito-idp:AdminDisableUser",
+      "cognito-idp:AdminEnableUser",
       "cognito-idp:AdminGetUser",
+      "cognito-idp:AdminListGroupsForUser",
+      "cognito-idp:AdminUserGlobalSignOut",
       "cognito-idp:ListUsers",
     ]
     resources = [var.user_pool_arn]

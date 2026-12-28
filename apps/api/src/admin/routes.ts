@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto'
 import {
   ADMIN_PAGE_SIZE,
   MAX_OWNED_TREES,
+  accountDeletionRequestSchema,
   accountStatus,
+  adminSignInRequestSchema,
   adminTreeRequestSchema,
+  deleteTreeRequestSchema,
   type AdminTree,
   type AdminTreeDetail,
   type AdminTreeList,
@@ -13,8 +16,17 @@ import {
 } from '@dendrogeny/domain'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import type { z } from 'zod'
+import {
+  ACCOUNT_DELETION_BODY_BYTES,
+  createAccountDeletion,
+  refusalStatus,
+} from '../accounts/deletion.ts'
 import { findOrCreateAccount, type Account, type AccountDirectory } from '../accounts/directory.ts'
 import type { AuthEnv } from '../auth/middleware.ts'
+import type { ClearRepository } from '../clear/repository.ts'
+import type { ClearStarter } from '../clear/starter.ts'
+import { clearJobAsSeen } from '../clear/state.ts'
 import { invitationEmail, type Site } from '../email/invitation.ts'
 import type { Mailer } from '../email/mailer.ts'
 import { pathParam } from '../members/access.ts'
@@ -22,10 +34,12 @@ import { invitationRoutes } from '../members/invitations.ts'
 import type { MembershipRepository } from '../members/repository.ts'
 import { memberChangeRoutes } from '../members/routes.ts'
 import { InvalidCursorError } from '../paging.ts'
+import type { SignInRepository } from '../sign-in/repository.ts'
+import { startTreeDeletion } from '../trees/deletion.ts'
 import type { TreeInfo, TreeRepository } from '../trees/repository.ts'
 import { logAdminAction } from './log.ts'
 
-/** The body is `{ name, ownerEmail }`. */
+/** The bodies are `{ name, ownerEmail }`, `{ enabled }` or `{ confirm }`. */
 const MAX_BODY_BYTES = 1_000
 
 /** A list's cursor, as Cognito or the trees list gives it. Anything else is refused unread. */
@@ -35,10 +49,16 @@ export interface AdminRouteOptions {
   memberships: MembershipRepository
   accounts: AccountDirectory
   trees: TreeRepository
+  /** Accounts whose sign-in is off, which the API refuses (#124). */
+  signIns: SignInRepository
+  clears: ClearRepository
+  starter: ClearStarter
   mailer: Mailer
   site: Site
   /** How many accounts or trees one page holds. */
   pageSize?: number
+  /** The current time; tests may fix it. */
+  now?: () => Date
 }
 
 const errorType = (error: unknown) => (error instanceof Error ? error.name : 'unknown')
@@ -60,6 +80,17 @@ function log(level: 'info' | 'error', event: string, fields: Record<string, unkn
  *   invited to it.
  * - Under `/admin/trees/:treeId`: inviting, sending again, changing roles and removing, with
  *   the owners' handlers and rules.
+ * - `PUT /admin/users/:userId/sign-in` with `{ enabled }` (#124): turns an account's sign-in
+ *   off, disabling it in Cognito, signing it out everywhere and marking it for the API to
+ *   refuse at once; or back on.
+ * - `GET` and `POST /admin/users/:userId/deletion` (#124): deleting an account as the person
+ *   could themselves (#121), with the same plan, refusals and typed tree names.
+ * - `POST /admin/trees/:treeId/deletions` with `{ confirm }` (#124): deleting any tree, as its
+ *   owner could (#109), but even an owner's only tree. The admin follows it with
+ *   `GET /trees/:treeId/deletions/:deletionId`, which lets in whoever started it.
+ *
+ * No admin account can have its sign-in turned off or be deleted here, the admin's own
+ * included: that goes through the `pnpm admin` script (ADR 0012).
  *
  * Every action is logged with the admin's user ID and the IDs it touched.
  */
@@ -67,15 +98,67 @@ export function adminRoutes({
   memberships,
   accounts,
   trees,
+  signIns,
+  clears,
+  starter,
   mailer,
   site,
   pageSize = ADMIN_PAGE_SIZE,
+  now = () => new Date(),
 }: AdminRouteOptions) {
   const routes = new Hono<AuthEnv>()
-  const limit = bodyLimit({
-    maxSize: MAX_BODY_BYTES,
-    onError: (c) => c.json({ error: 'request_too_large' }, 413),
-  })
+  const tooLarge = (c: Context) => c.json({ error: 'request_too_large' }, 413)
+  const limit = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge })
+  const deletionLimit = bodyLimit({ maxSize: ACCOUNT_DELETION_BODY_BYTES, onError: tooLarge })
+  const deletion = createAccountDeletion({ memberships, trees, accounts, clears, starter, now })
+
+  /** The body checked against the schema, or the 400 response to send. */
+  async function readBody<T>(
+    c: Context<AuthEnv>,
+    schema: z.ZodType<T>,
+  ): Promise<{ data: T } | { response: Response }> {
+    let body: unknown
+    try {
+      body = await c.req.json()
+    } catch {
+      return {
+        response: c.json(
+          { error: 'invalid_request', issues: [{ path: [], code: 'invalid_json' }] },
+          400,
+        ),
+      }
+    }
+    const parsed = schema.safeParse(body)
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((issue) => ({
+        path: issue.path.filter((part) => typeof part !== 'symbol'),
+        code: issue.code,
+      }))
+      return { response: c.json({ error: 'invalid_request', issues }, 400) }
+    }
+    return { data: parsed.data }
+  }
+
+  /**
+   * The account in the path, unless it's an admin's, the caller's own included: then the 409
+   * to answer. Undefined when there's no such account.
+   */
+  async function nonAdminAccount(
+    c: Context<AuthEnv>,
+    userId: string,
+  ): Promise<{ account: Account | undefined } | { response: Response }> {
+    const refuse = () => ({ response: c.json({ error: 'admin_account' }, 409) })
+    if (userId === c.var.userId) return refuse()
+    const account = await accounts.getAccount(userId)
+    if (account && (await accounts.isAdmin(userId))) return refuse()
+    return { account }
+  }
+
+  const isEmpty = (plan: {
+    treesToLeave: string[]
+    treesToDelete: string[]
+    lastOwnerOf: string[]
+  }) => plan.treesToLeave.length + plan.treesToDelete.length + plan.lastOwnerOf.length === 0
 
   /** The cursor asked for, or the 400 to answer when it can't be one. */
   function cursorOf(c: Context<AuthEnv>): { cursor?: string } | { response: Response } {
@@ -184,21 +267,9 @@ export function adminRoutes({
   })
 
   routes.post('/admin/trees', limit, async (c) => {
-    let body: unknown
-    try {
-      body = await c.req.json()
-    } catch {
-      return c.json({ error: 'invalid_request', issues: [{ path: [], code: 'invalid_json' }] }, 400)
-    }
-    const parsed = adminTreeRequestSchema.safeParse(body)
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map((issue) => ({
-        path: issue.path.filter((part) => typeof part !== 'symbol'),
-        code: issue.code,
-      }))
-      return c.json({ error: 'invalid_request', issues }, 400)
-    }
-    const { name, ownerEmail } = parsed.data
+    const body = await readBody(c, adminTreeRequestSchema)
+    if ('response' in body) return body.response
+    const { name, ownerEmail } = body.data
     const adminId = c.var.userId
 
     // An owner still owns at most MAX_OWNED_TREES, checked before an account is made.
@@ -244,6 +315,81 @@ export function adminRoutes({
     }
     log('info', 'invitation_sent', { treeId, userId, kind: 'invited', by: adminId })
     return c.json(toAdminTree(info, [member]), 201)
+  })
+
+  routes.put('/admin/users/:userId/sign-in', limit, async (c) => {
+    const body = await readBody(c, adminSignInRequestSchema)
+    if ('response' in body) return body.response
+    const userId = c.req.param('userId')
+    const target = await nonAdminAccount(c, userId)
+    if ('response' in target) return target.response
+    if (!target.account) return c.json({ error: 'not_found' }, 404)
+
+    const adminId = c.var.userId
+    const { enabled } = body.data
+    if (enabled) {
+      // Cognito first: until the mark goes, the API refuses them, so neither half is left open.
+      await accounts.setSignIn(userId, true)
+      await signIns.turnOn(userId)
+    } else {
+      // The mark first, so the API refuses them at once even if Cognito then fails.
+      await signIns.turnOff(userId, adminId, now())
+      await accounts.setSignIn(userId, false)
+    }
+    logAdminAction(adminId, enabled ? 'sign_in_turned_on' : 'sign_in_turned_off', { userId })
+    return c.json(await toAdminUser({ ...target.account, enabled }))
+  })
+
+  routes.get('/admin/users/:userId/deletion', async (c) => {
+    const userId = c.req.param('userId')
+    const [account, plan] = await Promise.all([
+      accounts.getAccount(userId),
+      deletion.planFor(userId),
+    ])
+    if (!account && isEmpty(plan)) return c.json({ error: 'not_found' }, 404)
+    return c.json(plan)
+  })
+
+  routes.post('/admin/users/:userId/deletion', deletionLimit, async (c) => {
+    const body = await readBody(c, accountDeletionRequestSchema)
+    if ('response' in body) return body.response
+    const userId = c.req.param('userId')
+    const target = await nonAdminAccount(c, userId)
+    if ('response' in target) return target.response
+    // Memberships left by an account that has already gone are still removed.
+    if (!target.account && isEmpty(await deletion.planFor(userId))) {
+      return c.json({ error: 'not_found' }, 404)
+    }
+
+    const adminId = c.var.userId
+    const outcome = await deletion.deleteAccount(userId, body.data, adminId)
+    if ('refused' in outcome) {
+      return c.json({ error: outcome.refused, trees: outcome.trees }, refusalStatus(outcome))
+    }
+    // The account has gone, so its sign-in mark has nothing left to guard.
+    await signIns.turnOn(userId)
+    logAdminAction(adminId, 'user_deleted', { userId })
+    return c.body(null, 204)
+  })
+
+  routes.post('/admin/trees/:treeId/deletions', limit, async (c) => {
+    const body = await readBody(c, deleteTreeRequestSchema)
+    if ('response' in body) return body.response
+    const treeId = c.req.param('treeId')
+    const tree = await trees.getTree(treeId)
+    if (!tree) return c.json({ error: 'not_found' }, 404)
+    // Exactly the name: no trimming or folding of case, so it can't be typed by accident.
+    if (body.data.confirm !== tree.name) return c.json({ error: 'confirmation_mismatch' }, 400)
+
+    const adminId = c.var.userId
+    const started = await startTreeDeletion({ clears, starter, now }, treeId, adminId)
+    if ('refused' in started) {
+      return c.json({ error: started.refused }, started.refused === 'not_found' ? 404 : 409)
+    }
+    logAdminAction(adminId, 'tree_deletion_started', { treeId })
+    const job = await clears.get(treeId, started.deletionId)
+    if (!job) throw new Error('A deletion just started has gone')
+    return c.json(clearJobAsSeen(job, now()), 202)
   })
 
   const access = { prefix: '/admin/trees/:treeId', guard: requireTree, admin: true }

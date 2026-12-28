@@ -23,6 +23,7 @@ import { invitationRoutes } from './members/invitations.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import { memberRoutes } from './members/routes.ts'
 import type { RecordRepository } from './records/repository.ts'
+import type { SignInRepository } from './sign-in/repository.ts'
 import { recordRoutes } from './records/routes.ts'
 import type { TreeRepository } from './trees/repository.ts'
 import { treeRoutes } from './trees/route.ts'
@@ -43,6 +44,8 @@ export interface AppDependencies {
   links: PersonLinkRepository
   /** Sign-in accounts: finding and creating them for invitations, and deleting them. */
   accounts: AccountDirectory
+  /** Accounts whose sign-in the admin has turned off, which the API refuses (ADR 0012). */
+  signIns: SignInRepository
   /** Sends invitation emails. */
   mailer: Mailer
   /** The site's name and address, for emails. */
@@ -71,12 +74,13 @@ function apiRoutes({
   clearStarter,
   links,
   accounts,
+  signIns,
   mailer,
   site,
   getClaims,
   adminPageSize,
 }: AppDependencies) {
-  const auth = createAuth({ memberships, getClaims })
+  const auth = createAuth({ memberships, signIns, getClaims })
   const api = new Hono<AuthEnv>()
 
   // Family data must never land in a browser's or a shared computer's cache (ADR 0009). The
@@ -141,7 +145,17 @@ function apiRoutes({
   )
   api.route(
     '/',
-    adminRoutes({ memberships, accounts, trees, mailer, site, pageSize: adminPageSize }),
+    adminRoutes({
+      memberships,
+      accounts,
+      trees,
+      signIns,
+      clears,
+      starter: clearStarter,
+      mailer,
+      site,
+      ...(adminPageSize !== undefined && { pageSize: adminPageSize }),
+    }),
   )
 
   return api

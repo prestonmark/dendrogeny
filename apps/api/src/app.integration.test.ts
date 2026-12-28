@@ -7,6 +7,7 @@ import { createLocalApp, startLocalServer } from './local/app.ts'
 import { seedLocalTree } from './local/seed.ts'
 import { TEST_USER_HEADER, readTestSignIn } from './local/test-sign-in.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
+import { createDynamoSignInRepository } from './sign-in/dynamodb.ts'
 import { CALLERS, accessCases } from './testing/callers.ts'
 import { callAs, createTestTable, seedWorld } from './testing/dynamodb.ts'
 
@@ -44,7 +45,11 @@ describe('GET /api/me, against DynamoDB Local', () => {
 describe('tree roles, against DynamoDB Local', () => {
   // One route per required role, mounted the way real tree routes are (ADR 0009).
   const memberships = createDynamoMembershipRepository(table)
-  const auth = createAuth({ memberships, getClaims: readTestSignIn })
+  const auth = createAuth({
+    memberships,
+    signIns: createDynamoSignInRepository(table),
+    getClaims: readTestSignIn,
+  })
   const roleApp = new Hono<AuthEnv>()
   roleApp.use('/api/*', auth.authenticate)
   for (const role of ROLES) {

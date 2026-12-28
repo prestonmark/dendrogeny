@@ -1,7 +1,11 @@
 import {
   AdminCreateUserCommand,
   AdminDeleteUserCommand,
+  AdminDisableUserCommand,
+  AdminEnableUserCommand,
   AdminGetUserCommand,
+  AdminListGroupsForUserCommand,
+  AdminUserGlobalSignOutCommand,
   ListUsersCommand,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider'
@@ -208,6 +212,101 @@ describe('accounts for the admin (#123)', () => {
     const { client, sent } = fakeClient([listed])
     const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
     expect(await accounts.getAccount('local-owner')).toBeUndefined()
+    expect(sent).toEqual([])
+  })
+})
+
+describe('turning sign-in off and on, and admin accounts (#124)', () => {
+  type Sent =
+    | ListUsersCommand
+    | AdminDisableUserCommand
+    | AdminEnableUserCommand
+    | AdminUserGlobalSignOutCommand
+    | AdminListGroupsForUserCommand
+
+  /** A fake holding some users, each in the groups given, recording each command. */
+  function groupsClient(users: UserType[], groups: Record<string, string[]> = {}) {
+    const sent: Sent[] = []
+    const client = {
+      send(command: Sent) {
+        sent.push(command)
+        if (command instanceof ListUsersCommand) {
+          const sub = /^sub = "(.*)"$/.exec(command.input.Filter ?? '')?.[1]
+          const found = users.filter((each) =>
+            each.Attributes?.some(
+              (attribute) => attribute.Name === 'sub' && attribute.Value === sub,
+            ),
+          )
+          return Promise.resolve({ Users: found, $metadata: {} })
+        }
+        if (command instanceof AdminListGroupsForUserCommand) {
+          const names = groups[command.input.Username ?? ''] ?? []
+          return Promise.resolve({
+            Groups: names.map((GroupName) => ({ GroupName })),
+            $metadata: {},
+          })
+        }
+        return Promise.resolve({ $metadata: {} })
+      },
+    } as unknown as CognitoAccountClient
+    const changes = () => sent.filter((command) => !(command instanceof ListUsersCommand))
+    return { client, sent, changes }
+  }
+
+  it('turns sign-in off by disabling the user, then signing them out everywhere', async () => {
+    const { client, changes } = groupsClient([user])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    await accounts.setSignIn(USER, false)
+    const input = { UserPoolId: POOL, Username: 'generated-username' }
+    expect(changes().map((command) => [command.constructor, command.input])).toEqual([
+      [AdminDisableUserCommand, input],
+      [AdminUserGlobalSignOutCommand, input],
+    ])
+  })
+
+  it('turns sign-in on by enabling the user', async () => {
+    const { client, changes } = groupsClient([user])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    await accounts.setSignIn(USER, true)
+    expect(changes().map((command) => [command.constructor, command.input])).toEqual([
+      [AdminEnableUserCommand, { UserPoolId: POOL, Username: 'generated-username' }],
+    ])
+  })
+
+  it('changes nothing for an account that has gone', async () => {
+    const { client, changes } = groupsClient([])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    await accounts.setSignIn(USER, false)
+    expect(changes()).toEqual([])
+  })
+
+  it("says an account is an admin's when it is in the admins group", async () => {
+    const { client, changes } = groupsClient([user], { 'generated-username': ['admins'] })
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.isAdmin(USER)).toBe(true)
+    expect(changes()[0]?.input).toMatchObject({ UserPoolId: POOL, Username: 'generated-username' })
+  })
+
+  it.each([
+    ['in no group', {}],
+    ['in other groups only', { 'generated-username': ['admins-old', 'editors'] }],
+  ])('says an account %s is not an admin', async (_case, groups) => {
+    const { client } = groupsClient([user], groups)
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.isAdmin(USER)).toBe(false)
+  })
+
+  it('says an account that has gone is not an admin', async () => {
+    const { client } = groupsClient([])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.isAdmin(USER)).toBe(false)
+  })
+
+  it('refuses a user ID that is not a Cognito sub, before asking Cognito', async () => {
+    const { client, sent } = groupsClient([user])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    await expect(accounts.setSignIn('local-owner', false)).rejects.toThrow()
+    await expect(accounts.isAdmin('local-owner')).rejects.toThrow()
     expect(sent).toEqual([])
   })
 })

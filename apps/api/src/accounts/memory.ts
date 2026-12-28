@@ -5,18 +5,24 @@ import type { Account, AccountDirectory } from './directory.ts'
 /**
  * An in-memory directory, for tests and the local server, keyed by user ID, that remembers
  * what it created and deleted. Accounts are listed in the order they were added; a user ID in
- * `disabled` has sign-in turned off.
+ * `disabled` has sign-in turned off, and one in `admins` is in the admins group.
  */
 export function createMemoryAccountDirectory(
   emails: Record<string, string> = {},
   now: () => Date = () => new Date(),
-): AccountDirectory & { created: string[]; deleted: string[]; disabled: Set<string> } {
+): AccountDirectory & {
+  created: string[]
+  deleted: string[]
+  disabled: Set<string>
+  admins: Set<string>
+} {
   const accounts = new Map(
     Object.entries(emails).map(([userId, email]) => [userId, { email, createdAt: now() }]),
   )
   const created: string[] = []
   const deleted: string[] = []
   const disabled = new Set<string>()
+  const admins = new Set<string>()
   const toAccount = (userId: string): Account | undefined => {
     const account = accounts.get(userId)
     return (
@@ -32,6 +38,7 @@ export function createMemoryAccountDirectory(
     created,
     deleted,
     disabled,
+    admins,
     emailOf: (userId) => Promise.resolve(accounts.get(userId)?.email),
     deleteAccount(userId) {
       accounts.delete(userId)
@@ -67,5 +74,12 @@ export function createMemoryAccountDirectory(
       })
     },
     getAccount: (userId) => Promise.resolve(toAccount(userId)),
+    setSignIn(userId, enabled) {
+      if (!accounts.has(userId)) return Promise.resolve()
+      if (enabled) disabled.delete(userId)
+      else disabled.add(userId)
+      return Promise.resolve()
+    },
+    isAdmin: (userId) => Promise.resolve(accounts.has(userId) && admins.has(userId)),
   }
 }

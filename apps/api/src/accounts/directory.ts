@@ -39,6 +39,15 @@ export interface AccountDirectory {
 
   /** One account by user ID, or undefined when there's none. */
   getAccount(userId: string): Promise<Account | undefined>
+
+  /**
+   * Turns the account's sign-in on, or off, which also signs it out everywhere (#124). Does
+   * nothing for an account that has gone.
+   */
+  setSignIn(userId: string, enabled: boolean): Promise<void>
+
+  /** Whether the account is in the admins group; false for an account that has gone. */
+  isAdmin(userId: string): Promise<boolean>
 }
 
 /**

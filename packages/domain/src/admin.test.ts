@@ -5,6 +5,7 @@ import {
   accountStatus,
   adminTreeDetailSchema,
   adminTreeListSchema,
+  adminSignInRequestSchema,
   adminTreeRequestSchema,
   adminUserListSchema,
   adminUserSchema,
@@ -105,5 +106,20 @@ describe('adminTreeRequestSchema', () => {
     ['anything else', { name: 'Hazel family', ownerEmail: 'hazel@example.com', role: 'owner' }],
   ])('refuses %s', (_case, value) => {
     expect(adminTreeRequestSchema.safeParse(value).success).toBe(false)
+  })
+})
+
+describe('adminSignInRequestSchema (#124)', () => {
+  it.each([true, false])('takes whether sign-in is on: %s', (enabled) => {
+    expect(adminSignInRequestSchema.parse({ enabled })).toEqual({ enabled })
+  })
+
+  it.each([
+    ['nothing', {}],
+    ['a string', { enabled: 'false' }],
+    ['a number', { enabled: 0 }],
+    ['anything else', { enabled: false, userId: 'user-1' }],
+  ])('refuses %s', (_case, value) => {
+    expect(adminSignInRequestSchema.safeParse(value).success).toBe(false)
   })
 })

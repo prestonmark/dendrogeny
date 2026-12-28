@@ -8,6 +8,8 @@ import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
 import type { PersonLinkRepository } from '../links/repository.ts'
 import type { RecordRepository } from '../records/repository.ts'
+import { createMemorySignInRepository } from '../sign-in/memory.ts'
+import type { SignInRepository } from '../sign-in/repository.ts'
 import type { TreeRepository } from '../trees/repository.ts'
 
 /** For unit tests of routes that don't read family data: every call fails. */
@@ -31,7 +33,7 @@ export function unusedRecords(): RecordRepository {
 
 /**
  * For unit tests of routes that use only memberships and records: spread into createApp's
- * dependencies. Every call fails.
+ * dependencies. Every call fails, except that no one's sign-in is off.
  */
 export function unusedDependencies(): {
   trees: TreeRepository
@@ -42,6 +44,7 @@ export function unusedDependencies(): {
   clearStarter: ClearStarter
   links: PersonLinkRepository
   accounts: AccountDirectory
+  signIns: SignInRepository
   mailer: Mailer
   site: Site
 } {
@@ -75,7 +78,11 @@ export function unusedDependencies(): {
       createAccount: unused,
       listAccounts: unused,
       getAccount: unused,
+      setSignIn: unused,
+      isAdmin: unused,
     },
+    // Everyone's sign-in is on.
+    signIns: createMemorySignInRepository(),
     mailer: { send: unused },
     site: { name: 'Unused site', url: 'https://unused.example.com' },
   }

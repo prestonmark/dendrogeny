@@ -21,12 +21,12 @@ async function main(): Promise<void> {
   }
   const table = { client: DynamoDBDocumentClient.from(dynamo), tableName: config.tableName }
   const tree = await seedLocalTree(table)
+  // Accounts for the local users, and any invited while it runs; emails are never sent. The
+  // local admin is in the admins group, so the admin can't turn them off or delete them.
+  const accounts = createMemoryAccountDirectory(LOCAL_EMAILS)
+  accounts.admins.add(LOCAL_ADMIN)
   const server = await startLocalServer(
-    // Accounts for the local users, and any invited while it runs; emails are never sent.
-    createLocalApp(table, {
-      transfersUrl: config.transfersUrl,
-      accounts: createMemoryAccountDirectory(LOCAL_EMAILS),
-    }),
+    createLocalApp(table, { transfersUrl: config.transfersUrl, accounts }),
     config.port,
   )
 

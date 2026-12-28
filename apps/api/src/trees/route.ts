@@ -17,6 +17,7 @@ import type { ClearStarter } from '../clear/starter.ts'
 import { clearJobAsSeen } from '../clear/state.ts'
 import type { AccountDirectory } from '../accounts/directory.ts'
 import type { MembershipRepository } from '../members/repository.ts'
+import { startTreeDeletion } from './deletion.ts'
 import type { TreeRepository } from './repository.ts'
 
 /** Requests are only `{ name }` or `{ confirm }`. */
@@ -150,26 +151,11 @@ export function treeRoutes(
     )
     if (owned.length <= 1) return c.json({ error: 'last_owned_tree' }, 409)
 
-    const deletionId = randomUUID()
-    const outcome = await clears.start({
-      treeId,
-      id: deletionId,
-      createdBy: c.var.userId,
-      startedAt: now(),
-      deletesTree: true,
-    })
-    if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
-    if (outcome === 'import_running') return c.json({ error: 'import_in_progress' }, 409)
-    if (outcome === 'clear_running') return c.json({ error: 'clear_in_progress' }, 409)
-
-    log('tree_deletion_started', { treeId, clearId: deletionId })
-    try {
-      await starter.start({ treeId, clearId: deletionId })
-    } catch (error) {
-      // Nothing will run the job: fail it, so the tree isn't held for five minutes.
-      await clears.fail(treeId, deletionId, 'internal_error', now())
-      throw error
+    const started = await startTreeDeletion({ clears, starter, now }, treeId, c.var.userId)
+    if ('refused' in started) {
+      return c.json({ error: started.refused }, started.refused === 'not_found' ? 404 : 409)
     }
+    const { deletionId } = started
 
     const job = await clears.get(treeId, deletionId)
     if (!job) throw new Error('A deletion just started has gone')
