@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router'
 import { z } from 'zod'
 import { GoodbyePage } from './account/GoodbyePage.tsx'
+import { AdminGate } from './admin/AdminGate.tsx'
 import { ManagePage } from './manage/ManagePage.tsx'
 import { PersonPage } from './people/PersonPage.tsx'
 import { PrivacyPolicy } from './PrivacyPolicy.tsx'
@@ -96,11 +97,53 @@ const accountRoute = createRoute({
   component: lazyRouteComponent(() => import('./account/AccountPage.tsx'), 'AccountPage'),
 })
 
+/**
+ * The site admin's area (ADR 0012, #125). Anyone else finds nothing here, and never downloads
+ * its pages, which load only when opened (ADR 0010). The API refuses them anyway.
+ */
 const adminRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/admin',
-  // Only the site's admin uses it, so it loads only when opened (ADR 0010).
+  component: AdminGate,
+})
+
+const adminHomeRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: '/',
   component: lazyRouteComponent(() => import('./admin/AdminPage.tsx'), 'AdminPage'),
+})
+
+const adminUsersRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'users',
+  component: lazyRouteComponent(() => import('./admin/UsersPage.tsx'), 'UsersPage'),
+})
+
+const adminUserRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'users/$userId',
+  component: lazyRouteComponent(() => import('./admin/UserPage.tsx'), 'UserPage'),
+})
+
+const adminTreesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'trees',
+  component: lazyRouteComponent(() => import('./admin/TreesPage.tsx'), 'TreesPage'),
+})
+
+const adminCreateTreeRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'trees/new',
+  component: lazyRouteComponent(
+    () => import('./admin/AdminCreateTreePage.tsx'),
+    'AdminCreateTreePage',
+  ),
+})
+
+const adminTreeRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'trees/$treeId',
+  component: lazyRouteComponent(() => import('./admin/AdminTreePage.tsx'), 'AdminTreePage'),
 })
 
 const treeRoute = createRoute({
@@ -170,7 +213,14 @@ const routeTree = rootRoute.addChildren([
     treeListRoute,
     createTreeRoute,
     accountRoute,
-    adminRoute,
+    adminRoute.addChildren([
+      adminHomeRoute,
+      adminUsersRoute,
+      adminUserRoute,
+      adminTreesRoute,
+      adminCreateTreeRoute,
+      adminTreeRoute,
+    ]),
     treeRoute.addChildren([
       treePageRoute,
       addPersonRoute,
@@ -208,5 +258,9 @@ declare module '@tanstack/react-router' {
     savedPersonId?: string
     /** The name of the person just deleted, for the tree page's notice (#90). */
     deletedPersonName?: string
+    /** The account the admin just deleted, for the users list's notice (#125). */
+    deletedAccount?: { email?: string }
+    /** The tree the admin just created, for its page's notice (#125). */
+    createdTree?: { name: string; ownerEmail: string }
   }
 }

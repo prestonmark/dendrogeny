@@ -40,6 +40,17 @@ export function fakeApi(overrides: Partial<Api> = {}) {
       overrides.fetchAccountDeletion ?? unused,
     ),
     deleteAccount: vi.fn<Api['deleteAccount']>(overrides.deleteAccount ?? unused),
+    fetchAdminUsers: vi.fn<Api['fetchAdminUsers']>(overrides.fetchAdminUsers ?? unused),
+    fetchAdminUser: vi.fn<Api['fetchAdminUser']>(overrides.fetchAdminUser ?? unused),
+    fetchAdminTrees: vi.fn<Api['fetchAdminTrees']>(overrides.fetchAdminTrees ?? unused),
+    fetchAdminTree: vi.fn<Api['fetchAdminTree']>(overrides.fetchAdminTree ?? unused),
+    createAdminTree: vi.fn<Api['createAdminTree']>(overrides.createAdminTree ?? unused),
+    setSignIn: vi.fn<Api['setSignIn']>(overrides.setSignIn ?? unused),
+    fetchUserDeletion: vi.fn<Api['fetchUserDeletion']>(overrides.fetchUserDeletion ?? unused),
+    deleteUser: vi.fn<Api['deleteUser']>(overrides.deleteUser ?? unused),
+    startAdminTreeDeletion: vi.fn<Api['startAdminTreeDeletion']>(
+      overrides.startAdminTreeDeletion ?? unused,
+    ),
   }
 }
 

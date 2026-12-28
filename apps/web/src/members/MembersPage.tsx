@@ -7,7 +7,7 @@ import {
 } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react'
 import { meKey, useMe } from '../shell/queries.ts'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
@@ -22,6 +22,7 @@ import {
   memberNameFirst,
   membersKey,
   ROLE_NAMES,
+  type MemberContext,
   ROLE_WITH_ARTICLE,
   useMembers,
 } from './members.ts'
@@ -65,14 +66,63 @@ export function MembersPage() {
 function Members({ tree }: { tree: TreeSummary }) {
   const members = useMembers(tree.treeId)
   const me = useMe()
-  const [notice, setNotice] = useState<Notice>()
-  const listHeadingId = useId()
-  const listHeading = useRef<HTMLHeadingElement>(null)
+  const context: MemberContext = {
+    tree,
+    scope: 'owner',
+    queryKey: membersKey(tree.treeId),
+    update: (queryClient, change) => {
+      queryClient.setQueryData<Member[]>(membersKey(tree.treeId), (old) => old && change(old))
+    },
+    youId: me.data?.userId,
+    linkToUser: false,
+  }
 
   return (
     <>
       <PageHeading>Members</PageHeading>
-      <InviteForm tree={tree} notice={notice} say={setNotice} />
+      <ManageMembers
+        context={context}
+        members={members.data}
+        waiting={
+          members.isPending ? (
+            <Status>Loading the members…</Status>
+          ) : (
+            <LoadError
+              error={members.error}
+              what="the members"
+              onRetry={() => void members.refetch()}
+            />
+          )
+        }
+      />
+    </>
+  )
+}
+
+/**
+ * Inviting and the list of members, each with their role, Resend invitation and Remove. Shared
+ * by the Members page and the admin's page for a tree (#125), whose context says whose routes
+ * the changes go through.
+ */
+export function ManageMembers({
+  context,
+  members,
+  waiting,
+}: {
+  context: MemberContext
+  /** The list, once loaded. */
+  members: Member[] | undefined
+  /** Shown in the list's place until then. */
+  waiting?: ReactNode
+}) {
+  const [notice, setNotice] = useState<Notice>()
+  const listHeadingId = useId()
+  const listHeading = useRef<HTMLHeadingElement>(null)
+  const { tree } = context
+
+  return (
+    <>
+      <InviteForm context={context} notice={notice} say={setNotice} />
       <section aria-labelledby={listHeadingId} className="flex flex-col gap-3">
         <h2
           id={listHeadingId}
@@ -80,27 +130,20 @@ function Members({ tree }: { tree: TreeSummary }) {
           tabIndex={-1}
           className="text-lg font-semibold text-ink focus-visible:outline-2 focus-visible:outline-focus"
         >
-          {members.data
-            ? `${String(members.data.length)} ${members.data.length === 1 ? 'member' : 'members'}`
+          {members
+            ? `${String(members.length)} ${members.length === 1 ? 'member' : 'members'}`
             : 'Members'}
         </h2>
         <NoticeText notice={notice} where="list" />
-        {members.isPending ? (
-          <Status>Loading the members…</Status>
-        ) : members.isError ? (
-          <LoadError
-            error={members.error}
-            what="the members"
-            onRetry={() => void members.refetch()}
-          />
+        {members === undefined ? (
+          waiting
         ) : (
           <ul aria-label={`Members of ${tree.name}`} className="flex flex-col gap-3">
-            {members.data.map((member) => (
+            {members.map((member) => (
               <MemberRow
                 key={member.userId}
-                tree={tree}
+                context={context}
                 member={member}
-                isYou={member.userId === me.data?.userId}
                 say={setNotice}
                 // Their row goes, so focus moves to the list, where the notice is.
                 onRemoved={() => listHeading.current?.focus()}
@@ -119,11 +162,11 @@ function NoticeText({ notice, where }: { notice: Notice | undefined; where: Noti
 }
 
 function InviteForm({
-  tree,
+  context,
   notice,
   say,
 }: {
-  tree: TreeSummary
+  context: MemberContext
   notice: Notice | undefined
   say: Say
 }) {
@@ -136,11 +179,14 @@ function InviteForm({
   const headingId = useId()
   const emailId = useId()
   const roleId = useId()
+  const { tree, scope } = context
   const { treeId } = tree
 
   const invite = useMutation({
     mutationFn: (request: { email: string; role: Role }) =>
-      api.inviteMember(user.accessToken, treeId, request),
+      scope === 'admin'
+        ? api.inviteMember(user.accessToken, treeId, request, scope)
+        : api.inviteMember(user.accessToken, treeId, request),
     onSuccess: (member) => {
       say({ where: 'invite', kind: 'status', text: `Invitation sent to ${memberName(member)}.` })
       setEmail('')
@@ -160,11 +206,12 @@ function InviteForm({
             email_failed: `${request.email} was added, but the invitation email couldn't be sent. Use Resend invitation to try again.`,
           },
           otherwise: "We couldn't send the invitation. Please try again.",
+          scope,
         }),
       })
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: membersKey(treeId) })
+      void queryClient.invalidateQueries({ queryKey: context.queryKey })
     },
   })
 
@@ -249,15 +296,13 @@ function InviteForm({
 }
 
 function MemberRow({
-  tree,
+  context,
   member,
-  isYou,
   say,
   onRemoved,
 }: {
-  tree: TreeSummary
+  context: MemberContext
   member: Member
-  isYou: boolean
   say: Say
   onRemoved: () => void
 }) {
@@ -267,15 +312,20 @@ function MemberRow({
   const [removing, setRemoving] = useState(false)
   const removeButton = useRef<HTMLButtonElement>(null)
   const roleId = useId()
+  const { tree, scope } = context
   const { treeId } = tree
+  const isYou = member.userId === context.youId
   const name = memberName(member)
-  const reload = () => void queryClient.invalidateQueries({ queryKey: membersKey(treeId) })
+  const reload = () => void queryClient.invalidateQueries({ queryKey: context.queryKey })
+  // The owner's calls are made as before; the admin's name their routes.
+  const admin = scope === 'admin' ? ([scope] as const) : ([] as const)
 
   const changeRole = useMutation({
-    mutationFn: (role: Role) => api.changeRole(user.accessToken, treeId, member.userId, role),
+    mutationFn: (role: Role) =>
+      api.changeRole(user.accessToken, treeId, member.userId, role, ...admin),
     onSuccess: (changed) => {
-      queryClient.setQueryData<Member[]>(membersKey(treeId), (old) =>
-        old?.map((each) => (each.userId === changed.userId ? changed : each)),
+      context.update(queryClient, (old) =>
+        old.map((each) => (each.userId === changed.userId ? changed : each)),
       )
       say({
         where: 'list',
@@ -296,13 +346,14 @@ function MemberRow({
             not_found: `${memberNameFirst(member)} is no longer a member.`,
           },
           otherwise: "We couldn't change their role. Please try again.",
+          scope,
         }),
       })
     },
   })
 
   const resend = useMutation({
-    mutationFn: () => api.resendInvitation(user.accessToken, treeId, member.userId),
+    mutationFn: () => api.resendInvitation(user.accessToken, treeId, member.userId, ...admin),
     onSuccess: () => {
       say({ where: 'list', kind: 'status', text: `Invitation sent to ${name} again.` })
     },
@@ -319,6 +370,7 @@ function MemberRow({
             not_found: `${memberNameFirst(member)} is no longer a member.`,
           },
           otherwise: "We couldn't send the invitation. Please try again.",
+          scope,
         }),
       })
     },
@@ -328,7 +380,13 @@ function MemberRow({
     <li className={`${CARD} sm:flex-row sm:flex-wrap sm:items-end sm:justify-between`}>
       <div className="flex min-w-0 flex-col gap-1">
         <p className="font-semibold break-words text-ink">
-          {member.email ?? <span className="text-quiet">No email recorded</span>}
+          {context.linkToUser ? (
+            <Link to="/admin/users/$userId" params={{ userId: member.userId }} className={LINK}>
+              {member.email ?? 'No email recorded'}
+            </Link>
+          ) : (
+            (member.email ?? <span className="text-quiet">No email recorded</span>)
+          )}
           {isYou && (
             <>
               {' '}
@@ -386,7 +444,7 @@ function MemberRow({
       </div>
       {removing && (
         <RemoveDialog
-          tree={tree}
+          context={context}
           member={member}
           say={say}
           onClose={(wasRemoved) => {
@@ -402,12 +460,12 @@ function MemberRow({
 
 /** A native modal dialog saying what removing someone does, then removing them. */
 function RemoveDialog({
-  tree,
+  context,
   member,
   say,
   onClose,
 }: {
-  tree: TreeSummary
+  context: MemberContext
   member: Member
   say: Say
   /** Called as the dialog closes, saying whether they were removed. */
@@ -420,6 +478,7 @@ function RemoveDialog({
   const headingId = useId()
   const [failure, setFailure] = useState<string>()
   const done = useRef(false)
+  const { tree, scope } = context
   const { treeId } = tree
   const name = memberName(member)
 
@@ -430,15 +489,16 @@ function RemoveDialog({
   const removed = () => {
     done.current = true
     say({ where: 'list', kind: 'status', text: `${memberNameFirst(member)} has been removed.` })
-    queryClient.setQueryData<Member[]>(membersKey(treeId), (old) =>
-      old?.filter((each) => each.userId !== member.userId),
-    )
-    void queryClient.invalidateQueries({ queryKey: membersKey(treeId) })
+    context.update(queryClient, (old) => old.filter((each) => each.userId !== member.userId))
+    void queryClient.invalidateQueries({ queryKey: context.queryKey })
     dialog.current?.close()
   }
 
   const remove = useMutation({
-    mutationFn: () => api.removeMember(user.accessToken, treeId, member.userId),
+    mutationFn: () =>
+      scope === 'admin'
+        ? api.removeMember(user.accessToken, treeId, member.userId, scope)
+        : api.removeMember(user.accessToken, treeId, member.userId),
     onMutate: () => {
       setFailure(undefined)
     },
@@ -453,6 +513,7 @@ function RemoveDialog({
         memberFailure(error, {
           codes: { last_owner: `${tree.name} needs an owner. Make someone else an owner first.` },
           otherwise: "We couldn't remove them. Please try again.",
+          scope,
         }),
       )
     },

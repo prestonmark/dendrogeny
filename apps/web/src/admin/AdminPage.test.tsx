@@ -1,14 +1,14 @@
 import type { Me } from '@dendrogeny/domain'
 import { createMemoryHistory } from '@tanstack/react-router'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App.tsx'
 import type { AuthClient } from '../auth/auth-client.ts'
 import { createQueryClient } from '../query-client.ts'
 import { fakeApi, GRAPH } from '../testing/fake-api.ts'
 
-// The system admin in the web app (ADR 0012, #122): an Admin link in the menu, and the page it
-// leads to, which the admin tools fill in later (#125). Made-up trees.
+// The system admin in the web app (ADR 0012, #122, #125): an Admin link in the menu, and the
+// admin area it leads to, which no one else can find. Made-up trees.
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -95,8 +95,8 @@ describe('the list of trees', () => {
   })
 })
 
-describe('the Admin page', () => {
-  it('says what the admin can and cannot see', async () => {
+describe('the Admin page (#125)', () => {
+  it('says what the admin can and cannot see, and leads to users, trees and a new tree', async () => {
     renderAt('/admin', ADMIN)
     expect(await screen.findByRole('heading', { level: 1, name: 'Admin' })).toBeDefined()
     expect(
@@ -104,14 +104,34 @@ describe('the Admin page', () => {
         "You look after the site's accounts and trees. You can't see a tree's family details unless you're a member of it.",
       ),
     ).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/admin/users')
+    expect(screen.getByRole('link', { name: 'Trees' }).getAttribute('href')).toBe('/admin/trees')
+    expect(screen.getByRole('link', { name: 'Create a tree' }).getAttribute('href')).toBe(
+      '/admin/trees/new',
+    )
     expect(document.title).toBe('Admin · Example Family Tree')
   })
 
-  it('tells anyone else it is only for the admin', async () => {
-    renderAt('/admin', OWNER)
-    await waitFor(() => {
-      expect(screen.getByText("Only the site's admin can see this page.")).toBeDefined()
-    })
+  it.each([
+    '/admin',
+    '/admin/users',
+    '/admin/users/user-2',
+    '/admin/trees',
+    '/admin/trees/tree-a',
+    '/admin/trees/new',
+  ])('shows anyone else "Page not found" at %s, without asking the admin API', async (path) => {
+    const { api } = renderAt(path, OWNER)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeDefined()
     expect(screen.queryByText(/You look after the site/)).toBeNull()
+    expect(document.title).toBe('Page not found · Example Family Tree')
+    for (const call of [
+      api.fetchAdminUsers,
+      api.fetchAdminUser,
+      api.fetchAdminTrees,
+      api.fetchAdminTree,
+      api.fetchUserDeletion,
+    ]) {
+      expect(call).not.toHaveBeenCalled()
+    }
   })
 })

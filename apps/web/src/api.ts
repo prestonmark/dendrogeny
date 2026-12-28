@@ -1,5 +1,10 @@
 import {
   accountDeletionPlanSchema,
+  adminTreeDetailSchema,
+  adminTreeListSchema,
+  adminTreeSchema,
+  adminUserListSchema,
+  adminUserSchema,
   changesResponseSchema,
   clearJobSchema,
   exportResponseSchema,
@@ -16,6 +21,12 @@ import {
   treeSummarySchema,
   type AccountDeletionPlan,
   type AccountDeletionRequest,
+  type AdminTree,
+  type AdminTreeDetail,
+  type AdminTreeList,
+  type AdminTreeRequest,
+  type AdminUser,
+  type AdminUserList,
   type Change,
   type ChangesResponse,
   type ClearJob,
@@ -91,20 +102,65 @@ export interface Api {
   saveChanges(accessToken: string, treeId: string, changes: Change[]): Promise<ChangesResponse>
   /** The tree's members, with emails, roles and statuses. Owners only (ADR 0012). */
   fetchMembers(accessToken: string, treeId: string): Promise<Member[]>
-  /** Invites someone by email. A failed email is ApiError `email_failed`, with them added. */
-  inviteMember(accessToken: string, treeId: string, invite: InvitationRequest): Promise<Member>
+  /**
+   * Invites someone by email. A failed email is ApiError `email_failed`, with them added. The
+   * member calls go through the owner's routes, or with `'admin'` the admin's (#125).
+   */
+  inviteMember(
+    accessToken: string,
+    treeId: string,
+    invite: InvitationRequest,
+    scope?: MemberScope,
+  ): Promise<Member>
   /** Sends the invitation again to a member who hasn't signed in yet. */
-  resendInvitation(accessToken: string, treeId: string, userId: string): Promise<Member>
-  changeRole(accessToken: string, treeId: string, userId: string, role: Role): Promise<Member>
+  resendInvitation(
+    accessToken: string,
+    treeId: string,
+    userId: string,
+    scope?: MemberScope,
+  ): Promise<Member>
+  changeRole(
+    accessToken: string,
+    treeId: string,
+    userId: string,
+    role: Role,
+    scope?: MemberScope,
+  ): Promise<Member>
   /** Removes a member; their account goes too when they're in no other tree. */
-  removeMember(accessToken: string, treeId: string, userId: string): Promise<void>
+  removeMember(
+    accessToken: string,
+    treeId: string,
+    userId: string,
+    scope?: MemberScope,
+  ): Promise<void>
   /** The caller leaves the tree; their account goes too when they're in no other tree. */
   leaveTree(accessToken: string, treeId: string): Promise<void>
   /** What deleting the caller's account would do to each of their trees (#121). */
   fetchAccountDeletion(accessToken: string): Promise<AccountDeletionPlan>
   /** Deletes the caller's account, with the exact names of the trees that go with it. */
   deleteAccount(accessToken: string, trees: AccountDeletionRequest['trees']): Promise<void>
+
+  // The site admin's calls (ADR 0012, #125).
+  /** One page of accounts; the next page with the cursor the last one gave. */
+  fetchAdminUsers(accessToken: string, cursor?: string): Promise<AdminUserList>
+  fetchAdminUser(accessToken: string, userId: string): Promise<AdminUser>
+  /** One page of trees; the next page with the cursor the last one gave. */
+  fetchAdminTrees(accessToken: string, cursor?: string): Promise<AdminTreeList>
+  fetchAdminTree(accessToken: string, treeId: string): Promise<AdminTreeDetail>
+  /** A tree for an owner by email, who is invited. A failed email is ApiError `email_failed`. */
+  createAdminTree(accessToken: string, request: AdminTreeRequest): Promise<AdminTree>
+  setSignIn(accessToken: string, userId: string, enabled: boolean): Promise<AdminUser>
+  fetchUserDeletion(accessToken: string, userId: string): Promise<AccountDeletionPlan>
+  deleteUser(
+    accessToken: string,
+    userId: string,
+    trees: AccountDeletionRequest['trees'],
+  ): Promise<void>
+  startAdminTreeDeletion(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
 }
+
+/** Whose routes a member call goes through: a tree owner's, or the site admin's. */
+export type MemberScope = 'owner' | 'admin'
 
 const errorBodySchema = z.object({ error: z.string() })
 
@@ -121,6 +177,20 @@ async function errorCode(response: Response): Promise<string | undefined> {
 function treePath(treeId: string, rest: string) {
   return `/api/trees/${encodeURIComponent(treeId)}/${rest}`
 }
+
+/** A member route under the owner's tree routes, or the admin's. */
+function memberPath(scope: MemberScope, treeId: string, rest: string) {
+  const prefix = scope === 'admin' ? '/api/admin/trees' : '/api/trees'
+  return `${prefix}/${encodeURIComponent(treeId)}/${rest}`
+}
+
+/** A list's address, with the cursor for the page after the first. */
+function pagePath(path: string, cursor: string | undefined) {
+  return cursor === undefined ? path : `${path}?cursor=${encodeURIComponent(cursor)}`
+}
+
+const adminUserPath = (userId: string, rest = '') =>
+  `/api/admin/users/${encodeURIComponent(userId)}${rest}`
 
 export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): Api {
   /** Calls the API and checks the answer against the schema. Never logs bodies. */
@@ -256,35 +326,35 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
     fetchMembers: async (accessToken, treeId) =>
       (await call(treePath(treeId, 'members'), accessToken, memberListSchema)).members,
 
-    inviteMember: (accessToken, treeId, invite) =>
-      call(treePath(treeId, 'invitations'), accessToken, memberSchema, {
+    inviteMember: (accessToken, treeId, invite, scope = 'owner') =>
+      call(memberPath(scope, treeId, 'invitations'), accessToken, memberSchema, {
         method: 'POST',
         body: invite,
       }),
 
-    resendInvitation: (accessToken, treeId, userId) =>
+    resendInvitation: (accessToken, treeId, userId, scope = 'owner') =>
       call(
-        treePath(treeId, `members/${encodeURIComponent(userId)}/invitation`),
+        memberPath(scope, treeId, `members/${encodeURIComponent(userId)}/invitation`),
         accessToken,
         memberSchema,
         { method: 'POST' },
       ),
 
-    changeRole: (accessToken, treeId, userId, role) =>
+    changeRole: (accessToken, treeId, userId, role, scope = 'owner') =>
       call(
-        treePath(treeId, `members/${encodeURIComponent(userId)}/role`),
+        memberPath(scope, treeId, `members/${encodeURIComponent(userId)}/role`),
         accessToken,
         memberSchema,
-        {
-          method: 'PUT',
-          body: { role },
-        },
+        { method: 'PUT', body: { role } },
       ),
 
-    removeMember: (accessToken, treeId, userId) =>
-      call(treePath(treeId, `members/${encodeURIComponent(userId)}`), accessToken, z.undefined(), {
-        method: 'DELETE',
-      }),
+    removeMember: (accessToken, treeId, userId, scope = 'owner') =>
+      call(
+        memberPath(scope, treeId, `members/${encodeURIComponent(userId)}`),
+        accessToken,
+        z.undefined(),
+        { method: 'DELETE' },
+      ),
 
     leaveTree: (accessToken, treeId) =>
       call(treePath(treeId, 'membership'), accessToken, z.undefined(), { method: 'DELETE' }),
@@ -294,5 +364,43 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
     deleteAccount: (accessToken, trees) =>
       call('/api/me/deletion', accessToken, z.undefined(), { method: 'POST', body: { trees } }),
+
+    fetchAdminUsers: (accessToken, cursor) =>
+      call(pagePath('/api/admin/users', cursor), accessToken, adminUserListSchema),
+
+    fetchAdminUser: (accessToken, userId) =>
+      call(adminUserPath(userId), accessToken, adminUserSchema),
+
+    fetchAdminTrees: (accessToken, cursor) =>
+      call(pagePath('/api/admin/trees', cursor), accessToken, adminTreeListSchema),
+
+    fetchAdminTree: (accessToken, treeId) =>
+      call(`/api/admin/trees/${encodeURIComponent(treeId)}`, accessToken, adminTreeDetailSchema),
+
+    createAdminTree: (accessToken, request) =>
+      call('/api/admin/trees', accessToken, adminTreeSchema, { method: 'POST', body: request }),
+
+    setSignIn: (accessToken, userId, enabled) =>
+      call(adminUserPath(userId, '/sign-in'), accessToken, adminUserSchema, {
+        method: 'PUT',
+        body: { enabled },
+      }),
+
+    fetchUserDeletion: (accessToken, userId) =>
+      call(adminUserPath(userId, '/deletion'), accessToken, accountDeletionPlanSchema),
+
+    deleteUser: (accessToken, userId, trees) =>
+      call(adminUserPath(userId, '/deletion'), accessToken, z.undefined(), {
+        method: 'POST',
+        body: { trees },
+      }),
+
+    startAdminTreeDeletion: (accessToken, treeId, confirm) =>
+      call(
+        `/api/admin/trees/${encodeURIComponent(treeId)}/deletions`,
+        accessToken,
+        clearJobSchema,
+        { method: 'POST', body: { confirm } },
+      ),
   }
 }

@@ -1,6 +1,6 @@
 import type { Member, Role } from '@dendrogeny/domain'
-import { useQuery } from '@tanstack/react-query'
-import { ApiError } from '../api.ts'
+import { useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import { ApiError, type MemberScope } from '../api.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { SESSION_ENDED } from '../ui.tsx'
 
@@ -41,19 +41,41 @@ export function memberNameFirst(member: Pick<Member, 'email'>): string {
 }
 
 export const NO_LONGER_OWNER = "You're no longer an owner of this tree."
+export const NO_LONGER_ADMIN = "You're no longer the site's admin."
+
+/**
+ * A tree's member list and whose routes change it: its owners', on the Members page (#119),
+ * or the site admin's, on the admin's page for the tree (#125).
+ */
+export interface MemberContext {
+  tree: { treeId: string; name: string }
+  scope: MemberScope
+  /** The query holding the list, read again after each change. */
+  queryKey: QueryKey
+  /** Changes the list held in that query, before it's read again. */
+  update: (queryClient: QueryClient, change: (members: Member[]) => Member[]) => void
+  /** The caller, who can't remove themselves here. */
+  youId: string | undefined
+  /** Whether each member links to their account's page, for the admin. */
+  linkToUser: boolean
+}
 export const INVITATION_LIMIT =
   'This tree has sent 20 invitations today, the most for one day. Try again tomorrow.'
 
 /** Words for a failed member call, by the API's error code, else `otherwise`. */
 export function memberFailure(
   error: unknown,
-  { codes = {}, otherwise }: { codes?: Record<string, string>; otherwise: string },
+  {
+    codes = {},
+    otherwise,
+    scope = 'owner',
+  }: { codes?: Record<string, string>; otherwise: string; scope?: MemberScope },
 ): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return SESSION_ENDED
     const known = error.code === undefined ? undefined : codes[error.code]
     if (known !== undefined) return known
-    if (error.status === 403) return NO_LONGER_OWNER
+    if (error.status === 403) return scope === 'admin' ? NO_LONGER_ADMIN : NO_LONGER_OWNER
   }
   return otherwise
 }
