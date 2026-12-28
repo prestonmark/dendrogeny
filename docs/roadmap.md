@@ -97,7 +97,7 @@ Done when owners manage their members in the app, the system admin looks after a
 - [ ] Members, invitations and the system admin, ADR 0012 (#116)
 - [x] Members API: list, change role, remove and leave (#117)
 - [x] Invitations API: invite by email, resend, and the invitation email (#118)
-- [ ] Members page: invite, change roles, remove and leave (#119)
+- [x] Members page: invite, change roles, remove and leave (#119)
 - [ ] Rename a tree (#120)
 - [ ] Delete my account (#121)
 - [ ] System admin role (#122)

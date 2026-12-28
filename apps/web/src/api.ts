@@ -4,6 +4,8 @@ import {
   exportResponseSchema,
   importJobSchema,
   familySchema,
+  memberListSchema,
+  memberSchema,
   meSchema,
   personLinkSchema,
   personSchema,
@@ -17,9 +19,12 @@ import {
   type Family,
   type ImportJob,
   type ImportUpload,
+  type InvitationRequest,
   type Me,
+  type Member,
   type Person,
   type PersonLink,
+  type Role,
   type Source,
   type StartImportResponse,
   type TreeSummary,
@@ -77,6 +82,17 @@ export interface Api {
   fetchDeletion(accessToken: string, treeId: string, deletionId: string): Promise<ClearJob>
   /** Creates, updates and deletes records, all together or not at all (ADR 0009). */
   saveChanges(accessToken: string, treeId: string, changes: Change[]): Promise<ChangesResponse>
+  /** The tree's members, with emails, roles and statuses. Owners only (ADR 0012). */
+  fetchMembers(accessToken: string, treeId: string): Promise<Member[]>
+  /** Invites someone by email. A failed email is ApiError `email_failed`, with them added. */
+  inviteMember(accessToken: string, treeId: string, invite: InvitationRequest): Promise<Member>
+  /** Sends the invitation again to a member who hasn't signed in yet. */
+  resendInvitation(accessToken: string, treeId: string, userId: string): Promise<Member>
+  changeRole(accessToken: string, treeId: string, userId: string, role: Role): Promise<Member>
+  /** Removes a member; their account goes too when they're in no other tree. */
+  removeMember(accessToken: string, treeId: string, userId: string): Promise<void>
+  /** The caller leaves the tree; their account goes too when they're in no other tree. */
+  leaveTree(accessToken: string, treeId: string): Promise<void>
 }
 
 const errorBodySchema = z.object({ error: z.string() })
@@ -101,7 +117,12 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
     path: string,
     accessToken: string,
     schema: z.ZodType<T>,
-    options: { method?: 'POST' | 'PUT'; body?: unknown; ifNoneMatch?: string; known?: T } = {},
+    options: {
+      method?: 'POST' | 'PUT' | 'DELETE'
+      body?: unknown
+      ifNoneMatch?: string
+      known?: T
+    } = {},
   ): Promise<T> {
     const method = options.method ?? 'GET'
     const label = `${method} ${path}`
@@ -120,7 +141,8 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
       const code = await errorCode(response)
       throw new ApiError(response.status, `${label}: ${String(response.status)}`, code)
     }
-    const body: unknown = await response.json()
+    // A 204 has no body: the schema says whether that's the answer expected.
+    const body: unknown = response.status === 204 ? undefined : await response.json()
     const parsed = schema.safeParse(body)
     if (!parsed.success) throw new ApiError(0, `${label}: unexpected response`)
     return parsed.data
@@ -213,5 +235,41 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         method: 'POST',
         body: { changes },
       }),
+
+    fetchMembers: async (accessToken, treeId) =>
+      (await call(treePath(treeId, 'members'), accessToken, memberListSchema)).members,
+
+    inviteMember: (accessToken, treeId, invite) =>
+      call(treePath(treeId, 'invitations'), accessToken, memberSchema, {
+        method: 'POST',
+        body: invite,
+      }),
+
+    resendInvitation: (accessToken, treeId, userId) =>
+      call(
+        treePath(treeId, `members/${encodeURIComponent(userId)}/invitation`),
+        accessToken,
+        memberSchema,
+        { method: 'POST' },
+      ),
+
+    changeRole: (accessToken, treeId, userId, role) =>
+      call(
+        treePath(treeId, `members/${encodeURIComponent(userId)}/role`),
+        accessToken,
+        memberSchema,
+        {
+          method: 'PUT',
+          body: { role },
+        },
+      ),
+
+    removeMember: (accessToken, treeId, userId) =>
+      call(treePath(treeId, `members/${encodeURIComponent(userId)}`), accessToken, z.undefined(), {
+        method: 'DELETE',
+      }),
+
+    leaveTree: (accessToken, treeId) =>
+      call(treePath(treeId, 'membership'), accessToken, z.undefined(), { method: 'DELETE' }),
   }
 }

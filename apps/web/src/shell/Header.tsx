@@ -1,6 +1,7 @@
 import type { TreeSummary } from '@dendrogeny/domain'
 import { Link } from '@tanstack/react-router'
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { LeaveDialog } from '../members/LeaveTree.tsx'
 import { Footer } from './SignInGate.tsx'
 import { useMe } from './queries.ts'
 import { useServices, useSession } from './services.tsx'
@@ -38,6 +39,7 @@ export function Header({
  */
 function Menu({ tree }: { tree: TreeSummary | undefined }) {
   const [open, setOpen] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const listId = useId()
   const { auth } = useServices()
@@ -95,6 +97,18 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
                 </Link>
               </li>
             )}
+            {tree?.role === 'owner' && (
+              <li>
+                <Link
+                  to="/trees/$treeId/members"
+                  params={{ treeId: tree.treeId }}
+                  onClick={close}
+                  className={menuItem}
+                >
+                  Members
+                </Link>
+              </li>
+            )}
             {ownsATree && (
               <li>
                 <Link to="/trees/new" onClick={close} className={menuItem}>
@@ -107,6 +121,20 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
                 Add a passkey
               </a>
             </li>
+            {tree && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    close()
+                    setLeaving(true)
+                  }}
+                  className={menuItem}
+                >
+                  Leave this tree
+                </button>
+              </li>
+            )}
             <li>
               <button type="button" onClick={signOut} className={menuItem}>
                 Sign out
@@ -114,6 +142,15 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
             </li>
           </ul>
         </nav>
+      )}
+      {tree && leaving && (
+        <LeaveDialog
+          tree={tree}
+          onClose={() => {
+            setLeaving(false)
+            button.current?.focus()
+          }}
+        />
       )}
     </div>
   )

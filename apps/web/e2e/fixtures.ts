@@ -9,6 +9,12 @@ export const API_URL = 'http://127.0.0.1:3101'
 /** The local server's sample tree and its made-up members (apps/api/src/local/seed.ts). */
 export const TREE = { treeId: '00000000-0000-4000-8000-000000000001', name: 'Sample tree' }
 export const USERS = { owner: 'local-owner', editor: 'local-editor', viewer: 'local-viewer' }
+/** The made-up addresses the local server's accounts have (apps/api/src/local/seed.ts). */
+export const EMAILS = {
+  owner: 'owner@example.com',
+  editor: 'editor@example.com',
+  viewer: 'viewer@example.com',
+}
 export type Role = keyof typeof USERS
 
 export const SITE_NAME = TEST_SITE.siteName
@@ -24,6 +30,11 @@ export const SAMPLE_FILE = new URL(
  * `signedIn: false` the test presses Sign in itself. Set once per tab, so signing out lasts.
  */
 export async function signInAs(page: Page, role: Role, { signedIn = true } = {}) {
+  await signInAsUser(page, USERS[role], { signedIn })
+}
+
+/** As signInAs, for any user ID, such as someone invited during the test. */
+export async function signInAsUser(page: Page, userId: string, { signedIn = true } = {}) {
   await page.addInitScript(
     ({ userKey, signedInKey, user, signIn }) => {
       if (sessionStorage.getItem('e2e:prepared') !== null) return
@@ -31,7 +42,7 @@ export async function signInAs(page: Page, role: Role, { signedIn = true } = {})
       sessionStorage.setItem(userKey, user)
       if (signIn) sessionStorage.setItem(signedInKey, '1')
     },
-    { userKey: E2E_USER_KEY, signedInKey: E2E_SIGNED_IN_KEY, user: USERS[role], signIn: signedIn },
+    { userKey: E2E_USER_KEY, signedInKey: E2E_SIGNED_IN_KEY, user: userId, signIn: signedIn },
   )
 }
 

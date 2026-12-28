@@ -388,3 +388,82 @@ describe('tree IDs in paths', () => {
     expect(requestOf(fetchFn).url).toBe('/api/trees/..%2Fme/exports')
   })
 })
+
+describe('members (#119)', () => {
+  const MEMBER = {
+    userId: 'user-2',
+    email: 'birch@example.com',
+    role: 'editor',
+    status: 'invited',
+    invitedAt: '2026-12-27T10:00:00.000Z',
+  }
+
+  it("lists the tree's members", async () => {
+    const fetchFn = fakeFetch(Response.json({ members: [MEMBER] }))
+    expect(await createApi(fetchFn).fetchMembers('token-1', TREE)).toEqual([MEMBER])
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/members`)
+  })
+
+  it('invites by email with a role, and returns the new member', async () => {
+    const fetchFn = fakeFetch(Response.json(MEMBER, { status: 201 }))
+    const invite = { email: 'birch@example.com', role: 'editor' } as const
+    expect(await createApi(fetchFn).inviteMember('token-1', TREE, invite)).toEqual(MEMBER)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/invitations`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"email":"birch@example.com","role":"editor"}')
+  })
+
+  it("fails with the API's error code, such as email_failed", async () => {
+    const fetchFn = fakeFetch(
+      Response.json({ error: 'email_failed', member: MEMBER }, { status: 502 }),
+    )
+    const error: unknown = await createApi(fetchFn)
+      .inviteMember('token-1', TREE, { email: 'birch@example.com', role: 'editor' })
+      .catch((caught: unknown) => caught)
+    expect(error).toMatchObject({ status: 502, code: 'email_failed' })
+  })
+
+  it('sends an invitation again', async () => {
+    const fetchFn = fakeFetch(Response.json(MEMBER))
+    expect(await createApi(fetchFn).resendInvitation('token-1', TREE, 'user/2')).toEqual(MEMBER)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/members/user%2F2/invitation`)
+    expect(init.method).toBe('POST')
+  })
+
+  it("puts a member's new role, and returns them", async () => {
+    const changed = { ...MEMBER, role: 'viewer' }
+    const fetchFn = fakeFetch(Response.json(changed))
+    expect(await createApi(fetchFn).changeRole('token-1', TREE, 'user-2', 'viewer')).toEqual(
+      changed,
+    )
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/members/user-2/role`)
+    expect(init.method).toBe('PUT')
+    expect(init.body).toBe('{"role":"viewer"}')
+  })
+
+  it('removes a member, and leaves a tree, each answered with no content', async () => {
+    const fetchFn = fakeFetch(
+      new Response(null, { status: 204 }),
+      new Response(null, { status: 204 }),
+    )
+    const api = createApi(fetchFn)
+    await api.removeMember('token-1', TREE, 'user-2')
+    await api.leaveTree('token-1', TREE)
+    expect(requestOf(fetchFn, 0).url).toBe(`/api/trees/${TREE}/members/user-2`)
+    expect(requestOf(fetchFn, 0).init.method).toBe('DELETE')
+    expect(requestOf(fetchFn, 1).url).toBe(`/api/trees/${TREE}/membership`)
+    expect(requestOf(fetchFn, 1).init.method).toBe('DELETE')
+    expect(requestOf(fetchFn, 1).init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it("fails a removal with the API's error code, such as last_owner", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'last_owner' }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .leaveTree('token-1', TREE)
+      .catch((caught: unknown) => caught)
+    expect(error).toMatchObject({ status: 409, code: 'last_owner' })
+  })
+})

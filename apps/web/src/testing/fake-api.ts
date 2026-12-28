@@ -29,6 +29,12 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     createTree: vi.fn<Api['createTree']>(overrides.createTree ?? unused),
     startDeletion: vi.fn<Api['startDeletion']>(overrides.startDeletion ?? unused),
     fetchDeletion: vi.fn<Api['fetchDeletion']>(overrides.fetchDeletion ?? unused),
+    fetchMembers: vi.fn<Api['fetchMembers']>(overrides.fetchMembers ?? unused),
+    inviteMember: vi.fn<Api['inviteMember']>(overrides.inviteMember ?? unused),
+    resendInvitation: vi.fn<Api['resendInvitation']>(overrides.resendInvitation ?? unused),
+    changeRole: vi.fn<Api['changeRole']>(overrides.changeRole ?? unused),
+    removeMember: vi.fn<Api['removeMember']>(overrides.removeMember ?? unused),
+    leaveTree: vi.fn<Api['leaveTree']>(overrides.leaveTree ?? unused),
   }
 }
 

@@ -102,7 +102,8 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 
 - Owners invite and manage relatives in the app; `pnpm invite` stays for an environment's first owner and for scripted setups, and stores emails like the API.
 - **Owners see their members' email addresses**, and the admin sees everyone's. The privacy page says so, and who the admin is.
-- Leaving and account deletion close the privacy page's promise without email to the site. Until they arrive (#119, #121), it keeps asking members to email; those issues update the page.
+- Leaving and account deletion close the privacy page's promise without email to the site. Leaving arrived with the Members page (#119): any member chooses Leave this tree from the tree's menu, and the privacy page says so. Until account deletion arrives (#121), the page keeps asking members to email for that.
+- **The web app (#119):** owners manage members on a Members page linked from the tree's menu. A role saves as soon as it's chosen; removing someone and leaving a tree each ask first in a native dialog that says what happens to the account. An owner's Leave dialog checks the member list first, so the last owner is told to make another owner, or the only member to delete the tree, before the API would refuse. Someone leaving their only tree is signed out, since their account has gone.
 - Every API request gains one DynamoDB read for the sign-in check.
 - An account can exist with no trees for a moment after a removal, or for longer if the Cognito call fails; it can see nothing, and the admin's list shows it.
 - Inviting needs the site's SES identity to keep its production access: bounces and complaints count against it. Error alarms are left out of this milestone; AWS emails the account about SES reputation problems, and the security review (#128) checks what's watched.

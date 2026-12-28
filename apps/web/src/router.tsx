@@ -133,6 +133,13 @@ const manageRoute = createRoute({
   component: ManagePage,
 })
 
+const membersRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'members',
+  // Only owners use it, so it loads only when opened (ADR 0010).
+  component: lazyRouteComponent(() => import('./members/MembersPage.tsx'), 'MembersPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   privacyRoute,
   appRoute.addChildren([
@@ -147,6 +154,7 @@ const routeTree = rootRoute.addChildren([
       familyLinksRoute,
       relationshipRoute,
       manageRoute,
+      membersRoute,
     ]),
   ]),
 ])
@@ -169,6 +177,8 @@ declare module '@tanstack/react-router' {
     addedPersonId?: string
     /** The name of the tree just deleted, for the tree list's notice (#109). */
     deletedTreeName?: string
+    /** The name of the tree just left, for the tree list's notice (#119). */
+    leftTreeName?: string
     /** The person just edited, for their page's notice (#90). */
     savedPersonId?: string
     /** The name of the person just deleted, for the tree page's notice (#90). */
