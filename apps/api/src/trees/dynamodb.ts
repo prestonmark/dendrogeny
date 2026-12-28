@@ -2,11 +2,14 @@ import {
   GetCommand,
   ScanCommand,
   TransactWriteCommand,
+  UpdateCommand,
   type GetCommandOutput,
   type ScanCommandOutput,
   type TransactWriteCommandOutput,
+  type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
+import { runningKindOf } from '../clear/dynamodb.ts'
 import { memberItem } from '../members/dynamodb.ts'
 import type { Tree, TreeRepository } from './repository.ts'
 
@@ -15,12 +18,13 @@ export interface TreeDocumentClient {
   send(command: GetCommand): Promise<GetCommandOutput>
   send(command: ScanCommand): Promise<ScanCommandOutput>
   send(command: TransactWriteCommand): Promise<TransactWriteCommandOutput>
+  send(command: UpdateCommand): Promise<UpdateCommandOutput>
 }
 
 export interface DynamoTreeOptions {
   client: TreeDocumentClient
   tableName: string
-  /** The current time, for createdAt; tests pass a fixed one. */
+  /** The current time, for createdAt and to tell a running job's mark from a lapsed one. */
   now?: () => Date
 }
 
@@ -59,6 +63,32 @@ export function createDynamoTreeRepository({
       if (!result.Item) return undefined
       const { name } = treeSchema.parse(result.Item)
       return { treeId, name }
+    },
+
+    async renameTree(treeId, name) {
+      try {
+        await client.send(
+          new UpdateCommand({
+            TableName: tableName,
+            Key: { PK: `TREE#${treeId}`, SK: 'META' },
+            UpdateExpression: 'SET #name = :name',
+            // As other writes do: the tree exists and no job holds it (ADR 0009).
+            ConditionExpression:
+              'attribute_exists(PK) AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)',
+            ExpressionAttributeNames: { '#name': 'name' },
+            ExpressionAttributeValues: { ':name': name, ':nowMs': now().getTime() },
+            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          }),
+        )
+        return 'renamed'
+      } catch (error) {
+        if (!(error instanceof Error) || error.name !== 'ConditionalCheckFailedException') {
+          throw error
+        }
+        const old = (error as { Item?: Record<string, unknown> }).Item
+        if (!old) return 'no_tree'
+        return runningKindOf(old) === 'clear' ? 'clear_running' : 'import_running'
+      }
     },
 
     async createTreeWithOwner(tree: Tree, owner) {

@@ -9,6 +9,7 @@ import {
   meSchema,
   personLinkSchema,
   personSchema,
+  renamedTreeSchema,
   sourceSchema,
   startImportResponseSchema,
   treeSummarySchema,
@@ -24,6 +25,7 @@ import {
   type Member,
   type Person,
   type PersonLink,
+  type RenamedTree,
   type Role,
   type Source,
   type StartImportResponse,
@@ -76,6 +78,8 @@ export interface Api {
   setHomePerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
   /** Creates a tree owned by the caller, who must own one already (ADR 0011). */
   createTree(accessToken: string, name: string): Promise<TreeSummary>
+  /** Renames the tree. Owners only (#120). */
+  renameTree(accessToken: string, treeId: string, name: string): Promise<RenamedTree>
   /** Starts deleting the tree, confirmed with its exact name. */
   startDeletion(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
   /** Follows a deletion, which the person who started it may do after the tree has gone. */
@@ -216,6 +220,12 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
     createTree: (accessToken, name) =>
       call('/api/trees', accessToken, treeSummarySchema, { method: 'POST', body: { name } }),
+
+    renameTree: (accessToken, treeId, name) =>
+      call(treePath(treeId, 'name'), accessToken, renamedTreeSchema, {
+        method: 'PUT',
+        body: { name },
+      }),
 
     startDeletion: (accessToken, treeId, confirm) =>
       call(treePath(treeId, 'deletions'), accessToken, clearJobSchema, {

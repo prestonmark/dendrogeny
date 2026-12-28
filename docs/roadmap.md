@@ -98,7 +98,7 @@ Done when owners manage their members in the app, the system admin looks after a
 - [x] Members API: list, change role, remove and leave (#117)
 - [x] Invitations API: invite by email, resend, and the invitation email (#118)
 - [x] Members page: invite, change roles, remove and leave (#119)
-- [ ] Rename a tree (#120)
+- [x] Rename a tree (#120)
 - [ ] Delete my account (#121)
 - [ ] System admin role (#122)
 - [ ] Admin API: users, trees, creating a tree for a new owner, and managing members (#123)

@@ -47,7 +47,12 @@ export function unusedDependencies(): {
 } {
   const unused = () => Promise.reject(new Error('This test does not use these dependencies'))
   return {
-    trees: { listTreeIds: unused, getTree: unused, createTreeWithOwner: unused },
+    trees: {
+      listTreeIds: unused,
+      getTree: unused,
+      createTreeWithOwner: unused,
+      renameTree: unused,
+    },
     imports: {
       create: unused,
       get: unused,

@@ -467,3 +467,23 @@ describe('members (#119)', () => {
     expect(error).toMatchObject({ status: 409, code: 'last_owner' })
   })
 })
+
+describe('renameTree (#120)', () => {
+  it('puts the new name and returns the tree with it', async () => {
+    const renamed = { treeId: TREE, name: 'Quince family' }
+    const fetchFn = fakeFetch(Response.json(renamed))
+    expect(await createApi(fetchFn).renameTree('token-1', TREE, 'Quince family')).toEqual(renamed)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/name`)
+    expect(init.method).toBe('PUT')
+    expect(init.body).toBe('{"name":"Quince family"}')
+  })
+
+  it("fails with the API's error code, such as a tree busy with an import", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'import_in_progress' }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .renameTree('token-1', TREE, 'Quince family')
+      .catch((caught: unknown) => caught)
+    expect(error).toMatchObject({ status: 409, code: 'import_in_progress' })
+  })
+})

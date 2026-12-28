@@ -4,6 +4,8 @@ import {
   createTreeRequestSchema,
   deleteTreeRequestSchema,
   recordIdSchema,
+  renameTreeRequestSchema,
+  type RenamedTree,
   type TreeSummary,
 } from '@dendrogeny/domain'
 import { Hono, type Context } from 'hono'
@@ -77,6 +79,7 @@ async function readBody<T>(
  *   tree someone owns can't be deleted, so they can always create another.
  * - `GET /trees/:treeId/deletions/:deletionId` follows it: for the owner while the tree
  *   exists, and afterwards for the person who deleted it.
+ * - `PUT /trees/:treeId/name` renames the tree, for an owner (ADR 0012, #120).
  */
 export function treeRoutes(
   { trees, memberships, accounts, clears, starter, now = () => new Date() }: TreeRouteOptions,
@@ -114,6 +117,22 @@ export function treeRoutes(
     log('tree_created', { treeId: tree.treeId })
     const summary: TreeSummary = { ...tree, role: 'owner' }
     return c.json(summary, 201)
+  })
+
+  routes.put('/trees/:treeId/name', auth.requireRole('owner'), limit, async (c) => {
+    const treeId = c.req.param('treeId')
+    const body = await readBody(c, renameTreeRequestSchema)
+    if ('response' in body) return body.response
+
+    const outcome = await trees.renameTree(treeId, body.data.name)
+    if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
+    if (outcome === 'import_running') return c.json({ error: 'import_in_progress' }, 409)
+    if (outcome === 'clear_running') return c.json({ error: 'clear_in_progress' }, 409)
+
+    // The ID only: a tree's name is the family's own text (CLAUDE.md).
+    log('tree_renamed', { treeId, by: c.var.userId })
+    const renamed: RenamedTree = { treeId, name: body.data.name }
+    return c.json(renamed)
   })
 
   routes.post('/trees/:treeId/deletions', auth.requireRole('owner'), limit, async (c) => {

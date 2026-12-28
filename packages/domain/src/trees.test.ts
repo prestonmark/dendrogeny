@@ -4,6 +4,8 @@ import {
   MAX_TREE_NAME_LENGTH,
   createTreeRequestSchema,
   deleteTreeRequestSchema,
+  renamedTreeSchema,
+  renameTreeRequestSchema,
 } from './trees.ts'
 
 // Creating and deleting trees (#109).
@@ -48,5 +50,19 @@ describe('deleteTreeRequestSchema', () => {
 describe('MAX_OWNED_TREES', () => {
   it('is 20', () => {
     expect(MAX_OWNED_TREES).toBe(20)
+  })
+})
+
+describe('renaming a tree (#120)', () => {
+  it("takes a name by the same rules as a new tree's", () => {
+    expect(renameTreeRequestSchema).toBe(createTreeRequestSchema)
+  })
+
+  it('answers with the tree and its new name', () => {
+    expect(renamedTreeSchema.parse({ treeId: 't1', name: 'Quince family' })).toEqual({
+      treeId: 't1',
+      name: 'Quince family',
+    })
+    expect(renamedTreeSchema.safeParse({ treeId: '', name: 'Quince family' }).success).toBe(false)
   })
 })
