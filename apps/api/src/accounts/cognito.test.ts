@@ -137,3 +137,77 @@ describe('finding and creating accounts by email (#118)', () => {
     })
   })
 })
+
+describe('accounts for the admin (#123)', () => {
+  const created = new Date('2026-12-27T10:00:00.000Z')
+  const listed: UserType = { ...user, UserCreateDate: created, Enabled: true }
+
+  /** A client whose ListUsers answers the pages given in turn, recording what it was asked. */
+  function pagingClient(pages: { Users: UserType[]; PaginationToken?: string }[]) {
+    const asked: ListUsersCommand[] = []
+    const client = {
+      send(command: ListUsersCommand) {
+        asked.push(command)
+        return Promise.resolve({ ...pages[asked.length - 1], $metadata: {} })
+      },
+    } as unknown as CognitoAccountClient
+    return { client, asked }
+  }
+
+  it('lists a page of accounts, with the cursor Cognito gives for the next', async () => {
+    const disabled: UserType = {
+      Username: 'other-username',
+      Attributes: [{ Name: 'sub', Value: '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e' }],
+      UserCreateDate: created,
+      Enabled: false,
+    }
+    const { client, asked } = pagingClient([
+      { Users: [listed, disabled], PaginationToken: 'next-page' },
+    ])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.listAccounts({ limit: 2 })).toEqual({
+      accounts: [
+        {
+          userId: USER,
+          email: 'person@example.com',
+          createdAt: '2026-12-27T10:00:00.000Z',
+          enabled: true,
+        },
+        {
+          userId: '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e',
+          createdAt: '2026-12-27T10:00:00.000Z',
+          enabled: false,
+        },
+      ],
+      nextCursor: 'next-page',
+    })
+    expect(asked[0]?.input).toEqual({ UserPoolId: POOL, Limit: 2 })
+  })
+
+  it('asks for the page after the cursor, and gives none after the last', async () => {
+    const { client, asked } = pagingClient([{ Users: [listed] }])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.listAccounts({ limit: 2, cursor: 'next-page' })).not.toHaveProperty(
+      'nextCursor',
+    )
+    expect(asked[0]?.input).toEqual({ UserPoolId: POOL, Limit: 2, PaginationToken: 'next-page' })
+  })
+
+  it('reads one account by its user ID', async () => {
+    const { client } = fakeClient([listed])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.getAccount(USER)).toEqual({
+      userId: USER,
+      email: 'person@example.com',
+      createdAt: '2026-12-27T10:00:00.000Z',
+      enabled: true,
+    })
+  })
+
+  it('finds no account for an ID that is not a Cognito user ID, without asking', async () => {
+    const { client, sent } = fakeClient([listed])
+    const accounts = createCognitoAccountDirectory({ client, userPoolId: POOL })
+    expect(await accounts.getAccount('local-owner')).toBeUndefined()
+    expect(sent).toEqual([])
+  })
+})

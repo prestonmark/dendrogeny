@@ -20,6 +20,24 @@ export interface NewMembership extends Membership {
   joined?: boolean
 }
 
+/** One of a person's memberships as the admin sees it (ADR 0012, #123). */
+export interface UserMembership {
+  treeId: string
+  treeName: string
+  role: Role
+  /** Whether they've signed in since joining it. */
+  joined: boolean
+}
+
+/** Who asks for a change made by someone other than the member: an owner, or the admin. */
+export interface ChangeOptions {
+  /**
+   * The site's admin is asking (ADR 0012). They're no owner of the tree, so the check that the
+   * asker still is one is left out; every other rule holds.
+   */
+  byAdmin?: boolean
+}
+
 /** The change would leave the tree with no owner (409 `last_owner`). */
 export class LastOwnerError extends Error {
   override name = 'LastOwnerError'
@@ -51,6 +69,9 @@ export interface MembershipRepository {
   /** Every tree the user belongs to, with its name and their role, in no particular order. */
   listTreesForUser(userId: string): Promise<TreeSummary[]>
 
+  /** Every membership the user has, with each tree's name, for the admin. */
+  listMembershipsForUser(userId: string): Promise<UserMembership[]>
+
   /** Adds a membership. Fails if the user is already a member of the tree. */
   addMembership(membership: NewMembership): Promise<void>
 
@@ -75,16 +96,27 @@ export interface MembershipRepository {
   /**
    * Gives a member another role, and answers with them; undefined when they aren't a member.
    * Throws LastOwnerError when the tree would have no owner left, and NoLongerOwnerError when
-   * `by`, the owner asking, isn't one any more.
+   * `by`, the owner asking, isn't one any more, unless the admin asks.
    */
-  changeRole(treeId: string, userId: string, role: Role, by: string): Promise<Member | undefined>
+  changeRole(
+    treeId: string,
+    userId: string,
+    role: Role,
+    by: string,
+    options?: ChangeOptions,
+  ): Promise<Member | undefined>
 
   /**
    * Removes a member, with their "This is me" link; false when they weren't one. Throws
    * LastOwnerError and NoLongerOwnerError as changeRole does. `by` is the owner removing
-   * them, or the member themselves when they leave.
+   * them, the member themselves when they leave, or the admin.
    */
-  removeMembership(treeId: string, userId: string, by: string): Promise<boolean>
+  removeMembership(
+    treeId: string,
+    userId: string,
+    by: string,
+    options?: ChangeOptions,
+  ): Promise<boolean>
 
   /** Marks each of the user's memberships joined, the first time they sign in. */
   recordFirstSignIn(userId: string): Promise<void>

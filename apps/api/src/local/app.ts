@@ -60,6 +60,8 @@ export interface LocalAppOptions {
   mailer?: Mailer
   /** The site's name and address, for emails. Defaults to LOCAL_SITE. */
   site?: Site
+  /** How many accounts or trees one page of the admin's lists holds; tests make it small. */
+  adminPageSize?: number
 }
 
 /** The site as the local server names it in emails. */
@@ -75,6 +77,7 @@ export function createLocalApp(
     accounts = createMemoryAccountDirectory(),
     mailer = createMemoryMailer(),
     site = LOCAL_SITE,
+    adminPageSize,
   }: LocalAppOptions = {},
 ) {
   // Links are signed as for S3, with the bucket in the path, at the local server's address.
@@ -112,6 +115,7 @@ export function createLocalApp(
     mailer,
     site,
     getClaims: readTestSignIn,
+    ...(adminPageSize !== undefined && { adminPageSize }),
   })
   app.route(
     `/${LOCAL_TRANSFERS_BUCKET}`,

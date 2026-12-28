@@ -3,6 +3,7 @@ import { Hono, type ErrorHandler } from 'hono'
 import { compress } from 'hono/compress'
 import { accountRoutes } from './accounts/deletion.ts'
 import type { AccountDirectory } from './accounts/directory.ts'
+import { adminRoutes } from './admin/routes.ts'
 import { createAuth, type AuthEnv, type ClaimsReader } from './auth/middleware.ts'
 import { changeRoutes } from './changes/route.ts'
 import type { ClearRepository } from './clear/repository.ts'
@@ -48,6 +49,8 @@ export interface AppDependencies {
   site: Site
   /** How to read the verified token claims; differs between Lambda and a local server. */
   getClaims: ClaimsReader
+  /** How many accounts or trees one page of the admin's lists holds; tests make it small. */
+  adminPageSize?: number
 }
 
 /** Logs only the error type: messages can quote stored data or request values. */
@@ -71,6 +74,7 @@ function apiRoutes({
   mailer,
   site,
   getClaims,
+  adminPageSize,
 }: AppDependencies) {
   const auth = createAuth({ memberships, getClaims })
   const api = new Hono<AuthEnv>()
@@ -128,7 +132,17 @@ function apiRoutes({
   api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))
   api.route('/', linkRoutes(links, auth))
   api.route('/', memberRoutes({ memberships, accounts }, auth))
-  api.route('/', invitationRoutes({ memberships, accounts, trees, mailer, site }, auth))
+  api.route(
+    '/',
+    invitationRoutes(
+      { memberships, accounts, trees, mailer, site },
+      { prefix: '/trees/:treeId', guard: auth.requireRole('owner') },
+    ),
+  )
+  api.route(
+    '/',
+    adminRoutes({ memberships, accounts, trees, mailer, site, pageSize: adminPageSize }),
+  )
 
   return api
 }

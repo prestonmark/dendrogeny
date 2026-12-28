@@ -52,10 +52,18 @@ export function createMemoryMembershipRepository(
   }
 
   /** Checks a change as the DynamoDB repository does. */
-  function check(treeId: string, userId: string, role: Membership['role'] | null, by: string) {
+  function check(
+    treeId: string,
+    userId: string,
+    role: Membership['role'] | null,
+    by: string,
+    byAdmin: boolean,
+  ) {
     const members = data.memberships.filter((membership) => membership.treeId === treeId)
     if (leavesNoOwner(members, { userId, role })) throw new LastOwnerError()
-    if (by !== userId && find(treeId, by)?.role !== 'owner') throw new NoLongerOwnerError()
+    if (!byAdmin && by !== userId && find(treeId, by)?.role !== 'owner') {
+      throw new NoLongerOwnerError()
+    }
   }
 
   return {
@@ -77,6 +85,17 @@ export function createMemoryMembershipRepository(
         return [{ treeId: membership.treeId, name, role: membership.role }]
       })
       return Promise.resolve(trees)
+    },
+
+    listMembershipsForUser(userId) {
+      return Promise.resolve(
+        data.memberships.flatMap((membership) => {
+          const treeName = treeNames.get(membership.treeId)
+          if (membership.userId !== userId || treeName === undefined) return []
+          const { treeId, role, joinedAt } = membership
+          return [{ treeId, treeName, role, joined: joinedAt !== undefined }]
+        }),
+      )
     },
 
     addMembership({ treeId, userId, role, email }: NewMembership) {
@@ -127,11 +146,11 @@ export function createMemoryMembershipRepository(
       return Promise.resolve(invitationCounts.get(today(treeId)) ?? 0)
     },
 
-    changeRole(treeId, userId, role, by) {
+    changeRole(treeId, userId, role, by, options = {}) {
       const membership = find(treeId, userId)
       if (!membership) return Promise.resolve(undefined)
       try {
-        check(treeId, userId, role, by)
+        check(treeId, userId, role, by, options.byAdmin === true)
       } catch (error) {
         return Promise.reject(error as Error)
       }
@@ -139,11 +158,11 @@ export function createMemoryMembershipRepository(
       return Promise.resolve(toMember(membership))
     },
 
-    removeMembership(treeId, userId, by) {
+    removeMembership(treeId, userId, by, options = {}) {
       const membership = find(treeId, userId)
       if (!membership) return Promise.resolve(false)
       try {
-        check(treeId, userId, null, by)
+        check(treeId, userId, null, by, options.byAdmin === true)
       } catch (error) {
         return Promise.reject(error as Error)
       }

@@ -18,8 +18,8 @@ const app = createLocalApp(table)
 const world = await seedWorld(table)
 
 describe('/api/admin', () => {
-  // No admin routes exist yet (#123, #124): the admin passes the check and finds nothing,
-  // and everyone else is stopped before that, so a route added later is covered at once.
+  // A path with no route: the admin passes the check and finds nothing, and everyone else is
+  // stopped before that, so a route added later is covered at once.
   const expected = (caller: (typeof CALLERS)[number]) =>
     caller === 'admin' ? 404 : caller === 'signedOut' ? 401 : 403
 
@@ -28,7 +28,7 @@ describe('/api/admin', () => {
       `answers ${method} from the %s with %i`,
       async (caller, status) => {
         vi.spyOn(console, 'warn').mockImplementation(() => {})
-        const response = await callAs(app, world, caller, '/api/admin/users', { method })
+        const response = await callAs(app, world, caller, '/api/admin/no-such-route', { method })
         expect(response.status).toBe(status)
       },
     )

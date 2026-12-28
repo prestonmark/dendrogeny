@@ -52,6 +52,8 @@ export function unusedDependencies(): {
       getTree: unused,
       createTreeWithOwner: unused,
       renameTree: unused,
+      getTreeInfo: unused,
+      listTrees: unused,
     },
     imports: {
       create: unused,
@@ -71,6 +73,8 @@ export function unusedDependencies(): {
       deleteAccount: unused,
       findByEmail: unused,
       createAccount: unused,
+      listAccounts: unused,
+      getAccount: unused,
     },
     mailer: { send: unused },
     site: { name: 'Unused site', url: 'https://unused.example.com' },

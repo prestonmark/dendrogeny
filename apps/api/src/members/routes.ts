@@ -2,7 +2,9 @@ import { roleChangeRequestSchema, type MemberList } from '@dendrogeny/domain'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { AccountDirectory } from '../accounts/directory.ts'
+import { logAdminAction } from '../admin/log.ts'
 import type { AuthEnv, createAuth } from '../auth/middleware.ts'
+import { pathParam, type MemberAccess } from './access.ts'
 import { LastOwnerError, NoLongerOwnerError, type MembershipRepository } from './repository.ts'
 
 /** The body is `{ "role": "<role>" }`. */
@@ -30,16 +32,84 @@ function log(event: string, fields: Record<string, unknown>) {
  * deleted, and the answer is the same either way, so an owner doesn't learn whether the
  * person belongs to other trees.
  */
-export function memberRoutes(
-  { memberships, accounts }: MemberRouteOptions,
-  auth: ReturnType<typeof createAuth>,
-) {
+export function memberRoutes(options: MemberRouteOptions, auth: ReturnType<typeof createAuth>) {
   const routes = new Hono<AuthEnv>()
+  const { memberships } = options
+  const changes = createMemberChanges(options)
+
+  routes.get('/trees/:treeId/members', auth.requireRole('owner'), async (c) => {
+    const list: MemberList = { members: await memberships.listMembers(pathParam(c, 'treeId')) }
+    return c.json(list)
+  })
+
+  routes.delete('/trees/:treeId/membership', auth.requireRole('viewer'), (c) =>
+    changes.remove(c, pathParam(c, 'treeId'), c.var.userId, false),
+  )
+
+  routes.route(
+    '/',
+    memberChangeRoutes(options, { prefix: '/trees/:treeId', guard: auth.requireRole('owner') }),
+  )
+  return routes
+}
+
+/**
+ * Changing a role and removing someone, for a tree's owners or for the admin (ADR 0012, #123),
+ * under `<prefix>/members/:userId`, with the same rules either way.
+ */
+export function memberChangeRoutes(options: MemberRouteOptions, access: MemberAccess) {
+  const routes = new Hono<AuthEnv>()
+  const changes = createMemberChanges(options)
   const limit = bodyLimit({
     maxSize: MAX_BODY_BYTES,
     onError: (c) => c.json({ error: 'request_too_large' }, 413),
   })
+  const admin = access.admin === true
 
+  routes.put(`${access.prefix}/members/:userId/role`, access.guard, limit, async (c) => {
+    let body: unknown
+    try {
+      body = await c.req.json()
+    } catch {
+      return c.json({ error: 'invalid_request', issues: [{ path: [], code: 'invalid_json' }] }, 400)
+    }
+    const parsed = roleChangeRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((issue) => ({
+        path: issue.path.filter((part) => typeof part !== 'symbol'),
+        code: issue.code,
+      }))
+      return c.json({ error: 'invalid_request', issues }, 400)
+    }
+
+    const treeId = pathParam(c, 'treeId')
+    const userId = pathParam(c, 'userId')
+    try {
+      const member = await options.memberships.changeRole(
+        treeId,
+        userId,
+        parsed.data.role,
+        c.var.userId,
+        { byAdmin: admin },
+      )
+      if (!member) return c.json({ error: 'not_found' }, 404)
+      log('member_role_changed', { treeId, userId, role: member.role, by: c.var.userId })
+      if (admin) logAdminAction(c.var.userId, 'member_role_changed', { treeId, userId })
+      return c.json(member)
+    } catch (error) {
+      return changes.refusal(c, error)
+    }
+  })
+
+  routes.delete(`${access.prefix}/members/:userId`, access.guard, (c) =>
+    changes.remove(c, pathParam(c, 'treeId'), pathParam(c, 'userId'), admin),
+  )
+
+  return routes
+}
+
+/** Removing a member, shared by every route that does it. */
+function createMemberChanges({ memberships, accounts }: MemberRouteOptions) {
   /** Answers for the errors a change can end in, or rethrows anything else. */
   function refusal(c: Context<AuthEnv>, error: unknown): Response {
     if (error instanceof LastOwnerError) return c.json({ error: 'last_owner' }, 409)
@@ -48,15 +118,17 @@ export function memberRoutes(
   }
 
   /** Removes a membership, then the account of someone left in no tree. */
-  async function remove(c: Context<AuthEnv>, treeId: string, userId: string, by: string) {
+  async function remove(c: Context<AuthEnv>, treeId: string, userId: string, admin: boolean) {
+    const by = c.var.userId
     let removed: boolean
     try {
-      removed = await memberships.removeMembership(treeId, userId, by)
+      removed = await memberships.removeMembership(treeId, userId, by, { byAdmin: admin })
     } catch (error) {
       return refusal(c, error)
     }
     if (!removed) return c.json({ error: 'not_found' }, 404)
     log(by === userId ? 'member_left' : 'member_removed', { treeId, userId, by })
+    if (admin) logAdminAction(by, 'member_removed', { treeId, userId })
 
     // The index is read eventually consistently, so the tree just left may still show.
     const remaining = (await memberships.listTreesForUser(userId)).filter(
@@ -81,46 +153,5 @@ export function memberRoutes(
     return c.body(null, 204)
   }
 
-  routes.get('/trees/:treeId/members', auth.requireRole('owner'), async (c) => {
-    const list: MemberList = { members: await memberships.listMembers(c.req.param('treeId')) }
-    return c.json(list)
-  })
-
-  routes.put('/trees/:treeId/members/:userId/role', auth.requireRole('owner'), limit, async (c) => {
-    let body: unknown
-    try {
-      body = await c.req.json()
-    } catch {
-      return c.json({ error: 'invalid_request', issues: [{ path: [], code: 'invalid_json' }] }, 400)
-    }
-    const parsed = roleChangeRequestSchema.safeParse(body)
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map((issue) => ({
-        path: issue.path.filter((part) => typeof part !== 'symbol'),
-        code: issue.code,
-      }))
-      return c.json({ error: 'invalid_request', issues }, 400)
-    }
-
-    const treeId = c.req.param('treeId')
-    const userId = c.req.param('userId')
-    try {
-      const member = await memberships.changeRole(treeId, userId, parsed.data.role, c.var.userId)
-      if (!member) return c.json({ error: 'not_found' }, 404)
-      log('member_role_changed', { treeId, userId, role: member.role, by: c.var.userId })
-      return c.json(member)
-    } catch (error) {
-      return refusal(c, error)
-    }
-  })
-
-  routes.delete('/trees/:treeId/members/:userId', auth.requireRole('owner'), (c) =>
-    remove(c, c.req.param('treeId'), c.req.param('userId'), c.var.userId),
-  )
-
-  routes.delete('/trees/:treeId/membership', auth.requireRole('viewer'), (c) =>
-    remove(c, c.req.param('treeId'), c.var.userId, c.var.userId),
-  )
-
-  return routes
+  return { refusal, remove }
 }

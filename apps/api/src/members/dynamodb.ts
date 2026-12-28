@@ -27,6 +27,7 @@ import {
   InvitationLimitError,
   LastOwnerError,
   NoLongerOwnerError,
+  type ChangeOptions,
   type MembershipRepository,
   type NewMembership,
 } from './repository.ts'
@@ -249,6 +250,19 @@ export function createDynamoMembershipRepository({
       })
     },
 
+    async listMembershipsForUser(userId) {
+      const memberships = await queryMemberships(userId)
+      if (memberships.length === 0) return []
+      const trees = await readTrees(memberships.map((membership) => membership.treeId))
+      // A membership whose tree has gone is left out, as in listTreesForUser.
+      return memberships.flatMap(({ treeId, role, joinedAt }) => {
+        const tree = trees.get(treeId)
+        return tree === undefined
+          ? []
+          : [{ treeId, treeName: tree.name, role, joined: joinedAt !== undefined }]
+      })
+    },
+
     async addMembership(membership) {
       await client.send(
         new PutCommand({
@@ -322,8 +336,8 @@ export function createDynamoMembershipRepository({
       return z.object({ count: z.number() }).safeParse(result.Item).data?.count ?? 0
     },
 
-    async changeRole(treeId, userId, role, by) {
-      const target = await changeMembership(treeId, userId, role, by, (key, current) => ({
+    async changeRole(treeId, userId, role, by, options = {}) {
+      const target = await changeMembership(treeId, userId, role, by, options, (key, current) => ({
         Update: {
           TableName: tableName,
           Key: key,
@@ -336,8 +350,8 @@ export function createDynamoMembershipRepository({
       return target && toMember({ ...target, role })
     },
 
-    async removeMembership(treeId, userId, by) {
-      const target = await changeMembership(treeId, userId, null, by, (key, current) => ({
+    async removeMembership(treeId, userId, by, options = {}) {
+      const target = await changeMembership(treeId, userId, null, by, options, (key, current) => ({
         Delete: {
           TableName: tableName,
           Key: key,
@@ -426,6 +440,7 @@ export function createDynamoMembershipRepository({
     userId: string,
     role: Role | null,
     by: string,
+    { byAdmin = false }: ChangeOptions,
     write: (key: Key, current: Role) => TransactItem,
   ): Promise<MemberItem | undefined> {
     for (let attempt = 1; ; attempt += 1) {
@@ -434,8 +449,9 @@ export function createDynamoMembershipRepository({
       if (!target) return undefined
       if (leavesNoOwner(members, { userId, role })) throw new LastOwnerError()
       const asking = members.find((member) => member.userId === by)
-      // Someone may always leave; anyone else's change needs an owner asking.
-      if (by !== userId && asking?.role !== 'owner') throw new NoLongerOwnerError()
+      // Someone may always leave; anyone else's change needs an owner, or the admin, asking.
+      const ownerAsks = !byAdmin && by !== userId
+      if (ownerAsks && asking?.role !== 'owner') throw new NoLongerOwnerError()
 
       const memberKey = (id: string) => ({ PK: `TREE#${treeId}`, SK: `MEMBER#${id}` })
       const stillOwner = (id: string): TransactItem => ({
@@ -449,7 +465,7 @@ export function createDynamoMembershipRepository({
       })
       const items: TransactItem[] = [write(memberKey(userId), target.role)]
       const checked = new Set([userId])
-      if (by !== userId) {
+      if (ownerAsks) {
         items.push(stillOwner(by))
         checked.add(by)
       }

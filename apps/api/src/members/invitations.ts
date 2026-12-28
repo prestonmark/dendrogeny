@@ -6,11 +6,13 @@ import {
 } from '@dendrogeny/domain'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import type { AccountDirectory } from '../accounts/directory.ts'
-import type { AuthEnv, createAuth } from '../auth/middleware.ts'
+import { findOrCreateAccount, type AccountDirectory } from '../accounts/directory.ts'
+import { logAdminAction } from '../admin/log.ts'
+import type { AuthEnv } from '../auth/middleware.ts'
 import { invitationEmail, type Site } from '../email/invitation.ts'
 import type { Mailer } from '../email/mailer.ts'
 import type { TreeRepository } from '../trees/repository.ts'
+import { pathParam, type MemberAccess } from './access.ts'
 import {
   AlreadyMemberError,
   InvitationLimitError,
@@ -36,20 +38,21 @@ function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<str
 }
 
 /**
- * Inviting people to a tree by email (ADR 0012, #118):
+ * Inviting people to a tree by email (ADR 0012, #118), for its owners under `/trees/:treeId`
+ * and for the admin under `/admin/trees/:treeId` (#123), with the same rules:
  *
- * - `POST /trees/:treeId/invitations` (owner) with `{ email, role }` finds or creates their
- *   account, adds them, and emails them.
- * - `POST /trees/:treeId/members/:userId/invitation` (owner) emails a member who hasn't
- *   signed in yet again.
+ * - `POST <prefix>/invitations` with `{ email, role }` finds or creates their account, adds
+ *   them, and emails them.
+ * - `POST <prefix>/members/:userId/invitation` emails a member who hasn't signed in yet again.
  *
  * Both count against the tree's 20 emails a day. When the email fails, the member stays and
  * the answer is 502 `email_failed` with them, so the owner can send it again.
  */
 export function invitationRoutes(
   { memberships, accounts, trees, mailer, site }: InvitationRouteOptions,
-  auth: ReturnType<typeof createAuth>,
+  access: MemberAccess,
 ) {
+  const admin = access.admin === true
   const routes = new Hono<AuthEnv>()
   const limit = bodyLimit({
     maxSize: MAX_BODY_BYTES,
@@ -84,21 +87,6 @@ export function invitationRoutes(
     return c.json(member, status)
   }
 
-  /** Finds the account for the address, or creates one; `created` says which. */
-  async function accountFor(email: string): Promise<{ userId: string; created: boolean }> {
-    const found = await accounts.findByEmail(email)
-    if (found !== undefined) return { userId: found, created: false }
-    try {
-      return { userId: await accounts.createAccount(email), created: true }
-    } catch (error) {
-      // Created by another request between the lookup and now.
-      if (errorType(error) !== 'UsernameExistsException') throw error
-      const raced = await accounts.findByEmail(email)
-      if (raced === undefined) throw error
-      return { userId: raced, created: false }
-    }
-  }
-
   /** Deletes an account made for an invitation that was then refused. */
   async function undoAccount(userId: string) {
     try {
@@ -109,7 +97,7 @@ export function invitationRoutes(
     }
   }
 
-  routes.post('/trees/:treeId/invitations', auth.requireRole('owner'), limit, async (c) => {
+  routes.post(`${access.prefix}/invitations`, access.guard, limit, async (c) => {
     let body: unknown
     try {
       body = await c.req.json()
@@ -125,7 +113,7 @@ export function invitationRoutes(
       return c.json({ error: 'invalid_request', issues }, 400)
     }
     const { email, role } = parsed.data
-    const treeId = c.req.param('treeId')
+    const treeId = pathParam(c, 'treeId')
 
     // Each refusal comes before an account is created, where it can.
     const existing = await accounts.findByEmail(email)
@@ -140,7 +128,7 @@ export function invitationRoutes(
       return c.json({ error: 'invitation_limit' }, 429)
     }
 
-    const { userId, created } = await accountFor(email)
+    const { userId, created } = await findOrCreateAccount(accounts, email)
     let member: Member
     try {
       member = await memberships.inviteMember({
@@ -159,12 +147,13 @@ export function invitationRoutes(
       throw error
     }
     log('info', 'member_invited', { treeId, userId, role, by: c.var.userId, created })
+    if (admin) logAdminAction(c.var.userId, 'member_invited', { treeId, userId })
     return sendInvitation(c, { treeId, member, email, kind: created ? 'invited' : 'added' }, 201)
   })
 
-  routes.post('/trees/:treeId/members/:userId/invitation', auth.requireRole('owner'), async (c) => {
-    const treeId = c.req.param('treeId')
-    const userId = c.req.param('userId')
+  routes.post(`${access.prefix}/members/:userId/invitation`, access.guard, async (c) => {
+    const treeId = pathParam(c, 'treeId')
+    const userId = pathParam(c, 'userId')
     const member = await memberships.getMember(treeId, userId)
     if (!member) return c.json({ error: 'not_found' }, 404)
     if (member.status === 'joined') return c.json({ error: 'already_joined' }, 409)
@@ -180,6 +169,7 @@ export function invitationRoutes(
       }
       throw error
     }
+    if (admin) logAdminAction(c.var.userId, 'invitation_resent', { treeId, userId })
     return sendInvitation(c, { treeId, member, email, kind: 'invited' }, 200)
   })
 
