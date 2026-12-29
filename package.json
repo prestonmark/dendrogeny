@@ -25,6 +25,7 @@
     "invite": "node apps/api/scripts/invite.ts",
     "admin": "node apps/api/scripts/admin.ts",
     "backfill-accounts": "node apps/api/scripts/backfill-accounts.ts",
+    "restore-test": "node apps/api/scripts/restore-test.ts",
     "gedcom-report": "node packages/gedcom/scripts/report.ts",
     "gedcom-convert": "node packages/gedcom/scripts/convert.ts",
     "check": "pnpm check:family-data && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
