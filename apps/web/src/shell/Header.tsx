@@ -179,9 +179,18 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
   )
 }
 
-/** The page's own content, under the header. */
-export function Main({ children }: { children: ReactNode }) {
-  return <main className="flex w-full flex-1 flex-col gap-6 p-4 sm:p-6">{children}</main>
+/**
+ * The page's own content, under the header: a reading column, or the whole width for the
+ * tree, which is a picture that can be very wide (ADR 0013, #164).
+ */
+export function Main({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  return (
+    <main
+      className={`mx-auto flex w-full flex-1 flex-col gap-6 p-4 sm:p-6 ${wide ? '' : 'max-w-5xl'}`}
+    >
+      {children}
+    </main>
+  )
 }
 
 /** A signed-in page outside any tree, such as the list of trees. */

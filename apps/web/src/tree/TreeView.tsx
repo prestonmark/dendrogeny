@@ -183,29 +183,6 @@ export default function TreeView({
     }
   }, [])
 
-  // The frame fills the window below the controls, and is at least 20rem tall (#161). It's
-  // measured when the window or the page above it changes size, not as the tree moves.
-  const [frameHeight, setFrameHeight] = useState<number | undefined>(undefined)
-  const drawn = layout !== undefined
-  useLayoutEffect(() => {
-    const frame = frameRef.current
-    if (!frame) return
-    const fit = () => {
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-      const top = frame.getBoundingClientRect().top + window.scrollY
-      const height = Math.max(20 * rem, window.innerHeight - top - rem)
-      setFrameHeight((before) => (before === height ? before : height))
-    }
-    fit()
-    window.addEventListener('resize', fit)
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fit)
-    observer?.observe(document.body)
-    return () => {
-      window.removeEventListener('resize', fit)
-      observer?.disconnect()
-    }
-  }, [drawn])
-
   // The view's size: when it changes, the point at its center stays there.
   useLayoutEffect(() => {
     const frame = frameRef.current
@@ -371,8 +348,10 @@ export default function TreeView({
 
   const outline = outlineOf(layout)
 
+  // The tree takes the height left in the page's column, so the controls, the link and the
+  // footer stay on screen; at least 20rem, with the page scrolling on a short window (#164).
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap gap-2">
         <ToolButton
           onClick={() => {
@@ -408,15 +387,14 @@ export default function TreeView({
 
       <div
         ref={frameRef}
-        style={frameHeight === undefined ? undefined : { height: frameHeight }}
-        className="relative h-[70dvh] min-h-80 overflow-hidden rounded-2xl border border-line bg-page"
+        className="relative min-h-80 flex-1 overflow-hidden rounded-2xl border border-line bg-page"
       >
         <svg
           ref={svgRef}
           role="group"
           aria-label={title}
           aria-describedby={instructions}
-          className="block h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
+          className="absolute inset-0 block h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
         >
           <g
             data-viewport=""

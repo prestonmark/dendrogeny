@@ -32,14 +32,14 @@ Members could show more generations but not fewer, and every feature so far has 
 - **The numbers stay in the address** as `up` and `down`, as now, and are left out when they're the view's default.
 - **Later features go in the panel**, not in new buttons above the tree.
 
-### The app uses the whole window (#161)
+### The tree uses the whole window (#161, #164)
 
 Every page in the app sat in a column at most 1024px wide, and the tree's own area was at most 640px tall. On a large screen most of the window stayed empty, and the tree, which can be very wide, was a small box in the middle.
 
-- **The app's pages are as wide as the window**, with the usual small margins: the header, the page itself and the footer. That's every page inside the app, in a tree or not. Form fields keep their own widths, so they don't stretch across the screen.
-- **Standalone text pages keep a reading column**: the help page, the privacy page, sign-in and the goodbye page. Their lines would be hard to read across a wide screen.
-- **The tree fills the window's height** below the controls, at least 20rem tall, so the whole of it is in view without scrolling the page. The frame measures where it starts on the page when the window or the page above it changes size, not as the tree moves. Below it come the link to the person's page and the list of people shown, as now.
-- **On a phone** the tree takes the screen below the controls, and the page scrolls on to what's below.
+- **The header and footer are as wide as the window**, on every page inside the app.
+- **The tree page is as wide as the window**, with the usual small margins. Every other page's body keeps a centered reading column, at most 1024px wide, so forms and lists don't stretch across a wide screen. (#161 first made every page full width; on a wide monitor that spread forms and lists too far, so #164 brought the column back.)
+- **Standalone text pages keep their own, narrower column**: the help page, the privacy page, sign-in and the goodbye page.
+- **The tree takes the height left** in the page after the controls above it, the link and instructions below it, and the footer, so on a computer everything is on screen without scrolling the page. It's plain CSS: the tree's frame grows to fill the page's column (`flex-1`). It's at least 20rem tall, so on a short window, such as some phones, the page scrolls on to what's below.
 - **It opens as now**, centered on the person at the usual size. A bigger window shows more of the tree around them, and resizing keeps the same point in the middle.
 - **Printing is unchanged**: the picture is the whole tree as set up, whatever the window's size.
 

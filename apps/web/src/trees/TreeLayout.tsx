@@ -1,4 +1,4 @@
-import { getRouteApi, Link, Outlet } from '@tanstack/react-router'
+import { getRouteApi, Link, Outlet, useMatch } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { ApiError } from '../api.ts'
 import { HeaderSearch } from '../search/HeaderSearch.tsx'
@@ -18,6 +18,8 @@ const route = getRouteApi('/_app/trees/$treeId')
  */
 export function TreeLayout() {
   const { treeId } = route.useParams()
+  // The tree itself uses the whole width; the tree's other pages keep a reading column.
+  const onTree = useMatch({ from: '/_app/trees/$treeId/', shouldThrow: false }) !== undefined
   const me = useMe()
   const tree = me.data?.trees.find((candidate) => candidate.treeId === treeId)
   const graph = useGraph(treeId, tree !== undefined)
@@ -56,7 +58,7 @@ export function TreeLayout() {
       >
         {graph.data && <HeaderSearch graph={graph.data} treeId={treeId} />}
       </Header>
-      <Main>
+      <Main wide={onTree}>
         {graph.data ? (
           // A failed check in the background keeps showing the copy already loaded.
           <TreeContext.Provider value={{ tree, graph: graph.data }}>
