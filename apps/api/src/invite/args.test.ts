@@ -47,6 +47,7 @@ describe('parseInviteArgs', () => {
     ['an unknown option', [...VALID, '--force']],
     ['a stray argument', [...VALID, 'extra']],
     ['an empty tree name', [...VALID, '--name', '   ']],
+    ['a tree name with a web address (#144)', [...VALID, '--name', 'Tree at example.com']],
     ['a tree ID with unexpected characters', [...VALID, '--tree', 'TREE#1']],
   ])('rejects %s', (_case, args) => {
     expect(() => parseInviteArgs(args)).toThrow(UsageError)

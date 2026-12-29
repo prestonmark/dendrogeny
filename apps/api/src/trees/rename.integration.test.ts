@@ -80,6 +80,7 @@ describe('PUT /api/trees/:treeId/name', () => {
     ['an empty name', { name: '' }],
     ['a blank name', { name: '   ' }],
     ['a name over 100 characters', { name: 'x'.repeat(101) }],
+    ['a name with a web address (#144)', { name: 'Quince family www.example' }],
     ['no name', {}],
     ['anything else', { name: 'Quince family', treeId: randomUUID() }],
     ['something that is not JSON', '{'],

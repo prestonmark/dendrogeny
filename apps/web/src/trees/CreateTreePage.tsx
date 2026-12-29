@@ -1,4 +1,4 @@
-import { createTreeRequestSchema, MAX_TREE_NAME_LENGTH, type Me } from '@dendrogeny/domain'
+import { createTreeRequestSchema, type Me } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
@@ -8,6 +8,7 @@ import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { meKey, useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { Alert, Button, FIELD, LABEL, LINK, SESSION_ENDED, Status } from '../ui.tsx'
+import { treeNameMessage } from './tree-name.ts'
 
 const OWNERS_ONLY = 'Only tree owners can create trees.'
 
@@ -67,11 +68,7 @@ export function CreateTreePage() {
     event.preventDefault()
     const parsed = createTreeRequestSchema.safeParse({ name })
     if (!parsed.success) {
-      setError(
-        name.trim() === ''
-          ? 'Give the tree a name.'
-          : `Keep the name to ${String(MAX_TREE_NAME_LENGTH)} characters or fewer.`,
-      )
+      setError(treeNameMessage(name))
       focusField.current = true
       return
     }

@@ -1,8 +1,9 @@
-import { MAX_TREE_NAME_LENGTH, renameTreeRequestSchema } from '@dendrogeny/domain'
+import { renameTreeRequestSchema } from '@dendrogeny/domain'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
 import { Alert, Button, FIELD, LABEL, SESSION_ENDED, Status } from '../ui.tsx'
+import { treeNameMessage } from '../trees/tree-name.ts'
 
 const REFUSALS: Record<string, string> = {
   import_in_progress: 'An import is running. Wait for it to finish, then rename the tree.',
@@ -75,11 +76,7 @@ export function RenameSection({
     event.preventDefault()
     const parsed = renameTreeRequestSchema.safeParse({ name })
     if (!parsed.success) {
-      setError(
-        name.trim() === ''
-          ? 'Give the tree a name.'
-          : `Keep the name to ${String(MAX_TREE_NAME_LENGTH)} characters or fewer.`,
-      )
+      setError(treeNameMessage(name))
       focusField.current = true
       return
     }

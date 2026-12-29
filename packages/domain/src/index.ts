@@ -222,10 +222,13 @@ export {
   MAX_OWNED_TREES,
   MAX_TREE_NAME_LENGTH,
   createTreeRequestSchema,
+  treeNameProblem,
+  treeNameSchema,
   deleteTreeRequestSchema,
   renamedTreeSchema,
   renameTreeRequestSchema,
   type CreateTreeRequest,
   type DeleteTreeRequest,
   type RenamedTree,
+  type TreeNameProblem,
 } from './trees.ts'

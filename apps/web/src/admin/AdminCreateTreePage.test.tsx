@@ -52,6 +52,13 @@ describe('Create a tree', () => {
       'Keep the name to 100 characters or fewer.',
     ],
     [
+      'a name with a web address (#144)',
+      'https://example.com family',
+      'juniper@example.com',
+      'Tree name',
+      "Tree names can't contain web addresses.",
+    ],
+    [
       'an address that is not one',
       'Juniper Family',
       'juniper',

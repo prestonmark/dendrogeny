@@ -1,4 +1,4 @@
-import { adminTreeRequestSchema, MAX_TREE_NAME_LENGTH } from '@dendrogeny/domain'
+import { adminTreeRequestSchema } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
@@ -7,6 +7,7 @@ import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { Alert, Button, FIELD, LABEL, LINK } from '../ui.tsx'
 import { adminFailure, adminTreesKey, adminUsersKey } from './admin.ts'
+import { treeNameMessage } from '../trees/tree-name.ts'
 
 type Field = 'name' | 'ownerEmail'
 
@@ -77,10 +78,7 @@ export function AdminCreateTreePage() {
       for (const issue of parsed.error.issues) {
         const field = issue.path[0]
         if (field === 'name' && found.name === undefined) {
-          found.name =
-            name.trim() === ''
-              ? 'Give the tree a name.'
-              : `Keep the name to ${String(MAX_TREE_NAME_LENGTH)} characters or fewer.`
+          found.name = treeNameMessage(name)
         }
         if (field === 'ownerEmail') found.ownerEmail = BAD_ADDRESS
       }
