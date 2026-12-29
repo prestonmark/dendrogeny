@@ -345,6 +345,10 @@ describe('POST /api/admin/trees', () => {
   it.each([
     ['something that is not JSON', '{'],
     ['no owner', { name: 'Juniper family' }],
+    [
+      'a name with a web address (#144)',
+      { name: 'Juniper family http://example.com', ownerEmail: 'juniper@example.com' },
+    ],
     ['an owner email that is not one', { name: 'Juniper family', ownerEmail: 'juniper' }],
   ])('refuses %s', async (_case, body) => {
     const { accounts, send } = await setUp()

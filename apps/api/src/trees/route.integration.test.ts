@@ -180,6 +180,7 @@ describe('creating a tree', () => {
   it.each([
     ['a blank name', { name: '   ' }],
     ['a name over 100 characters', { name: 'x'.repeat(101) }],
+    ['a name with a web address (#144)', { name: 'Verify your account at example.com' }],
     ['no name', {}],
     ['anything else', { name: 'Tree', role: 'viewer' }],
   ])('refuses %s, creating nothing', async (_, body) => {

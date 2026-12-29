@@ -127,6 +127,11 @@ describe("renaming the tree on the owner's page", () => {
   it.each([
     ['a blank name', '   ', 'Give the tree a name.'],
     ['a name that is too long', 'x'.repeat(101), 'Keep the name to 100 characters or fewer.'],
+    [
+      'a name with a web address (#144)',
+      'Verify at www.example',
+      "Tree names can't contain web addresses.",
+    ],
   ])('shows %s next to the field, without saving', async (_case, name, message) => {
     const api = renameApi()
     renderAt(MANAGE, api)

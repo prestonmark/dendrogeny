@@ -128,6 +128,11 @@ describe('the page', () => {
   it.each([
     ['a blank name', '   ', 'Give the tree a name.'],
     ['a name over 100 characters', 'x'.repeat(101), 'Keep the name to 100 characters or fewer.'],
+    [
+      'a name with a web address (#144)',
+      'Smith tree: see smith-family.example',
+      "Tree names can't contain web addresses.",
+    ],
   ])(
     'refuses %s next to the field, which takes focus, without creating',
     async (_, name, message) => {

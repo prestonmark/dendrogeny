@@ -1,4 +1,4 @@
-import { MAX_TREE_NAME_LENGTH, roleSchema, type Role } from '@dendrogeny/domain'
+import { MAX_TREE_NAME_LENGTH, roleSchema, treeNameProblem, type Role } from '@dendrogeny/domain'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 
@@ -73,7 +73,9 @@ export function parseInviteArgs(args: string[]): InviteOptions {
 
   if (values.name !== undefined) {
     const name = values.name.trim()
-    if (name.length === 0 || name.length > MAX_TREE_NAME_LENGTH) {
+    const problem = treeNameProblem(name)
+    if (problem === 'web_address') throw new UsageError("--name can't contain a web address")
+    if (problem !== undefined) {
       throw new UsageError(`--name must be 1 to ${String(MAX_TREE_NAME_LENGTH)} characters`)
     }
     options.treeName = name
