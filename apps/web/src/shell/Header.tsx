@@ -24,7 +24,7 @@ export function Header({
 }) {
   return (
     <header className="sticky top-0 z-10 bg-header text-on-header">
-      <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2">
+      <div className="flex items-center gap-2 px-4 py-2 sm:px-6">
         <div className="min-w-0 flex-1 truncate text-lg font-semibold">{brand}</div>
         {children}
         <Menu tree={tree} />
@@ -181,11 +181,7 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
 
 /** The page's own content, under the header. */
 export function Main({ children }: { children: ReactNode }) {
-  return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-6">
-      {children}
-    </main>
-  )
+  return <main className="flex w-full flex-1 flex-col gap-6 p-4 sm:p-6">{children}</main>
 }
 
 /** A signed-in page outside any tree, such as the list of trees. */
@@ -204,7 +200,7 @@ export function SitePage({ children }: { children: ReactNode }) {
         }
       />
       <Main>{children}</Main>
-      <div className="mx-auto w-full max-w-5xl px-4 pb-4 sm:px-6">
+      <div className="w-full px-4 pb-4 sm:px-6">
         <Footer />
       </div>
     </div>

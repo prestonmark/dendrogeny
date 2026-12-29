@@ -77,6 +77,7 @@ What shapes it:
 ### Tree view
 
 - **Our own layout, as pure functions** (#84), not `d3-hierarchy`, which the project's first plan named. An hourglass of ancestors and descendants, with partners beside each person, several partner families, children in more than one family, and cousins who married, isn't one hierarchy. Pure functions with no React or DOM can be tested on their own, as the domain code is. They return boxes and connectors with positions. Several partners are ordered by marriage year, then file order, so the graph gives each family its marriage `year` and lists families in file order (by the number in their GEDCOM ID, then those added since).
+- **Its size and controls** are in ADR 0013: the tree fills the window (#161), and its controls are in an Options panel (#160).
 - **React draws it in SVG.** At 3 generations up and 2 down there are tens of boxes, or a few hundred with "more generations", which SVG handles well and keeps sharp at any zoom.
 - **[d3-zoom](https://d3js.org/d3-zoom) handles gestures only**: pinch, drag, wheel and double-tap, which are fiddly to get right on touch screens. It reports a transform; React applies it. On-screen buttons zoom and recenter too.
 - **Keyboard:** the focused person's box is the one tab stop in the tree. Arrow keys move to a parent, child or partner, and Enter opens the person page. A visually hidden outline of the people shown, as nested lists, gives screen readers the same information.

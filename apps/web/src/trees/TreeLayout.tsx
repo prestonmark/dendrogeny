@@ -68,7 +68,7 @@ export function TreeLayout() {
           <Status>Loading the tree…</Status>
         )}
       </Main>
-      <div className="mx-auto w-full max-w-5xl px-4 pb-4 sm:px-6">
+      <div className="w-full px-4 pb-4 sm:px-6">
         <Footer />
       </div>
     </div>
