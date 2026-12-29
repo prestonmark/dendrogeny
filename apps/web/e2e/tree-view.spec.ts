@@ -178,7 +178,10 @@ test('a member prints the tree and saves it as an image (#93)', async ({ page },
   })
 })
 
-test('the tree uses the whole window (#161)', async ({ page, isMobile }) => {
+test('the tree uses the whole window, with everything else still on screen (#161)', async ({
+  page,
+  isMobile,
+}) => {
   // A widescreen monitor, full screen. The phone keeps its own size.
   if (!isMobile) await page.setViewportSize({ width: 1920, height: 1080 })
   await signInAs(page, 'viewer')
@@ -188,14 +191,36 @@ test('the tree uses the whole window (#161)', async ({ page, isMobile }) => {
   const window = page.viewportSize()
   if (!window) throw new Error('No viewport')
 
-  await test.step('it reaches across the window, and down to its bottom', async () => {
+  await test.step('it reaches across the window', async () => {
     const frame = await tree.boundingBox()
     if (!frame) throw new Error('The tree is not drawn')
     expect(frame.width).toBeGreaterThan(window.width - 64)
-    expect(frame.y + frame.height).toBeGreaterThan(window.height - 40)
-    expect(frame.y + frame.height).toBeLessThanOrEqual(window.height)
     await expectAccessible(page)
   })
+
+  if (isMobile) {
+    await test.step('on a phone it keeps a useful height, and the page scrolls on', async () => {
+      const frame = await tree.boundingBox()
+      if (!frame) throw new Error('The tree is not drawn')
+      expect(frame.height).toBeGreaterThanOrEqual(320)
+    })
+  } else {
+    await test.step('it fills the height left, with the link and footer still on screen', async () => {
+      const frame = await tree.boundingBox()
+      if (!frame) throw new Error('The tree is not drawn')
+      expect(frame.height).toBeGreaterThan(window.height / 2)
+      await expect(
+        page.getByRole('link', { name: "Open Abel Quillfeather's page" }),
+      ).toBeInViewport()
+      await expect(
+        page.getByRole('contentinfo').getByRole('link', { name: 'Help' }),
+      ).toBeInViewport()
+      const scrolls = await page.evaluate(
+        () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      )
+      expect(scrolls).toBe(false)
+    })
+  }
 
   await test.step('it opens with the person in the middle', async () => {
     const frame = await tree.boundingBox()
@@ -211,12 +236,15 @@ test('the tree uses the whole window (#161)', async ({ page, isMobile }) => {
     expect(menu.x + menu.width).toBeGreaterThan(window.width - 64)
   })
 
-  await test.step("a person's page uses the whole window as well", async () => {
+  await test.step("a person's page keeps a reading column, under a full-width header", async () => {
     await page.getByRole('link', { name: "Open Abel Quillfeather's page" }).click()
     await expect(heading(page, 'Abel Quillfeather')).toBeVisible()
     const main = await page.getByRole('main').boundingBox()
     if (!main) throw new Error('No main content')
-    expect(main.width).toBeGreaterThan(window.width - 64)
+    expect(main.width).toBeLessThanOrEqual(1024)
+    const menu = await page.getByRole('button', { name: 'Menu' }).boundingBox()
+    if (!menu) throw new Error('No menu')
+    expect(menu.x + menu.width).toBeGreaterThan(window.width - 64)
     await expectAccessible(page)
   })
 })
