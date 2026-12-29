@@ -94,7 +94,7 @@ Editing sources and citations comes after this milestone. Change history and pho
 
 Done when owners manage their members in the app, the system admin looks after accounts and trees without seeing family data, a restore from backup has been tested, the security review's findings are dealt with, and the first relatives have been invited. The design is in ADR 0012.
 
-- [ ] Members, invitations and the system admin, ADR 0012 (#116)
+- [x] Members, invitations and the system admin, ADR 0012 (#116)
 - [x] Members API: list, change role, remove and leave (#117)
 - [x] Invitations API: invite by email, resend, and the invitation email (#118)
 - [x] Members page: invite, change roles, remove and leave (#119)
@@ -106,10 +106,21 @@ Done when owners manage their members in the app, the system admin looks after a
 - [x] Admin pages (#125)
 - [x] Getting-started help page (#126)
 - [x] Tested restore from backup (#127)
-- [ ] Security review before launch (#128)
+- [x] Security review before launch (#128)
 - [x] Draw children from their parents' couple, after the first relatives' feedback (#154)
 - [ ] Launch checklist: open prod to relatives (#129)
 
 Error alarms are left out for now; the monthly budget alerts stay, and the security review checks what's watched.
+
+### 6. Tree views
+
+Done when members can switch between the whole family around a person and the hourglass, the tree opens on the whole family, members can show fewer generations as well as more, and the tree uses the whole window. The first relatives asked for brothers and sisters, aunts and uncles, and cousins, which the hourglass leaves out. The design is in ADR 0013.
+
+- [x] Tree views, ADR 0013 (#155)
+- [ ] View switcher (#156)
+- [ ] Tree options: fewer generations, and an options panel (#160)
+- [ ] Use the whole window for the tree (#161)
+- [ ] Whole family layout (#157)
+- [ ] Whole family drawing (#158)
 
 **Likely next:** photos and documents, then change history and suggested edits from relatives.

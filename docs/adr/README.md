@@ -16,6 +16,7 @@ Short records of significant decisions: the context, what was decided, and the c
 | [0010](0010-web-app-structure.md)                        | Web app structure                                     | Accepted |
 | [0011](0011-creating-and-deleting-trees.md)              | Creating and deleting trees                           | Accepted |
 | [0012](0012-members-invitations-and-the-system-admin.md) | Members, invitations and the system admin             | Accepted |
+| [0013](0013-tree-views.md)                               | Tree views                                            | Accepted |
 
 ## Template
 
