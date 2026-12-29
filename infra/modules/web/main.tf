@@ -133,6 +133,41 @@ resource "aws_cloudfront_response_headers_policy" "security" {
       override        = true
     }
   }
+
+  custom_headers_config {
+    # Turns off browser features the app never uses. Passkey permissions are left alone:
+    # passkeys run on Cognito's pages, which this policy doesn't reach.
+    items {
+      header = "Permissions-Policy"
+      value = join(", ", [for feature in [
+        "accelerometer",
+        "browsing-topics",
+        "camera",
+        "display-capture",
+        "fullscreen",
+        "geolocation",
+        "gyroscope",
+        "hid",
+        "magnetometer",
+        "microphone",
+        "midi",
+        "payment",
+        "picture-in-picture",
+        "screen-wake-lock",
+        "serial",
+        "usb",
+        "xr-spatial-tracking",
+      ] : "${feature}=()"])
+      override = true
+    }
+
+    # The app opens no pop-ups: sign-in moves the whole page to Cognito and back.
+    items {
+      header   = "Cross-Origin-Opener-Policy"
+      value    = "same-origin"
+      override = true
+    }
+  }
 }
 
 # Honours the Cache-Control headers set on upload: no-cache for index.html and config.json,

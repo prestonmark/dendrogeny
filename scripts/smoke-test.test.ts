@@ -10,6 +10,8 @@ const GOOD_HEADERS = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin',
 }
 
 type Route = () => Response
@@ -57,6 +59,24 @@ describe('runSmokeTests', () => {
         ok: false,
         detail: 'missing or unexpected headers: content-security-policy',
       },
+    ])
+  })
+
+  // Added with the security review (#128, #146).
+  it.each([
+    ['permissions-policy', undefined],
+    ['permissions-policy', 'camera=*'],
+    ['cross-origin-opener-policy', undefined],
+    ['cross-origin-opener-policy', 'unsafe-none'],
+  ])('fails when %s is %s', async (header, value) => {
+    const headers = new Headers(GOOD_HEADERS)
+    if (value === undefined) headers.delete(header)
+    else headers.set(header, value)
+    const failed = await failures(
+      fakeSite({ 'https://dev.example.com/': () => new Response(APP_PAGE, { headers }) }),
+    )
+    expect(failed.map((result) => result.detail)).toEqual([
+      `missing or unexpected headers: ${header}`,
     ])
   })
 

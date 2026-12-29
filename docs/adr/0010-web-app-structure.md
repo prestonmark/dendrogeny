@@ -158,6 +158,17 @@ The site admin's pages (#125, ADR 0012) sit under `/admin`.
 - **An account's page** turns sign-in off after asking in a dialog, or on at once. Deleting lists the trees the account leaves, asks for the exact name of each tree deleted with it and for their email, in any case, or the user ID of an account without one. The last owner of a tree with other members gets links to those trees instead. The admin's own account shows neither.
 - **Creating a tree** opens its page with a notice. If the invitation email fails, the tree stays and the page says to resend from its page.
 
+### Security headers
+
+CloudFront adds the same headers to every page and API response, from one response headers policy in `infra/modules/web`:
+
+- **Content-Security-Policy**: scripts, styles, fonts and images come only from the site itself. Requests go only to the site, Cognito's token endpoint and the transfers bucket. No other site can frame the app.
+- **Strict-Transport-Security** for two years, **X-Content-Type-Options: nosniff**, **X-Frame-Options: DENY** and **Referrer-Policy: strict-origin-when-cross-origin**.
+- **Permissions-Policy** turns off browser features the app never uses, such as the camera, microphone, location, payments and USB (#146). Passkey permissions are left alone, since passkeys run on Cognito's pages.
+- **Cross-Origin-Opener-Policy: same-origin** (#146). The app opens no pop-ups: sign-in moves the whole page to Cognito and back.
+
+The smoke test after each deploy checks every one of them on the home page.
+
 ### Tests
 
 - **Unit and component tests** run in Vitest with Testing Library and the fake API in `apps/web/src/testing`, as now. Routes are tested with the router's memory history.
