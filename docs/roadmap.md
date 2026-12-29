@@ -90,7 +90,7 @@ Done when members can explore the tree on a phone or a computer, and owners and 
 
 Editing sources and citations comes after this milestone. Change history and photos come later, and member management is in Milestone 5.
 
-### 5. Launch to relatives
+### 5. Launch to relatives (done)
 
 Done when owners manage their members in the app, the system admin looks after accounts and trees without seeing family data, a restore from backup has been tested, the security review's findings are dealt with, and the first relatives have been invited. The design is in ADR 0012.
 
@@ -108,9 +108,11 @@ Done when owners manage their members in the app, the system admin looks after a
 - [x] Tested restore from backup (#127)
 - [x] Security review before launch (#128)
 - [x] Draw children from their parents' couple, after the first relatives' feedback (#154)
-- [ ] Launch checklist: open prod to relatives (#129)
+- [x] Launch checklist: open prod to relatives (#129)
 
 Error alarms are left out for now; the monthly budget alerts stay, and the security review checks what's watched.
+
+Prod is open, and the first relatives are using it. Their feedback led to Milestone 6. Inviting everyone else waits for more work.
 
 ### 6. Tree views (done)
 
