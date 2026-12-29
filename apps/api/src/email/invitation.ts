@@ -65,19 +65,24 @@ export function invitationEmail({ kind, treeName, role, site }: InvitationEmailO
   const roleLine = `As ${ARTICLES[role]}, you can ${ROLE_LINES[role]}`
   const signIn = (address: string) =>
     `To sign in, go to ${address} and enter this email address. We'll send you a code to type in: there's no password. If this is a Google address, you can sign in with Google instead.`
+  const guide = (address: string) => `There's a short guide to getting started at ${address}.`
   const ignore = "If you weren't expecting this email, you can ignore it."
+  // The help page (#126), whether or not the site's address ends with a slash.
+  const helpUrl = new URL('/help', site.url).href
 
   const text = [
     'Hello,',
     opening(tree, siteName),
     roleLine,
     signIn(site.url),
+    guide(helpUrl),
     ignore,
     siteName,
   ].join('\n\n')
 
   const url = escapeHtml(site.url)
   const link = `<a href="${url}">${url}</a>`
+  const help = escapeHtml(helpUrl)
   const html = [
     '<!DOCTYPE html>',
     '<html lang="en">',
@@ -88,6 +93,7 @@ export function invitationEmail({ kind, treeName, role, site }: InvitationEmailO
       opening(`<strong>${escapeHtml(tree)}</strong>`, escapeHtml(siteName)),
       escapeHtml(roleLine),
       signIn(link),
+      guide(`<a href="${help}">${help}</a>`),
       escapeHtml(ignore),
       escapeHtml(siteName),
     ].map((paragraph) => `<p>${paragraph}</p>`),

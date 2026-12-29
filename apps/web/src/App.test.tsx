@@ -124,6 +124,12 @@ describe('signed out', () => {
     expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
   })
 
+  it('links to the help page (#126)', async () => {
+    renderApp({ auth: fakeAuth() })
+    await screen.findByRole('button', { name: 'Sign in' })
+    expect(screen.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help')
+  })
+
   it('shows the welcome at any address, and remembers it for after signing in', async () => {
     const path = `/trees/tree-a/people/${CHILD}`
     const { auth, api, sessionStore } = renderApp({ path, auth: fakeAuth() })
@@ -196,6 +202,100 @@ describe('the privacy policy', () => {
     expect(
       (await screen.findByRole('link', { name: `Back to ${SITE}` })).getAttribute('href'),
     ).toBe('/')
+  })
+})
+
+describe('the help page (#126)', () => {
+  const helpHeading = () => pageHeading(`Getting started with ${SITE}`)
+
+  it('shows without signing in or calling the API', async () => {
+    const { auth, api } = renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(auth.getUser).not.toHaveBeenCalled()
+    expect(auth.completeSignIn).not.toHaveBeenCalled()
+    expect(api.fetchMe).not.toHaveBeenCalled()
+    expect(document.title).toBe(`Help · ${SITE}`)
+  })
+
+  it('has a short section for each thing a new member does, in order', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual([
+      'Signing in',
+      'Finding yourself',
+      'Reading the tree',
+      'Searching',
+      'How are we related?',
+      'Printing and saving',
+      'Adding relatives',
+      'Looking after a tree',
+      'Questions',
+    ])
+  })
+
+  it('says how to sign in: a code by email, Google, and adding a passkey', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(screen.getByText(/We email you a code to type in: there's no password/)).toBeDefined()
+    expect(screen.getByText(/sign in with Google instead/)).toBeDefined()
+    expect(screen.getByText(/choose Add a passkey from the menu/)).toBeDefined()
+  })
+
+  it('says how to find yourself and say This is me', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(
+      screen.getByText(/Search for your name, open your page and choose This is me/),
+    ).toBeDefined()
+  })
+
+  it('explains the lines, with a key that names each kind in words', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    const key = screen.getByRole('list', { name: 'Kinds of line' })
+    expect(
+      within(key)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Solid: a birth parent',
+      'Dashed: adopted or foster',
+      'Dotted: step, other, or not recorded',
+    ])
+    expect(screen.getByText(/Tap someone to center the tree on them/)).toBeDefined()
+    expect(screen.getByText(/More generations above/)).toBeDefined()
+  })
+
+  it('names the buttons for search, relationships, printing and adding relatives', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    for (const words of [
+      /Search people box/,
+      /choose How are we related\?/,
+      /Print or Save as image/,
+      /Add a parent, Add a partner, Add a child or Add a brother or sister/,
+      /Family links/,
+    ]) {
+      expect(screen.getByText(words)).toBeDefined()
+    }
+  })
+
+  it('points owners to Manage this tree, without explaining its tools', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(screen.getByText(/choose Manage this tree from the menu/)).toBeDefined()
+  })
+
+  it('links to the contact address, the privacy policy and back to the home page', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(screen.getByRole('link', { name: CONTACT }).getAttribute('href')).toBe(
+      `mailto:${CONTACT}`,
+    )
+    expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
+    expect(screen.getByRole('link', { name: `Back to ${SITE}` }).getAttribute('href')).toBe('/')
   })
 })
 
@@ -296,6 +396,14 @@ describe("a tree's header and menu", () => {
       PASSKEY_URL,
     )
     expect(within(menu).getByRole('button', { name: 'Sign out' })).toBeDefined()
+  })
+
+  it('links to the help page (#126)', async () => {
+    renderApp({ path: '/trees/tree-b', api: treeApi({ me: [ONE_TREE] }) })
+    await pageHeading('Family tree')
+    expect(within(openMenu()).getByRole('link', { name: 'Help' }).getAttribute('href')).toBe(
+      '/help',
+    )
   })
 
   it("doesn't offer Manage to a viewer, or Your trees to someone with one tree", async () => {

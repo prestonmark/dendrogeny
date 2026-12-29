@@ -133,6 +133,11 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
                 Add a passkey
               </a>
             </li>
+            <li>
+              <Link to="/help" onClick={close} className={menuItem}>
+                Help
+              </Link>
+            </li>
             {tree && (
               <li>
                 <button

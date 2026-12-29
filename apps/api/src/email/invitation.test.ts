@@ -53,6 +53,18 @@ describe('invitationEmail', () => {
     expect(email().html).toContain(`href="${SITE.url}"`)
   })
 
+  it('points to the getting-started help page (#126)', () => {
+    const { text, html } = email()
+    expect(text).toContain(`There's a short guide to getting started at ${SITE.url}/help.`)
+    expect(html).toContain(`<a href="${SITE.url}/help">${SITE.url}/help</a>`)
+  })
+
+  it('makes one help address whether or not the site address ends with a slash', () => {
+    const { text } = email({ site: { ...SITE, url: `${SITE.url}/` } })
+    expect(text).toContain(`${SITE.url}/help.`)
+    expect(text).not.toContain('//help')
+  })
+
   it("escapes the tree's name in the HTML part, the only text an owner chooses", () => {
     const { html, text } = email({ treeName: '<a href="https://bad.example">Win</a> & co' })
     expect(html).not.toContain('<a href="https://bad.example">')
