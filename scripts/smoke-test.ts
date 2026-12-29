@@ -19,6 +19,8 @@ const SECURITY_HEADERS: Record<string, RegExp> = {
   'x-content-type-options': /^nosniff$/,
   'x-frame-options': /^deny$/i,
   'referrer-policy': /^strict-origin-when-cross-origin$/,
+  'permissions-policy': /^(?=.*\bcamera=\(\))(?=.*\bmicrophone=\(\))(?=.*\bgeolocation=\(\))/,
+  'cross-origin-opener-policy': /^same-origin$/,
 }
 
 /** A path no file exists for: the app's router should get it. */
