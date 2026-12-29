@@ -54,17 +54,47 @@ export interface MissingParentBox extends Placed {
 
 export type LayoutBox = PersonBox | MissingParentBox
 
-export type Connector =
-  | { kind: 'partners'; familyId: string; from: string; to: string }
-  | {
-      kind: 'child'
-      /** Absent for a missing parent of someone with no parent family. */
-      familyId?: string
-      parent: string
-      child: string
-      /** The child's relationship to this parent; unknown for a missing parent. */
-      relationship: ChildRelationship
-    }
+/** The line between two partners, or between the placeholders for parents not recorded. */
+export interface PartnersConnector {
+  kind: 'partners'
+  /** Absent for the placeholders of someone with no parent family. */
+  familyId?: string
+  /** The person whose partner this is, or the first parent. */
+  from: string
+  to: string
+  /**
+   * For partners with others between them in the row: how far below the boxes the line runs,
+   * 1 nearest. Absent for a straight line between them.
+   */
+  below?: number
+}
+
+/** A child, and how they are linked to each parent of the family, in the parents' order. */
+export interface ChildOfFamily {
+  key: string
+  /** Unknown for a placeholder. */
+  relationships: ChildRelationship[]
+}
+
+/**
+ * A family's line to its children (#154): it drops from the middle of the parents' line, or
+ * from a lone parent's box, to a bar over the children, and each child hangs from the bar.
+ */
+export interface ChildrenConnector {
+  kind: 'children'
+  /** Absent for the placeholders of someone with no parent family. */
+  familyId?: string
+  /** One or two parents' boxes, left to right. */
+  parents: string[]
+  /** Where the line drops, in box widths: between two parents, or at a lone parent. */
+  x: number
+  /** The parents' line runs below the boxes this far, as on their partners connector. */
+  below?: number
+  /** Left to right. */
+  children: ChildOfFamily[]
+}
+
+export type Connector = PartnersConnector | ChildrenConnector
 
 /** Someone who is a child in several families: the one shown above them, and the others. */
 export interface ParentChoice {
@@ -142,6 +172,8 @@ interface UpNode {
   /** Undefined for a missing parent. */
   personId: string | undefined
   familyId: string | undefined
+  /** How this person is linked to the parents above them, by parent's person ID. */
+  relationships: ChildOf['relationships']
   childKey: string | undefined
   parents: UpNode[]
   width: number
@@ -150,19 +182,34 @@ interface UpNode {
 
 // --- Descendants: each person with their partners, and each family's children below. ---
 
+/*
+ * A descendant's block holds them, their partners and every family's children below (#154).
+ * With two or more partners, the first sits on the left and the rest on the right, in order;
+ * with one, on the right. Families' children sit in the same order: the left partner's, then
+ * those with only this person recorded as a parent, then each right partner's. Each family's
+ * line drops between the person and that partner, or from the person's own box, to a point
+ * over that family's own children, so families' lines never run along the same stretch.
+ */
+
 interface DownFamily {
   family: TreeGraphFamily
-  partner: { personId: string; key: string } | undefined
+  partner: { personId: string; key: string; x: number; below?: number } | undefined
   children: DownNode[]
+  /** Each child's links to the person and to the partner. */
+  links: { person: ChildRelationship; partner: ChildRelationship }[]
+  /** Where the family's children start, and where its line drops, from the block's left. */
+  childrenLeft: number
+  drop: number
 }
 
 interface DownNode {
   key: string
   personId: string
+  /** In the order their boxes and children are placed, left to right. */
   families: DownFamily[]
+  /** The person's own position, from the block's left. */
+  x: number
   width: number
-  coupleWidth: number
-  childrenWidth: number
 }
 
 /** The layout around `focusId`, or undefined when the tree has no such person. */
@@ -206,6 +253,7 @@ export function layoutTree(
       key,
       personId,
       familyId: undefined,
+      relationships: undefined,
       childKey: undefined,
       parents: [],
       width: 1,
@@ -217,6 +265,7 @@ export function layoutTree(
       key: `m:${key}.${String(slot)}`,
       personId: undefined,
       familyId: above?.family.id,
+      relationships: undefined,
       childKey: key,
       parents: [],
       width: 1,
@@ -230,29 +279,8 @@ export function layoutTree(
         : buildUp(parent, `a:${key}.${String(slot)}`, depth + 1)
     })
     node.familyId = above?.family.id
+    node.relationships = above?.relationships
     node.width = node.parents.reduce((sum, parent) => sum + parent.width, 0)
-
-    for (const parent of node.parents) {
-      connectors.push({
-        kind: 'child',
-        ...(above && { familyId: above.family.id }),
-        parent: parent.key,
-        child: key,
-        relationship:
-          parent.personId === undefined
-            ? 'unknown'
-            : (above?.relationships?.[parent.personId] ?? 'birth'),
-      })
-    }
-    const [first, second] = node.parents
-    if (above && first?.personId !== undefined && second?.personId !== undefined) {
-      connectors.push({
-        kind: 'partners',
-        familyId: above.family.id,
-        from: first.key,
-        to: second.key,
-      })
-    }
     return node
   }
 
@@ -272,6 +300,28 @@ export function layoutTree(
   }
 
   function emitUp(node: UpNode, generation: number, shift: number): void {
+    const [first, second] = node.parents
+    if (first && second) {
+      // Both parents, or their placeholders, are joined, and one line drops to the child.
+      const familyId = node.familyId === undefined ? {} : { familyId: node.familyId }
+      connectors.push({ kind: 'partners', ...familyId, from: first.key, to: second.key })
+      connectors.push({
+        kind: 'children',
+        ...familyId,
+        parents: [first.key, second.key],
+        x: node.x - shift,
+        children: [
+          {
+            key: node.key,
+            relationships: node.parents.map((parent) =>
+              parent.personId === undefined
+                ? 'unknown'
+                : (node.relationships?.[parent.personId] ?? 'birth'),
+            ),
+          },
+        ],
+      })
+    }
     for (const parent of node.parents) {
       const x = parent.x - shift
       if (parent.personId === undefined) {
@@ -298,76 +348,145 @@ export function layoutTree(
   }
 
   function buildDown(personId: string, key: string, generation: number): DownNode {
-    const node: DownNode = {
-      key,
-      personId,
-      families: [],
-      width: 1,
-      coupleWidth: 1,
-      childrenWidth: 0,
-    }
+    const node: DownNode = { key, personId, families: [], x: 0.5, width: 1 }
     if (generation >= down) return node
+    const partnered: DownFamily[] = []
+    const lone: DownFamily[] = []
     ;(index.asPartner.get(personId) ?? []).forEach((family, familyIndex) => {
       const partnerId = family.partners.find(
         (partner) => partner !== personId && index.people.has(partner),
       )
-      const partner =
-        partnerId === undefined
-          ? undefined
-          : { personId: partnerId, key: `p:${key}.${String(familyIndex)}` }
       const seen = new Set<string>()
-      const children = family.children
-        .filter((child) => {
-          if (seen.has(child.personId) || !index.people.has(child.personId)) return false
-          seen.add(child.personId)
-          return true
-        })
-        .map((child, childIndex) =>
-          buildDown(
-            child.personId,
-            `d:${key}.${String(familyIndex)}.${String(childIndex)}`,
-            generation + 1,
-          ),
-        )
+      const shown = family.children.filter((child) => {
+        if (seen.has(child.personId) || !index.people.has(child.personId)) return false
+        seen.add(child.personId)
+        return true
+      })
       // A family with only this person in it shows nothing.
-      if (!partner && children.length === 0) return
-      node.families.push({ family, partner, children })
-      for (const child of children) {
-        const relationships = family.children.find(
-          (each) => each.personId === child.personId,
-        )?.relationships
-        for (const parent of [{ personId, key }, ...(partner ? [partner] : [])]) {
-          connectors.push({
-            kind: 'child',
-            familyId: family.id,
-            parent: parent.key,
-            child: child.key,
-            relationship: relationships?.[parent.personId] ?? 'birth',
-          })
-        }
+      if (partnerId === undefined && shown.length === 0) return
+      const children = shown.map((child, childIndex) =>
+        buildDown(
+          child.personId,
+          `d:${key}.${String(familyIndex)}.${String(childIndex)}`,
+          generation + 1,
+        ),
+      )
+      const links = shown.map(({ relationships }) => ({
+        person: relationships?.[personId] ?? 'birth',
+        partner: partnerId === undefined ? 'birth' : (relationships?.[partnerId] ?? 'birth'),
+      }))
+      const entry: DownFamily = {
+        family,
+        partner:
+          partnerId === undefined
+            ? undefined
+            : { personId: partnerId, key: `p:${key}.${String(familyIndex)}`, x: 0 },
+        children,
+        links,
+        childrenLeft: 0,
+        drop: 0,
       }
-      if (partner) {
-        connectors.push({ kind: 'partners', familyId: family.id, from: key, to: partner.key })
-      }
+      ;(partnerId === undefined ? lone : partnered).push(entry)
     })
-    node.coupleWidth = 1 + node.families.filter((each) => each.partner).length
-    node.childrenWidth = node.families
-      .flatMap((each) => each.children)
-      .reduce((sum, child) => sum + child.width, 0)
-    node.width = Math.max(node.coupleWidth, node.childrenWidth)
+
+    const left = partnered.length >= 2 ? partnered[0] : undefined
+    const right = partnered.length >= 2 ? partnered.slice(1) : partnered
+    const families = [...(left ? [left] : []), ...lone, ...right]
+    const widthOf = (family: DownFamily) =>
+      family.children.reduce((sum, child) => sum + child.width, 0)
+    const hasChildren = (family: DownFamily) => family.children.length > 0
+
+    // Every family's children side by side, in order, before any are moved apart.
+    let cursor = 0
+    for (const family of families) {
+      family.childrenLeft = cursor
+      cursor += widthOf(family)
+    }
+
+    // The person sits over the children with only them as a parent; else just right of the
+    // left partner's children; else, with one partner, the couple is centered over theirs.
+    const loneWidth = lone.reduce((sum, family) => sum + widthOf(family), 0)
+    const firstRight = right[0]
+    let x = 0
+    if (loneWidth > 0) x = (lone[0]?.childrenLeft ?? 0) + loneWidth / 2
+    else if (left && hasChildren(left)) x = left.childrenLeft + widthOf(left)
+    else if (firstRight && hasChildren(firstRight)) {
+      x = firstRight.childrenLeft + widthOf(firstRight) / 2 - 0.5
+    }
+    for (const family of lone) family.drop = x
+
+    if (left?.partner) {
+      if (hasChildren(left)) {
+        // Over the left family's children, and halfway between the couple.
+        left.drop = Math.min(x - 0.5, left.childrenLeft + widthOf(left) - 0.5)
+        left.partner.x = 2 * left.drop - x
+      } else {
+        left.partner.x = x - 1
+      }
+    }
+
+    // To the right, each partner goes past the last. The first is joined straight to the
+    // person; later ones by a line below the boxes between. A family's children move right
+    // when its line would otherwise drop beyond them.
+    let shift = 0
+    let previous = x
+    right.forEach((family, position) => {
+      const partner = family.partner
+      if (!partner) return
+      family.childrenLeft += shift
+      if (hasChildren(family)) {
+        const first = family.childrenLeft + 0.5
+        const last = family.childrenLeft + widthOf(family) - 0.5
+        const drop = Math.max(previous + 0.5, first)
+        if (drop > last) {
+          shift += drop - first
+          family.childrenLeft += drop - first
+        }
+        family.drop = drop
+        partner.x = position === 0 ? 2 * drop - x : drop + 0.5
+      } else {
+        partner.x = previous + 1
+      }
+      if (position > 0) partner.below = position
+      previous = partner.x
+    })
+
+    // Measure the block from its leftmost edge, of a box or of a family's children.
+    const edges = [x, ...partnered.map((family) => family.partner?.x ?? x)]
+    const withChildren = families.filter(hasChildren)
+    const leftEdge = Math.min(
+      ...edges.map((each) => each - 0.5),
+      ...withChildren.map((family) => family.childrenLeft),
+    )
+    const rightEdge = Math.max(
+      ...edges.map((each) => each + 0.5),
+      ...withChildren.map((family) => family.childrenLeft + widthOf(family)),
+    )
+    for (const family of families) {
+      family.childrenLeft -= leftEdge
+      family.drop -= leftEdge
+      if (family.partner) family.partner.x -= leftEdge
+    }
+    node.x = x - leftEdge
+    node.width = rightEdge - leftEdge
+    node.families = families
     return node
   }
 
-  /** Places a descendant's block from `left`; returns the person's own x. */
-  function placeDown(node: DownNode, left: number, generation: number, role: BoxRole): number {
-    const coupleLeft = left + (node.width - node.coupleWidth) / 2
-    const x = coupleLeft + 0.5
+  /** Places a descendant's block from `left`, with its lines; returns the person's own x. */
+  function placeDown(
+    node: DownNode,
+    left: number,
+    generation: number,
+    role: BoxRole,
+    lines: Connector[],
+  ): number {
+    const x = left + node.x
     people.push({ kind: 'person', key: node.key, personId: node.personId, role, x, generation })
-    let partnerX = x
-    let childLeft = left + (node.width - node.childrenWidth) / 2
-    for (const { partner, children } of node.families) {
+    for (const { family, partner, children, links, childrenLeft, drop } of node.families) {
+      const below = partner?.below === undefined ? {} : { below: partner.below }
       if (partner) {
-        partnerX += 1
+        const partnerX = left + partner.x
         people.push({
           kind: 'person',
           key: partner.key,
@@ -376,11 +495,43 @@ export function layoutTree(
           x: partnerX,
           generation,
         })
+        lines.push({
+          kind: 'partners',
+          familyId: family.id,
+          from: node.key,
+          to: partner.key,
+          ...below,
+        })
       }
+      let childLeft = left + childrenLeft
       for (const child of children) {
-        placeDown(child, childLeft, generation + 1, 'descendant')
+        placeDown(child, childLeft, generation + 1, 'descendant', lines)
         childLeft += child.width
       }
+      if (children.length === 0) continue
+      const partnerFirst = partner !== undefined && partner.x < node.x
+      lines.push({
+        kind: 'children',
+        familyId: family.id,
+        parents: partner
+          ? partnerFirst
+            ? [partner.key, node.key]
+            : [node.key, partner.key]
+          : [node.key],
+        x: left + drop,
+        ...below,
+        children: children.map((child, position) => {
+          const link = links[position] ?? { person: 'birth', partner: 'birth' }
+          return {
+            key: child.key,
+            relationships: partner
+              ? partnerFirst
+                ? [link.partner, link.person]
+                : [link.person, link.partner]
+              : [link.person],
+          }
+        }),
+      })
     }
     return x
   }
@@ -391,10 +542,15 @@ export function layoutTree(
 
   const downTree = buildDown(focusId, FOCUS_KEY, 0)
   const ancestorCount = people.length
-  const focusX = placeDown(downTree, 0, 0, 'focus')
+  const downLines: Connector[] = []
+  const focusX = placeDown(downTree, 0, 0, 'focus', downLines)
   for (let position = ancestorCount; position < people.length; position += 1) {
     const box = people[position]
     if (box) box.x -= focusX
+  }
+  for (const line of downLines) {
+    if (line.kind === 'children') line.x -= focusX
+    connectors.push(line)
   }
 
   const appearances = new Map<string, number>()

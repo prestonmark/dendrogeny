@@ -70,3 +70,32 @@ describe('nextBox, with placeholders for editors (#91)', () => {
     expect(right).not.toBe(up)
   })
 })
+
+describe('nextBox, with a partner on each side (#154)', () => {
+  const two = treeBuilder()
+  for (const id of ['nat', 'cha', 'ros', 's1', 's2', 'j1']) two.person(id)
+  two.family(['nat', 'cha'], ['s1', 's2'], { year: 1748 })
+  two.family(['nat', 'ros'], ['j1'], { year: 1757 })
+  const layout = layoutTree(indexTree(two.graph()), 'nat', { up: 0, down: 1 }) as TreeLayout
+  const key = (personId: string) =>
+    layout.boxes.find((box) => box.kind === 'person' && box.personId === personId)?.key ?? ''
+  const at = (found: string | undefined) => {
+    const box = layout.boxes.find((each) => each.key === found)
+    return box?.kind === 'person' ? box.personId : undefined
+  }
+
+  it('goes left to the first partner and right to the second', () => {
+    expect(at(nextBox(layout, key('nat'), 'left'))).toBe('cha')
+    expect(at(nextBox(layout, key('nat'), 'right'))).toBe('ros')
+  })
+
+  it("goes down to the leftmost child, or to a partner's own first child", () => {
+    expect(at(nextBox(layout, key('nat'), 'down'))).toBe('s1')
+    expect(at(nextBox(layout, key('ros'), 'down'))).toBe('j1')
+  })
+
+  it('goes up from a child to the parent on the left', () => {
+    expect(at(nextBox(layout, key('s2'), 'up'))).toBe('cha')
+    expect(at(nextBox(layout, key('j1'), 'up'))).toBe('nat')
+  })
+})

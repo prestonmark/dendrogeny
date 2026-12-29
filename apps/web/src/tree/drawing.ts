@@ -1,5 +1,5 @@
 import type { ChildRelationship } from '@dendrogeny/domain'
-import type { Connector, LayoutBox } from './layout.ts'
+import type { ChildrenConnector, Connector, LayoutBox, PartnersConnector } from './layout.ts'
 
 /**
  * How the tree view turns the layout's positions into SVG pixels, and how its lines and
@@ -146,101 +146,142 @@ export function pictureBounds(boxes: readonly { x: number; generation: number }[
 export function lineKey(connector: Connector): string {
   return connector.kind === 'partners'
     ? `p:${connector.from}:${connector.to}`
-    : `c:${connector.parent}:${connector.child}`
+    : `c:${connector.parents.join('+')}:${connector.familyId ?? ''}`
 }
+
+/** How far apart lines below the boxes run, and where they leave the person's box (#154). */
+export const BELOW_STEP = 8
+export const BELOW_START = 12
+/** Characters of a parent's name in a line's label. */
+export const LABEL_NAME_CHARACTERS = 16
+
+const n = (value: number) => String(value)
 
 /**
- * Which child lines carry a label saying how the child is linked: one per child where the
- * lines meet, or one per line where they don't. Mixed children are linked to the parents
- * shown in different ways, such as birth and adopted.
+ * The line between partners: straight between their boxes, or, with others between them,
+ * below those boxes at its own depth, leaving the person's box beside its middle.
+ * Undefined when a box it joins isn't in the layout.
  */
-export function lineLabels(connectors: readonly Connector[]): {
-  labelled: ReadonlySet<string>
-  mixed: ReadonlySet<string>
-} {
-  const linksTo = new Map<string, Set<string>>()
-  for (const connector of connectors) {
-    if (connector.kind !== 'child') continue
-    const kinds = linksTo.get(connector.child) ?? new Set()
-    kinds.add(connector.relationship)
-    linksTo.set(connector.child, kinds)
-  }
-  const labelled = new Set<string>()
-  const labelledChildren = new Set<string>()
-  for (const connector of connectors) {
-    if (connector.kind !== 'child') continue
-    if (linksTo.get(connector.child)?.size !== 1 || !labelledChildren.has(connector.child)) {
-      labelled.add(lineKey(connector))
-      labelledChildren.add(connector.child)
-    }
-  }
-  const mixed = new Set([...linksTo].filter(([, kinds]) => kinds.size > 1).map(([child]) => child))
-  return { labelled, mixed }
-}
-
-export interface LineDrawing {
-  d: string
-  /** The kind of child link, for a child line. */
-  relationship?: ChildRelationship
-  dashes?: string
-  label?: { x: number; y: number; anchor: 'start' | 'end'; text: string }
-}
-
-/**
- * How a line is drawn: partners are joined side by side; a child hangs below each parent
- * shown. Undefined when a box it joins isn't in the layout.
- */
-export function lineDrawing(
-  connector: Connector,
+export function partnersLine(
+  connector: PartnersConnector,
   byKey: ReadonlyMap<string, LayoutBox>,
-  { mixed, labelled }: { mixed: ReadonlySet<string>; labelled: boolean },
-): LineDrawing | undefined {
-  if (connector.kind === 'partners') {
-    const from = byKey.get(connector.from)
-    const to = byKey.get(connector.to)
-    if (!from || !to) return undefined
-    const a = boxCenter(from)
-    const b = boxCenter(to)
-    const [left, right] = a.x < b.x ? [a, b] : [b, a]
-    // Next to each other, or ancestors (whose row has no one else between them), a straight
-    // line; further apart in a row with others between, a bracket below those boxes, so it
-    // doesn't look as if they were partners too.
-    const straight = Math.abs(from.x - to.x) <= 1 || from.generation < 0
-    return {
-      d: straight
-        ? `M${String(left.x + BOX_WIDTH / 2)},${String(left.y)}H${String(right.x - BOX_WIDTH / 2)}`
-        : `M${String(left.x)},${String(left.y + BOX_HEIGHT / 2)}v12H${String(right.x)}v-12`,
-    }
+): string | undefined {
+  const fromBox = byKey.get(connector.from)
+  const toBox = byKey.get(connector.to)
+  if (!fromBox || !toBox) return undefined
+  const from = boxCenter(fromBox)
+  const to = boxCenter(toBox)
+  if (connector.below === undefined) {
+    const [left, right] = from.x < to.x ? [from, to] : [to, from]
+    return `M${n(left.x + BOX_WIDTH / 2)},${n(left.y)}H${n(right.x - BOX_WIDTH / 2)}`
   }
+  const bottom = from.y + BOX_HEIGHT / 2
+  const start = from.x + Math.sign(to.x - from.x) * BELOW_START * connector.below
+  const depth = bottom + BELOW_STEP * connector.below
+  return `M${n(start)},${n(bottom)}V${n(depth)}H${n(to.x)}V${n(bottom)}`
+}
 
-  const parent = byKey.get(connector.parent)
-  const child = byKey.get(connector.child)
-  if (!parent || !child) return undefined
-  const p = boxCenter(parent)
-  const c = boxCenter(child)
-  const look = connectorLook(connector.relationship)
-  // When a child's links differ, such as birth and adopted, each parent's line meets the child
-  // a little to its own side, so both patterns stay visible all the way down.
-  const side = mixed.has(connector.child) ? Math.sign(p.x - c.x) * 12 : 0
-  const top = p.y + BOX_HEIGHT / 2
-  const bottom = c.y - BOX_HEIGHT / 2
-  const middle = (top + bottom) / 2
-  const end = c.x + side
-  const dashes = DASHES[look.pattern]
-  return {
-    d: `M${String(p.x)},${String(top)}V${String(middle)}H${String(end)}V${String(bottom)}`,
-    relationship: connector.relationship,
-    ...(dashes !== undefined && { dashes }),
-    ...(labelled &&
-      look.label !== undefined && {
-        label: {
-          x: end + (side < 0 ? -4 : 4),
-          y: (middle + bottom) / 2,
-          anchor: side < 0 ? 'end' : 'start',
-          text: look.label,
-        },
+export interface ChildLine {
+  key: string
+  d: string
+  /** The link the line's pattern shows. */
+  relationship: ChildRelationship
+  dashes?: string
+  /** Words beside the line, so the kind of link isn't told by its pattern alone. */
+  label?: { x: number; y: number; text: string }
+}
+
+export interface FamilyLines {
+  /** The drop from the parents, and the bar over the children. */
+  drop: string
+  children: ChildLine[]
+}
+
+/**
+ * A family's lines (#154): one drops from the middle of the parents' line, or from a lone
+ * parent's box, to a bar over the children, and each child hangs from the bar. Undefined when
+ * a parent's box isn't in the layout.
+ */
+export function familyLines(
+  connector: ChildrenConnector,
+  byKey: ReadonlyMap<string, LayoutBox>,
+  nameOf: (personId: string) => string,
+): FamilyLines | undefined {
+  const parents = connector.parents.map((key) => byKey.get(key))
+  if (parents.some((parent) => parent === undefined)) return undefined
+  const known = parents.filter((parent) => parent !== undefined)
+  const y = boxCenter(known[0] ?? { x: 0, generation: 0 }).y
+  const bottom = y + BOX_HEIGHT / 2
+  const bar = bottom + (ROW_HEIGHT - BOX_HEIGHT) / 2
+  const childTop = y + ROW_HEIGHT - BOX_HEIGHT / 2
+  const start =
+    known.length === 1
+      ? bottom
+      : connector.below === undefined
+        ? y
+        : bottom + BELOW_STEP * connector.below
+  const x = connector.x * COLUMN_WIDTH
+
+  const children: ChildLine[] = []
+  const xs = [x]
+  for (const child of connector.children) {
+    const box = byKey.get(child.key)
+    if (!box) continue
+    const childX = boxCenter(box).x
+    xs.push(childX)
+    const { relationship, label } = childLink(known, child.relationships, nameOf)
+    const dashes = DASHES[connectorLook(relationship).pattern]
+    children.push({
+      key: child.key,
+      d: `M${n(childX)},${n(bar)}V${n(childTop)}`,
+      relationship,
+      ...(dashes !== undefined && { dashes }),
+      ...(label !== undefined && {
+        label: { x: childX + 4, y: (bar + childTop) / 2, text: label },
       }),
+    })
   }
+  const left = Math.min(...xs)
+  const right = Math.max(...xs)
+  return {
+    drop: `M${n(x)},${n(start)}V${n(bar)}${left < right ? `M${n(left)},${n(bar)}H${n(right)}` : ''}`,
+    children,
+  }
+}
+
+/**
+ * The link a child's line shows, from the parents recorded, not their placeholders: the
+ * same link to each, or else the first that isn't by birth, with the parent's name in the label.
+ */
+function childLink(
+  parents: readonly LayoutBox[],
+  relationships: readonly ChildRelationship[],
+  nameOf: (personId: string) => string,
+): { relationship: ChildRelationship; label?: string } {
+  const links = parents.flatMap((parent, position) =>
+    parent.kind === 'person'
+      ? [{ personId: parent.personId, relationship: relationships[position] ?? 'unknown' }]
+      : [],
+  )
+  const [first] = links
+  if (!first) return { relationship: 'unknown' }
+  if (links.every((link) => link.relationship === first.relationship)) {
+    const label = connectorLook(first.relationship).label
+    return { relationship: first.relationship, ...(label !== undefined && { label }) }
+  }
+  const others = links.filter((link) => link.relationship !== 'birth')
+  const labels = others.flatMap((link) => {
+    const word = connectorLook(link.relationship).label
+    return word === undefined ? [] : [`${word} by ${parentName(nameOf(link.personId))}`]
+  })
+  return {
+    relationship: others[0]?.relationship ?? 'birth',
+    ...(labels.length > 0 && { label: labels.join(', ') }),
+  }
+}
+
+function parentName(name: string): string {
+  return name === '' ? 'an unnamed parent' : cut(name, LABEL_NAME_CHARACTERS)
 }
 
 export const NAME_LINE = { height: 17, size: 14 }

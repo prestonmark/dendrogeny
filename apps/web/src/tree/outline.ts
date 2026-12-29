@@ -33,53 +33,57 @@ export interface OutlineChild {
 export function outlineOf(layout: TreeLayout): OutlinePerson | undefined {
   const people = new Map<string, PersonBox>()
   for (const box of layout.boxes) if (box.kind === 'person') people.set(box.key, box)
-  const childLinks = layout.connectors.filter((each) => each.kind === 'child')
+  const families = layout.connectors.filter((each) => each.kind === 'children')
   const byX = (a: PersonBox, b: PersonBox) => a.x - b.x
 
   function up(box: PersonBox): OutlinePerson {
-    const parents = childLinks
-      .filter((link) => link.child === box.key)
-      .flatMap((link) => people.get(link.parent) ?? [])
+    const parents = families
+      .filter((family) => family.children.some((child) => child.key === box.key))
+      .flatMap((family) => family.parents.flatMap((key) => people.get(key) ?? []))
       .sort(byX)
     return { key: box.key, personId: box.personId, parents: parents.map(up), families: [] }
   }
 
   function down(box: PersonBox): OutlinePerson {
-    const families = new Map<string, OutlineFamily>()
+    const shown = new Map<string, OutlineFamily>()
     const family = (familyId: string) => {
-      let found = families.get(familyId)
+      let found = shown.get(familyId)
       if (!found) {
         found = { key: `${box.key}/${familyId}`, children: [] }
-        families.set(familyId, found)
+        shown.set(familyId, found)
       }
       return found
     }
     for (const connector of layout.connectors) {
       if (connector.kind === 'partners' && connector.from === box.key) {
         const partner = people.get(connector.to)
-        if (partner) {
+        if (partner && connector.familyId !== undefined) {
           family(connector.familyId).partner = { key: partner.key, personId: partner.personId }
         }
       }
       if (
-        connector.kind === 'child' &&
-        connector.parent === box.key &&
+        connector.kind === 'children' &&
+        connector.parents.includes(box.key) &&
         connector.familyId !== undefined
       ) {
-        const child = people.get(connector.child)
-        if (!child) continue
-        const links = childLinks
-          .filter((link) => link.child === child.key && link.familyId === connector.familyId)
-          .flatMap((link) => {
-            const parent = people.get(link.parent)
-            return parent && link.relationship !== 'birth' && link.relationship !== 'unknown'
-              ? [{ relationship: link.relationship, parentId: parent.personId }]
+        for (const child of connector.children) {
+          const person = people.get(child.key)
+          if (!person) continue
+          const links = connector.parents.flatMap((key, position) => {
+            const parent = people.get(key)
+            const relationship = child.relationships[position]
+            return parent &&
+              relationship !== undefined &&
+              relationship !== 'birth' &&
+              relationship !== 'unknown'
+              ? [{ relationship, parentId: parent.personId }]
               : []
           })
-        family(connector.familyId).children.push({ person: down(child), links })
+          family(connector.familyId).children.push({ person: down(person), links })
+        }
       }
     }
-    return { key: box.key, personId: box.personId, parents: [], families: [...families.values()] }
+    return { key: box.key, personId: box.personId, parents: [], families: [...shown.values()] }
   }
 
   const focus = people.get(FOCUS_KEY)

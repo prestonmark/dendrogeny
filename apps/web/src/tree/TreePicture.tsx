@@ -7,9 +7,9 @@ import {
   BOX_WIDTH,
   boxCenter,
   boxLines,
-  lineDrawing,
+  familyLines,
   lineKey,
-  lineLabels,
+  partnersLine,
   NAME_LINE,
   pictureBounds,
   YEARS_LINE,
@@ -60,7 +60,7 @@ interface TreePictureProps {
 function TreePicture({ layout, people, title, pictureRef }: TreePictureProps) {
   const bounds = pictureBounds(layout.boxes)
   const byKey = new Map(layout.boxes.map((box) => [box.key, box]))
-  const { labelled, mixed } = lineLabels(layout.connectors)
+  const nameOf = (personId: string) => people.get(personId)?.name ?? ''
   return (
     <svg
       ref={pictureRef}
@@ -74,32 +74,39 @@ function TreePicture({ layout, people, title, pictureRef }: TreePictureProps) {
       <title>{title}</title>
       <rect x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill={PAPER} />
       {layout.connectors.map((connector) => {
-        const line = lineDrawing(connector, byKey, {
-          mixed,
-          labelled: connector.kind === 'child' && labelled.has(lineKey(connector)),
-        })
-        if (!line) return null
+        if (connector.kind === 'partners') {
+          const d = partnersLine(connector, byKey)
+          return d === undefined ? null : (
+            <path key={lineKey(connector)} d={d} fill="none" stroke={INK} strokeWidth={2} />
+          )
+        }
+        const lines = familyLines(connector, byKey, nameOf)
+        if (!lines) return null
         return (
           <Fragment key={lineKey(connector)}>
-            <path
-              d={line.d}
-              fill="none"
-              stroke={INK}
-              strokeWidth={connector.kind === 'partners' ? 2 : 1.5}
-              strokeDasharray={line.dashes}
-            />
-            {line.label && (
-              <text
-                x={line.label.x}
-                y={line.label.y}
-                textAnchor={line.label.anchor}
-                dominantBaseline="middle"
-                fontSize={YEARS_LINE.size}
-                fontStyle="italic"
-              >
-                {line.label.text}
-              </text>
-            )}
+            <path d={lines.drop} fill="none" stroke={INK} strokeWidth={1.5} />
+            {lines.children.map((child) => (
+              <Fragment key={child.key}>
+                <path
+                  d={child.d}
+                  fill="none"
+                  stroke={INK}
+                  strokeWidth={1.5}
+                  strokeDasharray={child.dashes}
+                />
+                {child.label && (
+                  <text
+                    x={child.label.x}
+                    y={child.label.y}
+                    dominantBaseline="middle"
+                    fontSize={YEARS_LINE.size}
+                    fontStyle="italic"
+                  >
+                    {child.label.text}
+                  </text>
+                )}
+              </Fragment>
+            ))}
           </Fragment>
         )
       })}

@@ -47,10 +47,16 @@ export function HelpPage() {
       <Section title="Reading the tree">
         <p>
           The tree is centered on one person, with their parents and grandparents above and their
-          children below. Partners sit side by side. Lines from parents to children show how each
-          child is linked:
+          children below. Partners sit side by side, and someone with two partners sits between
+          them. Each couple&apos;s children hang from a line that drops from between the two of
+          them, so you can see which partner each child is from. The line down to each child shows
+          how they&apos;re linked:
         </p>
         <LineKey />
+        <p>
+          When a child is linked to their two parents in different ways, the line&apos;s label names
+          the parent, such as &ldquo;adopted by&rdquo; and their name.
+        </p>
         <p>
           Tap someone to center the tree on them, and tap them again to open their page. Drag or
           pinch to move around, or use Zoom in, Zoom out and Center. To see further back or further
