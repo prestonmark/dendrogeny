@@ -1,0 +1,164 @@
+import type { ReactNode } from 'react'
+import { usePageTitle } from '../shell/page.tsx'
+import { useServices } from '../shell/services.tsx'
+import { connectorLook, DASHES } from '../tree/drawing.ts'
+import { LINK } from '../ui.tsx'
+
+/**
+ * The getting-started guide (#126): public, like the privacy policy, so the invitation email
+ * can link to it. Each section names the buttons as the app shows them; keep it true when
+ * they change. Owners' tools get only a pointer, since they find them on the Manage page.
+ */
+export function HelpPage() {
+  const { siteName, contactEmail } = useServices()
+  usePageTitle('Help')
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-6 p-6 text-ink">
+      <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+        Getting started with {siteName}
+      </h1>
+
+      <p>
+        {siteName} is a private family tree for invited relatives. This page explains how to sign in
+        and find your way around.
+      </p>
+
+      <Section title="Signing in">
+        <p>
+          Choose Sign in and enter the email address your invitation was sent to. We email you a
+          code to type in: there&apos;s no password. If it&apos;s a Google address, you can sign in
+          with Google instead.
+        </p>
+        <p>
+          To sign in faster next time with your fingerprint, face or device PIN, choose Add a
+          passkey from the menu.
+        </p>
+      </Section>
+
+      <Section title="Finding yourself">
+        <p>
+          Search for your name, open your page and choose This is me. The tree then opens on you,
+          and How are we related? starts from you.
+        </p>
+        <p>If you choose the wrong person, choose Undo, or This isn&apos;t me on their page.</p>
+      </Section>
+
+      <Section title="Reading the tree">
+        <p>
+          The tree is centered on one person, with their parents and grandparents above and their
+          children below. Partners sit side by side. Lines from parents to children show how each
+          child is linked:
+        </p>
+        <LineKey />
+        <p>
+          Tap someone to center the tree on them, and tap them again to open their page. Drag or
+          pinch to move around, or use Zoom in, Zoom out and Center. To see further back or further
+          down, choose More generations above or More generations below.
+        </p>
+        <p>
+          With a keyboard, the arrow keys move between relatives, Space centers the tree on the
+          person selected and Enter opens their page.
+        </p>
+      </Section>
+
+      <Section title="Searching">
+        <p>
+          Type part of a name into the Search people box at the top of the page, then choose the
+          person to open their page.
+        </p>
+      </Section>
+
+      <Section title="How are we related?">
+        <p>
+          On someone&apos;s page, choose How are we related? to see how they&apos;re related to you,
+          and the people who link you. You can change either person to compare any two.
+        </p>
+      </Section>
+
+      <Section title="Printing and saving">
+        <p>
+          Above the tree, choose Print or Save as image to keep a copy of the generations shown,
+          centered on the same person.
+        </p>
+      </Section>
+
+      <Section title="Adding relatives">
+        <p>
+          Editors and owners can add to the tree. On someone&apos;s page, choose Add a parent, Add a
+          partner, Add a child or Add a brother or sister. In the tree, an Add a parent box marks a
+          parent who isn&apos;t recorded yet.
+        </p>
+        <p>
+          To correct someone&apos;s details, choose Edit on their page. If a relative is already in
+          the tree but not linked, choose Family links to link them instead of adding them again.
+        </p>
+      </Section>
+
+      <Section title="Looking after a tree">
+        <p>
+          Owners can invite relatives, change their roles, import or export the tree and rename it:
+          choose Manage this tree from the menu.
+        </p>
+      </Section>
+
+      <Section title="Questions">
+        <p>
+          Email{' '}
+          <a href={`mailto:${contactEmail}`} className={LINK}>
+            {contactEmail}
+          </a>
+          . To read how we look after your details, see{' '}
+          <a href="/privacy" className={LINK}>
+            Privacy
+          </a>
+          .
+        </p>
+      </Section>
+
+      <footer className="border-t border-line pt-4 text-sm">
+        <a href="/" className={LINK}>
+          Back to {siteName}
+        </a>
+      </footer>
+    </main>
+  )
+}
+
+/** The kinds of line, drawn as the tree draws them and named in words. */
+const LINES = [
+  { pattern: connectorLook('birth').pattern, text: 'Solid: a birth parent' },
+  { pattern: connectorLook('adopted').pattern, text: 'Dashed: adopted or foster' },
+  { pattern: connectorLook('step').pattern, text: 'Dotted: step, other, or not recorded' },
+] as const
+
+function LineKey() {
+  return (
+    <ul aria-label="Kinds of line" className="flex flex-col gap-2">
+      {LINES.map(({ pattern, text }) => (
+        <li key={pattern} className="flex items-center gap-3">
+          <svg width="48" height="12" aria-hidden="true" className="shrink-0">
+            <line
+              x1="2"
+              y1="6"
+              x2="46"
+              y2="6"
+              strokeDasharray={DASHES[pattern]}
+              className="stroke-quiet stroke-[1.5]"
+            />
+          </svg>
+          {text}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xl font-semibold text-ink">{title}</h2>
+      {children}
+    </section>
+  )
+}

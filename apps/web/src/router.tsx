@@ -61,6 +61,13 @@ const privacyRoute = createRoute({
   component: PrivacyPage,
 })
 
+/** The getting-started guide (#126): public, so the invitation email can link to it. */
+const helpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/help',
+  component: lazyRouteComponent(() => import('./help/HelpPage.tsx'), 'HelpPage'),
+})
+
 /** After deleting an account (#121): public, since they're signed out. */
 const goodbyeRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -207,6 +214,7 @@ const membersRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   privacyRoute,
+  helpRoute,
   goodbyeRoute,
   appRoute.addChildren([
     callbackRoute,

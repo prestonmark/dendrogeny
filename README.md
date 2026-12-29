@@ -11,6 +11,7 @@ It is also a learning project for building, testing and deploying a small SaaS-s
 - Import a GEDCOM file, or start a tree from scratch.
 - Browse the tree, people's life events and sources on a phone or computer.
 - Let invited relatives sign in with an emailed code, a passkey or Google.
+- Give new relatives a short getting-started guide, linked from their invitation.
 - Export the tree back to GEDCOM at any time.
 
 ## How it is built

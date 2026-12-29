@@ -176,7 +176,10 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
 
 export function Footer() {
   return (
-    <footer className="mt-auto border-t border-line pt-4 text-sm text-quiet sm:mt-6">
+    <footer className="mt-auto flex gap-4 border-t border-line pt-4 text-sm text-quiet sm:mt-6">
+      <a href="/help" className={LINK}>
+        Help
+      </a>
       <a href="/privacy" className={LINK}>
         Privacy
       </a>
