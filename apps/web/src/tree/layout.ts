@@ -14,6 +14,14 @@ export const DEFAULT_UP = 3
 export const DEFAULT_DOWN = 2
 /** The most generations either way, so a mistaken option can't build millions of boxes. */
 export const MAX_GENERATIONS = 10
+/**
+ * How few and how many generations a member can choose each way (#160): at least the parents,
+ * and the person alone below.
+ */
+export const GENERATION_LIMITS = {
+  up: { min: 1, max: MAX_GENERATIONS },
+  down: { min: 0, max: MAX_GENERATIONS },
+} as const
 /** The key of the focus person's box in every layout. */
 export const FOCUS_KEY = 'focus'
 

@@ -60,7 +60,8 @@ export function HelpPage() {
         <p>
           Tap someone to center the tree on them, and tap them again to open their page. Drag or
           pinch to move around, or use Zoom in, Zoom out and Center. To see further back or further
-          down, choose More generations above or More generations below.
+          down, or fewer generations, choose Options above the tree, then More or Fewer under
+          Generations above or Generations below.
         </p>
         <p>
           With a keyboard, the arrow keys move between relatives, Space centers the tree on the
@@ -84,8 +85,8 @@ export function HelpPage() {
 
       <Section title="Printing and saving">
         <p>
-          Above the tree, choose Print or Save as image to keep a copy of the generations shown,
-          centered on the same person.
+          Choose Options above the tree, then Print or Save as image to keep a copy of the
+          generations shown, centered on the same person.
         </p>
       </Section>
 

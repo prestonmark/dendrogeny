@@ -118,7 +118,7 @@ Done when members can switch between the whole family around a person and the ho
 
 - [x] Tree views, ADR 0013 (#155)
 - [ ] View switcher (#156)
-- [ ] Tree options: fewer generations, and an options panel (#160)
+- [x] Tree options: fewer generations, and an options panel (#160)
 - [x] Use the whole window for the tree (#161)
 - [x] Keep page bodies to a reading column, and fit the tree page on one screen (#164)
 - [ ] Whole family layout (#157)
