@@ -136,10 +136,17 @@ function createMemberChanges({ memberships, accounts }: MemberRouteOptions) {
     )
     if (remaining.length === 0) {
       try {
-        await accounts.deleteAccount(userId)
-        log('account_deleted', { userId })
+        // The admin is in no tree by design: their account stays (ADR 0012, #143). The answer
+        // is the same either way, so it doesn't say who the admin is.
+        if (await accounts.isAdmin(userId)) {
+          log('admin_account_kept', { userId })
+        } else {
+          await accounts.deleteAccount(userId)
+          log('account_deleted', { userId })
+        }
       } catch (error) {
         // An account with no trees can sign in but sees nothing, and the admin can delete it.
+        // When it can't tell whether the account is an admin's, it keeps it.
         console.error(
           JSON.stringify({
             level: 'error',

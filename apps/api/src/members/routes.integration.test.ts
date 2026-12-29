@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb'
 import { apiErrorSchema, memberListSchema, memberSchema, meSchema } from '@dendrogeny/domain'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryAccountDirectory } from '../accounts/memory.ts'
 import { createLocalApp } from '../local/app.ts'
 import { accessCases, type Caller, type SignedInCaller } from '../testing/callers.ts'
@@ -12,6 +12,9 @@ import { createDynamoMembershipRepository } from './dynamodb.ts'
 
 const table = await createTestTable()
 afterAll(() => table.drop())
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const memberships = createDynamoMembershipRepository(table)
 
@@ -344,5 +347,73 @@ describe('POST /api/trees', () => {
         status: 'joined',
       }),
     ])
+  })
+})
+
+// The admin is in no tree, so leaving or losing their only tree must not delete their account,
+// whoever asks (ADR 0012, #143). Their account is in the admins group in each test.
+describe("an admin's account (#143)", () => {
+  /** A world whose admin is in the admins group, and in the main tree as a viewer. */
+  async function withAdminInTree() {
+    const setup = await setUp()
+    const { world, accounts } = setup
+    accounts.admins.add(world.users.admin)
+    // As an owner would add them: inviting their address finds their account.
+    const invited = await setup.call(
+      'owner',
+      `/api/trees/${world.tree.treeId}/invitations`,
+      json('POST', { email: world.emails.admin, role: 'viewer' }),
+    )
+    expect(invited.status).toBe(201)
+    return setup
+  }
+
+  /** The events logged as info, parsed. */
+  function infoEvents() {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    return () =>
+      info.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+  }
+
+  it('keeps it when an owner removes them from their only tree, answering as for anyone', async () => {
+    const setup = await withAdminInTree()
+    const { world, accounts } = setup
+    const events = infoEvents()
+    const response = await setup.call('owner', memberPath(world, 'admin'), { method: 'DELETE' })
+    expect([response.status, await response.text()]).toEqual([204, ''])
+    expect((await listMembers(setup)).map((m) => m.userId)).not.toContain(world.users.admin)
+    expect(accounts.deleted).toEqual([])
+    expect(events()).toContainEqual({
+      level: 'info',
+      event: 'admin_account_kept',
+      userId: world.users.admin,
+    })
+  })
+
+  it('keeps it when they leave their only tree', async () => {
+    const setup = await withAdminInTree()
+    const { world, accounts } = setup
+    const response = await setup.call('admin', `/api/trees/${world.tree.treeId}/membership`, {
+      method: 'DELETE',
+    })
+    expect(response.status).toBe(204)
+    expect(await treesOf(setup, 'admin')).toEqual([])
+    expect(accounts.deleted).toEqual([])
+  })
+
+  it("keeps the account when it can't tell whether it's an admin's", async () => {
+    const setup = await setUp()
+    const { world, accounts } = setup
+    vi.spyOn(accounts, 'isAdmin').mockRejectedValue(new Error('TooManyRequestsException'))
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const response = await setup.call('owner', memberPath(world, 'viewer'), { method: 'DELETE' })
+    expect(response.status).toBe(204)
+    expect(accounts.deleted).toEqual([])
+    expect(errors.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown)).toContainEqual({
+      level: 'error',
+      event: 'account_not_deleted',
+      userId: world.users.viewer,
+      errorType: 'Error',
+    })
   })
 })

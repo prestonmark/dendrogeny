@@ -34,7 +34,12 @@ function log(event: string, fields: Record<string, unknown>) {
 
 /** Why an account couldn't be deleted, as the API's error code, with the trees that stopped it. */
 export interface AccountDeletionRefusal {
-  refused: 'last_owner' | 'confirmation_mismatch' | 'import_in_progress' | 'clear_in_progress'
+  refused:
+    | 'admin_account'
+    | 'last_owner'
+    | 'confirmation_mismatch'
+    | 'import_in_progress'
+    | 'clear_in_progress'
   trees: string[]
 }
 
@@ -70,7 +75,8 @@ export function createAccountDeletion({
   }
 
   /**
-   * Refuses while any tree would be left without an owner, or unless each tree to delete
+   * Refuses an admin's account (#143), and refuses while any tree would be left without an
+   * owner, or unless each tree to delete
    * comes with its exact name. Then starts each tree's deletion (#109), leaves the other
    * trees and deletes the account. Each step can be repeated, so a failure part way can be
    * followed by trying again. `by` is who asked, who can follow the trees' deletions.
@@ -80,6 +86,8 @@ export function createAccountDeletion({
     request: AccountDeletionRequest,
     by: string,
   ): Promise<{ deleted: AccountDeletionPlan } | AccountDeletionRefusal> {
+    // An admin's account can't be deleted through the API, their own included (#143).
+    if (await accounts.isAdmin(userId)) return { refused: 'admin_account', trees: [] }
     const plan = await planFor(userId)
     if (plan.lastOwnerOf.length > 0) return { refused: 'last_owner', trees: plan.lastOwnerOf }
 
@@ -124,6 +132,7 @@ export function createAccountDeletion({
  * - `GET /me/deletion` says what deleting would do: the trees left, the trees deleted with the
  *   account because the caller is their only member, and the trees that stop it because the
  *   caller is their only owner among other members.
+ * - Both answer 409 `admin_account` for an admin (#143): they stop being one first.
  * - `POST /me/deletion` does it: 409 `last_owner` while any tree would be left without an
  *   owner; 400 `confirmation_mismatch` unless each tree to delete comes with its exact name.
  */
@@ -135,7 +144,12 @@ export function accountRoutes(options: AccountRouteOptions) {
     onError: (c) => c.json({ error: 'request_too_large' }, 413),
   })
 
-  routes.get('/me/deletion', async (c) => c.json(await deletion.planFor(c.var.userId)))
+  routes.get('/me/deletion', async (c) => {
+    const userId = c.var.userId
+    // By the admins group, not the token, which says admin until it expires.
+    if (await options.accounts.isAdmin(userId)) return c.json({ error: 'admin_account' }, 409)
+    return c.json(await deletion.planFor(userId))
+  })
 
   routes.post('/me/deletion', limit, async (c: Context<AuthEnv>) => {
     let body: unknown

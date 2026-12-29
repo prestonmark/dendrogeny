@@ -23,6 +23,7 @@ Relatives span ages and technical comfort, and passwords lead to support request
 - If the API ever needs the caller's email, it must look it up (or add it to the access token with a pre-token-generation trigger) rather than accept ID tokens.
 - SES starts in sandbox mode, where email only reaches verified addresses; production access must be requested early.
 - Passkeys are tied to the domain, so the final domain is needed before relatives register them.
+- **Self-service Cognito calls are possible, and accepted (#149, from the security review #128).** The app client allows `USER_AUTH`, so a signed-in user can also sign in through Cognito's API directly and get a token that changes their own attributes or deletes their own Cognito user. A changed email must be verified before it takes effect; the API uses only the user ID and groups from a token, and groups can't be changed this way; and someone who deletes themselves like this leaves their memberships, which an owner or the admin can remove. Narrowing the client's writable attributes would get in the way of Google sign-in's attribute mapping.
 
 ## Learned in the walking skeleton (2026-12-25, #16)
 
