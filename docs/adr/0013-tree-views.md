@@ -1,0 +1,76 @@
+# 0013. Tree views
+
+- Status: Accepted
+- Date: 2026-12-29
+
+## Context
+
+The tree page has one view (ADR 0010): an hourglass centered on one person, with their ancestors above and their descendants below. The first relatives invited found it confusing for two reasons. #154 fixed the first: the lines didn't show which partner each child came from. The second is what the view leaves out. They expected to see a person's whole family: brothers and sisters, aunts and uncles, cousins, nieces and nephews. The hourglass shows only someone's direct line.
+
+The hourglass is still useful for tracing a line back, and it stays. The tree page needs a second view, and a way to switch between them that leaves room for more views later, such as a fan chart.
+
+## Decision
+
+### Two views, and a switch (#156)
+
+- **Whole family**, the new view, opens by default. **Hourglass** is today's view, unchanged.
+- **The switch** is a pair of links above the tree, labelled "Whole family" and "Hourglass". The current one is marked with `aria-current`. It sits beside the Options button (below).
+- **The view is in the address**, as `view=hourglass`. The default, Whole family, has no parameter, so existing links and bookmarks open the new default. Tapping someone, Back and reloading all keep the view. An unknown value falls back to the default, as other search parameters do.
+- **Switching keeps the person in the center** and drops `up` and `down`, so each view opens at its own size. The two views count generations differently (below), so carrying the numbers across would surprise people.
+- **The view isn't remembered between visits**, only in the address. That keeps it out of the browser's storage and keeps the default the same for everyone. A member who prefers the hourglass can bookmark it.
+- **Print and Save as image** show the view on screen. The picture's title says which view it is.
+
+### Controls (#160)
+
+Members could show more generations but not fewer, and every feature so far has added a button above the tree. With a view switch as well, the row would wrap onto three lines on a phone. Instead:
+
+- **Above the tree** sit only the view switch and an **Options** button. Zoom in, Zoom out and Center stay on the tree itself, as now.
+- **Options opens a panel** below it, following the disclosure pattern: the button says whether it's open (`aria-expanded`), and the panel is ordinary page content, not a menu. It stays open while a member uses it, so they can step through several generations, and closes from the button or with Escape, which returns focus to the button.
+- **The panel holds:**
+  - **Generations above** and **Generations below**, each a stepper: a "Fewer" button, the number, and a "More" button. Their names say which they change, such as "Fewer generations above", and the number is announced when it changes. A button is turned off at the view's limit: 1 to 10 above and 0 to 10 below in the Hourglass, and 1 to 4 above and 0 to 4 below in Whole family.
+  - **Print** and **Save as image**, moved from the row above the tree.
+- **The numbers stay in the address** as `up` and `down`, as now, and are left out when they're the view's default.
+- **Later features go in the panel**, not in new buttons above the tree.
+
+### The tree uses the whole window (#161)
+
+Every page in a tree sits in a column at most 1024px wide, and the tree's own area is at most 640px tall. That suits reading, but the tree is a picture that can be very wide, and on a large screen most of the window stays empty.
+
+- **The tree page is as wide as the window**, with the usual small margins. Its heading, the switch and Options sit at the left above the tree. Other pages keep the reading column, and so does the site's header, so moving between pages doesn't shift the menu.
+- **The tree fills the window's height** below the controls, at least 20rem tall, so the whole of it is in view without scrolling the page. Below it come the link to the person's page and the list of people shown, as now.
+- **On a phone** the tree takes the screen below the controls, and the page scrolls on to what's below.
+- **It opens as now**, centered on the person at the usual size. A bigger window shows more of the tree around them.
+- **Printing is unchanged**: the picture is the whole tree as set up, whatever the window's size.
+
+### What Whole family shows
+
+Centered on one person, the view shows their blood relatives within a number of generations, each with their partners beside them:
+
+- **Up** counts generations of ancestors, and with them each ancestor's other descendants. With 1 up, the view shows parents, siblings and half-siblings. With 2 up, it adds grandparents, aunts and uncles, and first cousins. With 3 up, it adds great-aunts and great-uncles and second cousins.
+- **Down** counts generations below the person, for everyone shown: the person's children and grandchildren, and their siblings' and cousins' children and grandchildren. Every branch stops at the same row, so the bottom of the chart is even.
+- **The defaults are 2 up and 2 down**, so the view reaches from grandparents to grandchildren. The maximum is 4 each way, which is about third cousins. Beyond that the chart is too wide to read, and the Hourglass reaches further back, to 10 generations.
+- **Partners** of blood relatives sit beside them. Partners' own parents, brothers and sisters aren't shown: a member can tap a partner to center the tree on them.
+- **Every family of an ancestor is shown**, so half-siblings and half-aunts and half-uncles appear with the other parent beside them.
+- **Missing parents** get placeholders only in the direct line, as in the hourglass, so editors can add them there.
+- **Someone reached by two paths**, as when cousins marry, appears in each place, marked as repeated, as in the hourglass.
+- **Choosing which family to show above someone** who is a child in more than one (ADR 0010) works the same way in both views.
+
+### Layout
+
+- **Our own layout, as pure, test-first functions** (#157), next to the hourglass's in `apps/web/src/tree`. It returns the same boxes and connectors (#154), so the drawing, keyboard, screen-reader outline, printing and Save as image work for both views. Lines follow the #154 rules in both: each couple's children hang from one line dropped from between them, and lines from different families never run along the same stretch.
+- **Each side of the family stays on its side.** The father's brothers and sisters, and their families, sit to the left of him. The mother's sit to the right of her. Further up, the same holds for each ancestor couple. The person and their brothers and sisters sit together under their parents.
+- **Graph layout libraries were considered and not chosen.** dagre, d3-dag and ELK lay out general graphs. None of them knows that partners sit side by side with their children's line dropping from between them, and that is the hard part here. Their output would need the same rules applied afterwards, and the download would grow by tens to hundreds of KB. The hourglass layout already does the hard parts: partners on both sides, blocks that can't overlap, and lines that don't share a stretch. The family view grows from it.
+- **Budget:** the default view of a 10,000-person tree lays out in a few milliseconds, as the hourglass does (ADR 0010).
+
+### More views later
+
+A new view is a name in the `view` parameter, a link in the switch, and a layout function that returns boxes and connectors. Views that aren't boxes and lines, such as a fan chart, would also need their own drawing and outline. None is planned yet.
+
+## Consequences
+
+- The tree opens with more people on screen than before. A phone shows part of it at the usual size, and members pan or zoom out to see the rest. The view opens centered on the person, as the hourglass does.
+- Two layouts to maintain. They share their pieces, types and tests, and the shared rules are checked on generated trees for both.
+- Wide families make wide charts. At the maximum of 4 up, a large family can be hundreds of boxes across, which SVG handles, though it takes some panning.
+- Links to the tree without `view` change meaning: they used to open the hourglass and now open Whole family. Nothing outside the app links to the tree page, so nothing breaks.
+- Print and Save as image take one more tap, inside Options. They're occasional, and the toolbar stays one line on a phone.
+- The help page describes both views, the switch and the Options panel (#158).
