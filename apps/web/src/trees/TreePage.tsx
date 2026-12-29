@@ -3,7 +3,7 @@ import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { startPerson } from '../tree/start-person.ts'
-import { DEFAULT_DOWN, DEFAULT_UP } from '../tree/layout.ts'
+import { viewOf } from '../tree/views.ts'
 import { LINK, Status } from '../ui.tsx'
 import { AddedNotice } from './AddedNotice.tsx'
 import { useTree } from './tree-context.tsx'
@@ -57,8 +57,9 @@ export function TreePage() {
             treeId={tree.treeId}
             graph={graph}
             focusId={focusId}
-            up={search.up ?? DEFAULT_UP}
-            down={search.down ?? DEFAULT_DOWN}
+            view={viewOf(search.view)}
+            up={search.up}
+            down={search.down}
             canAddParents={hasAtLeastRole(tree.role, 'editor')}
           />
         </Suspense>

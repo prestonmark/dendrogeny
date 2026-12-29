@@ -17,6 +17,7 @@ The hourglass is still useful for tracing a line back, and it stays. The tree pa
 - **The switch** is a pair of links above the tree, labelled "Whole family" and "Hourglass". The current one is marked with `aria-current`. It sits beside the Options button (below).
 - **The view is in the address**, as `view=hourglass`. The default, Whole family, has no parameter, so existing links and bookmarks open the new default. Tapping someone, Back and reloading all keep the view. An unknown value falls back to the default, as other search parameters do.
 - **Switching keeps the person in the center** and drops `up` and `down`, so each view opens at its own size. The two views count generations differently (below), so carrying the numbers across would surprise people.
+- **Each view has its own usual numbers and limits**, kept in `apps/web/src/tree/views.ts` with no layout code, so reading the address doesn't download the layouts. An address asking for more than a view allows, such as `up=7` in Whole family, shows the most it allows. The usual number for the view shown is left out of the address.
 - **The view isn't remembered between visits**, only in the address. That keeps it out of the browser's storage and keeps the default the same for everyone. A member who prefers the hourglass can bookmark it.
 - **Print and Save as image** show the view on screen. The picture's title says which view it is.
 
