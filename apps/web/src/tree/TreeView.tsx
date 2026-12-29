@@ -22,9 +22,9 @@ import {
   boxCenter,
   boxLines,
   centeredOn,
-  lineDrawing,
+  familyLines,
   lineKey,
-  lineLabels,
+  partnersLine,
   motionDuration,
   prefersReducedMotion,
   type BoxLine,
@@ -247,7 +247,7 @@ export default function TreeView({
   if (!layout) return null
 
   const byKey = new Map(layout.boxes.map((box) => [box.key, box]))
-  const { labelled, mixed } = lineLabels(layout.connectors)
+  const nameOf = (personId: string) => people.get(personId)?.name ?? ''
   const focusPerson = people.get(focusId)
   const title = `Family tree centered on ${focusPerson?.name || 'No name recorded'}`
 
@@ -404,8 +404,7 @@ export default function TreeView({
                   key={lineKey(connector)}
                   connector={connector}
                   byKey={byKey}
-                  mixed={mixed}
-                  labelled={connector.kind === 'child' && labelled.has(lineKey(connector))}
+                  nameOf={nameOf}
                 />
               ))}
             </g>
@@ -711,44 +710,45 @@ function MissingParentDrawing({
   )
 }
 
-/** Partners are joined side by side; a child hangs below each parent shown. */
+/** Partners are joined; each family's line drops to a bar its children hang from (#154). */
 function Line({
   connector,
   byKey,
-  mixed,
-  labelled,
+  nameOf,
 }: {
   connector: Connector
   byKey: ReadonlyMap<string, LayoutBox>
-  /** Children whose parents shown are linked to them in different ways. */
-  mixed: ReadonlySet<string>
-  /** Whether this line carries the label saying how the child is linked. */
-  labelled: boolean
+  nameOf: (personId: string) => string
 }) {
-  const line = lineDrawing(connector, byKey, { mixed, labelled })
-  if (!line) return null
   if (connector.kind === 'partners') {
-    return <path d={line.d} className="fill-none stroke-quiet stroke-2" />
+    const d = partnersLine(connector, byKey)
+    return d === undefined ? null : <path d={d} className="fill-none stroke-quiet stroke-2" />
   }
+  const lines = familyLines(connector, byKey, nameOf)
+  if (!lines) return null
   return (
     <>
-      <path
-        data-relationship={line.relationship}
-        d={line.d}
-        strokeDasharray={line.dashes}
-        className="fill-none stroke-quiet stroke-[1.5]"
-      />
-      {line.label && (
-        <text
-          x={line.label.x}
-          y={line.label.y}
-          textAnchor={line.label.anchor}
-          dominantBaseline="middle"
-          className="fill-quiet text-xs italic"
-        >
-          {line.label.text}
-        </text>
-      )}
+      <path d={lines.drop} className="fill-none stroke-quiet stroke-[1.5]" />
+      {lines.children.map((child) => (
+        <Fragment key={child.key}>
+          <path
+            data-relationship={child.relationship}
+            d={child.d}
+            strokeDasharray={child.dashes}
+            className="fill-none stroke-quiet stroke-[1.5]"
+          />
+          {child.label && (
+            <text
+              x={child.label.x}
+              y={child.label.y}
+              dominantBaseline="middle"
+              className="fill-quiet text-xs italic"
+            >
+              {child.label.text}
+            </text>
+          )}
+        </Fragment>
+      ))}
     </>
   )
 }

@@ -72,6 +72,23 @@ test('a member explores the tree from themselves to a grandparent and their page
     )
   })
 
+  await test.step('his two wives sit on either side of him, each with her children on her side (#154)', async () => {
+    const left = async (name: RegExp) => {
+      const found = await tree.getByRole('button', { name }).boundingBox()
+      if (!found) throw new Error(`${String(name)} is not drawn`)
+      return found.x
+    }
+    const nathaniel = await left(/^Nathaniel Quillfeather/)
+    const first = await left(/^Charity /)
+    const second = await left(/^Rosalind /)
+    expect(first).toBeLessThan(nathaniel)
+    expect(second).toBeGreaterThan(nathaniel)
+    const firstChildren = [await left(/^Silas /), await left(/^Agnes /)]
+    const secondChildren = [await left(/^Jasper /), await left(/^Edmund /)]
+    expect(Math.max(...firstChildren)).toBeLessThan(Math.min(...secondChildren))
+    await expectAccessible(page)
+  })
+
   await test.step('the buttons zoom in and out, and center the tree again', async () => {
     const viewport = tree.locator('[data-viewport]')
     const scale = async () =>

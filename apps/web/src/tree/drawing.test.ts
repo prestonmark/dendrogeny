@@ -1,3 +1,4 @@
+import type { ChildRelationship } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
 import {
   BOX_HEIGHT,
@@ -6,13 +7,17 @@ import {
   centeredOn,
   COLUMN_WIDTH,
   connectorLook,
+  DASHES,
+  familyLines,
   fitName,
   wrapText,
   motionDuration,
   PICTURE_MARGIN,
   pictureBounds,
+  partnersLine,
   ROW_HEIGHT,
 } from './drawing.ts'
+import type { LayoutBox } from './layout.ts'
 
 // Turning the layout's positions into the SVG's pixels, and how lines and motion look
 // (ADR 0010, #85). Pure, so the component only applies them.
@@ -150,5 +155,252 @@ describe('pictureBounds (#93)', () => {
       width: BOX_WIDTH + 2 * PICTURE_MARGIN,
       height: BOX_HEIGHT + 2 * PICTURE_MARGIN,
     })
+  })
+})
+
+// Lines (#154): partners are joined; one line drops from each couple to a bar over their
+// children, and each child hangs from the bar. Pixels: columns 200 apart, rows 136 apart,
+// boxes 176 by 80, so a row's boxes end 40 below its center and the next row's start 96 below.
+
+const person = (key: string, x: number, generation: number, personId = key): LayoutBox => ({
+  kind: 'person',
+  key,
+  personId,
+  role: 'descendant',
+  x,
+  generation,
+  repeated: false,
+})
+const placeholder = (key: string, x: number, generation: number): LayoutBox => ({
+  kind: 'missing-parent',
+  key,
+  childKey: 'kid',
+  x,
+  generation,
+})
+const boxesByKey = (...boxes: LayoutBox[]) => new Map(boxes.map((box) => [box.key, box]))
+const names: Record<string, string> = {
+  wren: 'Wren Larkspur',
+  ash: 'Ash Thistlewood',
+  bart: 'Bartholomew Montgomery-Larkspur',
+  nameless: '',
+}
+const nameOf = (personId: string) => names[personId] ?? personId
+
+describe('partnersLine', () => {
+  it('joins partners side by side with a straight line between their boxes', () => {
+    const byKey = boxesByKey(person('ada', 0, 0), person('bram', 1, 0))
+    expect(partnersLine({ kind: 'partners', familyId: 'f', from: 'ada', to: 'bram' }, byKey)).toBe(
+      'M88,0H112',
+    )
+    // Whichever way round, and however far apart.
+    expect(partnersLine({ kind: 'partners', from: 'bram', to: 'ada' }, byKey)).toBe('M88,0H112')
+    const apart = boxesByKey(person('dad', -2, -1), person('mum', 1, -1))
+    expect(partnersLine({ kind: 'partners', from: 'dad', to: 'mum' }, apart)).toBe('M-312,-136H112')
+  })
+
+  it('runs below the boxes between, at its depth, from beside the middle of the person', () => {
+    const byKey = boxesByKey(person('ada', 0, 0), person('eve', 4, 0))
+    expect(
+      partnersLine({ kind: 'partners', familyId: 'f', from: 'ada', to: 'eve', below: 1 }, byKey),
+    ).toBe('M12,40V48H800V40')
+    expect(
+      partnersLine({ kind: 'partners', familyId: 'f', from: 'ada', to: 'eve', below: 2 }, byKey),
+    ).toBe('M24,40V56H800V40')
+  })
+
+  it("gives nothing when a box isn't in the layout", () => {
+    expect(
+      partnersLine({ kind: 'partners', from: 'ada', to: 'gone' }, boxesByKey(person('ada', 0, 0))),
+    ).toBeUndefined()
+  })
+})
+
+describe('familyLines', () => {
+  const couple = [person('ada', 0, 0), person('bram', 1, 0)]
+  const birth = (key: string) => ({ key, relationships: ['birth', 'birth'] as ChildRelationship[] })
+
+  it("drops from the middle of the couple's line to a bar over the children, each hanging from it", () => {
+    const byKey = boxesByKey(...couple, person('cora', -0.5, 1), person('dov', 1.5, 1))
+    const lines = familyLines(
+      {
+        kind: 'children',
+        familyId: 'f',
+        parents: ['ada', 'bram'],
+        x: 0.5,
+        children: [birth('cora'), birth('dov')],
+      },
+      byKey,
+      nameOf,
+    )
+    expect(lines?.drop).toBe('M100,0V68M-100,68H300')
+    expect(lines?.children.map((child) => [child.key, child.d])).toEqual([
+      ['cora', 'M-100,68V96'],
+      ['dov', 'M300,68V96'],
+    ])
+  })
+
+  it("drops from a lone parent's box, with no bar for a child straight below", () => {
+    const byKey = boxesByKey(person('ada', 0, 0), person('cora', 0, 1))
+    const lines = familyLines(
+      {
+        kind: 'children',
+        familyId: 'f',
+        parents: ['ada'],
+        x: 0,
+        children: [{ key: 'cora', relationships: ['birth'] }],
+      },
+      byKey,
+      nameOf,
+    )
+    expect(lines?.drop).toBe('M0,40V68')
+    expect(lines?.children.map((child) => child.d)).toEqual(['M0,68V96'])
+  })
+
+  it('drops from the line below the boxes, for partners with others between them', () => {
+    const byKey = boxesByKey(person('ada', 0, 0), person('eve', 4, 0), person('c4', 3.5, 1))
+    const lines = familyLines(
+      {
+        kind: 'children',
+        familyId: 'f',
+        parents: ['ada', 'eve'],
+        x: 3.5,
+        below: 2,
+        children: [birth('c4')],
+      },
+      byKey,
+      nameOf,
+    )
+    expect(lines?.drop).toBe('M700,56V68')
+  })
+
+  describe("each child's own line", () => {
+    const byKey = boxesByKey(
+      person('mum', 0, 0, 'wren'),
+      person('dad', 1, 0, 'ash'),
+      person('kid', 0.5, 1),
+    )
+    const drawn = (relationships: ChildRelationship[], parents = ['mum', 'dad']) =>
+      familyLines(
+        {
+          kind: 'children',
+          familyId: 'f',
+          parents,
+          x: 0.5,
+          children: [{ key: 'kid', relationships }],
+        },
+        byKey,
+        nameOf,
+      )?.children[0]
+
+    it('is plain, without a label, for a birth child of both parents', () => {
+      expect(drawn(['birth', 'birth'])).toEqual({
+        key: 'kid',
+        d: 'M100,68V96',
+        relationship: 'birth',
+      })
+    })
+
+    it('has the pattern and label of a link the child has to both parents', () => {
+      expect(drawn(['adopted', 'adopted'])).toEqual({
+        key: 'kid',
+        d: 'M100,68V96',
+        relationship: 'adopted',
+        dashes: DASHES.dashed,
+        label: { x: 104, y: 82, text: 'adopted' },
+      })
+    })
+
+    it('names the parent when the child is linked to each in a different way', () => {
+      expect(drawn(['birth', 'adopted'])).toMatchObject({
+        relationship: 'adopted',
+        dashes: DASHES.dashed,
+        label: { text: 'adopted by Ash Thistlewood' },
+      })
+      expect(drawn(['step', 'adopted'])).toMatchObject({
+        relationship: 'step',
+        dashes: DASHES.dotted,
+        label: { text: 'step by Wren Larkspur, adopted by Ash Thistlewood' },
+      })
+    })
+
+    it('is dotted, without a label, when a link is of unknown kind', () => {
+      const line = drawn(['birth', 'unknown'])
+      expect(line).toMatchObject({ relationship: 'unknown', dashes: DASHES.dotted })
+      expect(line?.label).toBeUndefined()
+    })
+
+    it('shortens a long name, and says when a parent has none', () => {
+      const long = boxesByKey(
+        person('mum', 0, 0, 'wren'),
+        person('dad', 1, 0, 'bart'),
+        person('kid', 0.5, 1),
+      )
+      const unnamed = boxesByKey(
+        person('mum', 0, 0, 'wren'),
+        person('dad', 1, 0, 'nameless'),
+        person('kid', 0.5, 1),
+      )
+      const family = {
+        kind: 'children' as const,
+        familyId: 'f',
+        parents: ['mum', 'dad'],
+        x: 0.5,
+        children: [{ key: 'kid', relationships: ['birth', 'step'] as ChildRelationship[] }],
+      }
+      expect(familyLines(family, long, nameOf)?.children[0]?.label?.text).toBe(
+        'step by Bartholomew Mon…',
+      )
+      expect(familyLines(family, unnamed, nameOf)?.children[0]?.label?.text).toBe(
+        'step by an unnamed parent',
+      )
+    })
+
+    it("follows the recorded parent, not a placeholder for one who isn't recorded", () => {
+      const withPlaceholder = boxesByKey(
+        person('mum', 0, 0, 'wren'),
+        placeholder('gap', 1, 0),
+        person('kid', 0.5, 1),
+      )
+      const family = (relationships: ChildRelationship[]) => ({
+        kind: 'children' as const,
+        parents: ['mum', 'gap'],
+        x: 0.5,
+        children: [{ key: 'kid', relationships }],
+      })
+      expect(
+        familyLines(family(['birth', 'unknown']), withPlaceholder, nameOf)?.children[0],
+      ).toEqual({
+        key: 'kid',
+        d: 'M100,68V96',
+        relationship: 'birth',
+      })
+      expect(
+        familyLines(family(['adopted', 'unknown']), withPlaceholder, nameOf)?.children[0]?.label
+          ?.text,
+      ).toBe('adopted')
+      // With neither parent recorded, the link is of unknown kind.
+      const neither = boxesByKey(
+        placeholder('a', 0, 0),
+        placeholder('b', 1, 0),
+        person('kid', 0.5, 1),
+      )
+      const line = familyLines(
+        { ...family(['unknown', 'unknown']), parents: ['a', 'b'] },
+        neither,
+        nameOf,
+      )?.children[0]
+      expect(line).toMatchObject({ relationship: 'unknown', dashes: DASHES.dotted })
+    })
+  })
+
+  it("gives nothing when a parent's box isn't in the layout", () => {
+    expect(
+      familyLines(
+        { kind: 'children', parents: ['ada', 'gone'], x: 0.5, children: [] },
+        boxesByKey(person('ada', 0, 0)),
+        nameOf,
+      ),
+    ).toBeUndefined()
   })
 })

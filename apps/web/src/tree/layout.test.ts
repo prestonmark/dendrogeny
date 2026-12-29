@@ -2,6 +2,7 @@ import type { ChildRelationship, TreeGraph } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
 import { largeTree, randomTree, seededRandom, treeBuilder } from '../testing/trees.ts'
 import {
+  type Connector,
   DEFAULT_DOWN,
   DEFAULT_UP,
   indexTree,
@@ -38,18 +39,74 @@ function boxOf(result: TreeLayout, personId: string): LayoutBox {
   return boxes[0] as LayoutBox
 }
 
-/** Child connectors as "parent > child: relationship", by what the boxes show. */
+/**
+ * Child links as "parent > child: relationship", from each family's lines, by what the boxes
+ * show.
+ */
 function childLinks(result: TreeLayout): string[] {
   const byKey = new Map(result.boxes.map((box) => [box.key, box]))
   return result.connectors
     .flatMap((connector) => {
-      if (connector.kind !== 'child') return []
-      const parent = byKey.get(connector.parent)
-      const child = byKey.get(connector.child)
-      if (!parent || !child) throw new Error('A connector names a box that is not there')
-      return [`${shown(parent)} > ${shown(child)}: ${connector.relationship}`]
+      if (connector.kind !== 'children') return []
+      return connector.children.flatMap((child) =>
+        connector.parents.map((parentKey, position) => {
+          const parent = byKey.get(parentKey)
+          const box = byKey.get(child.key)
+          if (!parent || !box) throw new Error('A connector names a box that is not there')
+          return `${shown(parent)} > ${shown(box)}: ${String(child.relationships[position])}`
+        }),
+      )
     })
     .sort()
+}
+
+type ChildrenConnector = Extract<Connector, { kind: 'children' }>
+type PartnersConnector = Extract<Connector, { kind: 'partners' }>
+
+/** What a box shows, by its key. */
+function shownAt(result: TreeLayout, key: string): string {
+  const box = result.boxes.find((each) => each.key === key)
+  if (!box) throw new Error(`A connector names ${key}, which is not there`)
+  return shown(box)
+}
+
+/** The lines of the family whose parents show these people, left to right. */
+function familyOf(result: TreeLayout, ...parents: string[]): ChildrenConnector {
+  const found = result.connectors.filter(
+    (connector): connector is ChildrenConnector =>
+      connector.kind === 'children' &&
+      connector.parents.map((key) => shownAt(result, key)).join(' + ') === parents.join(' + '),
+  )
+  if (found.length !== 1) {
+    throw new Error(`${String(found.length)} families for ${parents.join(' + ')}`)
+  }
+  return found[0] as ChildrenConnector
+}
+
+/** The line between two partners, whichever way round it was made. */
+function partnersOf(result: TreeLayout, a: string, b: string): PartnersConnector {
+  const names = (connector: PartnersConnector) =>
+    [connector.from, connector.to].map((key) => shownAt(result, key)).sort()
+  const found = result.connectors.filter(
+    (connector): connector is PartnersConnector =>
+      connector.kind === 'partners' && names(connector).join() === [a, b].sort().join(),
+  )
+  if (found.length !== 1) throw new Error(`${String(found.length)} lines for ${a} + ${b}`)
+  return found[0] as PartnersConnector
+}
+
+/** Who a family's line reaches, left to right. */
+function childrenOf(result: TreeLayout, family: ChildrenConnector): string[] {
+  return family.children.map((child) => shownAt(result, child.key))
+}
+
+/**
+ * Where a family's line runs along the gap below its parents: from the drop to its farthest
+ * child each way. The bar over the children is drawn there.
+ */
+function span(family: ChildrenConnector, byKey: ReadonlyMap<string, LayoutBox>): [number, number] {
+  const xs = [family.x, ...family.children.map((child) => byKey.get(child.key)?.x ?? family.x)]
+  return [Math.min(...xs), Math.max(...xs)]
 }
 
 /** Partner connectors as "a + b", by what the boxes show. */
@@ -82,15 +139,76 @@ function expectWellFormed(result: TreeLayout) {
   }
 
   const byKey = new Map(result.boxes.map((box) => [box.key, box]))
-  for (const connector of result.connectors) {
-    if (connector.kind === 'child') {
-      const parent = byKey.get(connector.parent)
-      const child = byKey.get(connector.child)
-      expect(parent && child && parent.generation + 1 === child.generation).toBe(true)
+  const at = (key: string): LayoutBox => {
+    const box = byKey.get(key)
+    if (!box) throw new Error(`A connector names ${key}, which is not there`)
+    return box
+  }
+  const inRow = (generation: number) => rows.get(generation) ?? []
+  const partners = result.connectors.filter((each) => each.kind === 'partners')
+  const families = result.connectors.filter((each) => each.kind === 'children')
+
+  for (const connector of partners) {
+    const from = at(connector.from)
+    const to = at(connector.to)
+    expect(from.generation).toBe(to.generation)
+    // A line runs below the boxes exactly when someone sits between the partners.
+    const between = inRow(from.generation).some(
+      (box) => box.x > Math.min(from.x, to.x) && box.x < Math.max(from.x, to.x),
+    )
+    expect(connector.below !== undefined).toBe(between)
+  }
+  // Lines below the boxes from the same person each run at their own depth.
+  const depths = partners.flatMap((each) =>
+    each.below === undefined ? [] : [`${each.from}@${String(each.below)}`],
+  )
+  expect(new Set(depths).size).toBe(depths.length)
+
+  for (const family of families) {
+    const parents = family.parents.map(at)
+    expect([1, 2]).toContain(parents.length)
+    const generation = parents[0]?.generation ?? 0
+    expect(parents.every((parent) => parent.generation === generation)).toBe(true)
+    const parentXs = parents.map((parent) => parent.x)
+    expect(parentXs).toEqual([...parentXs].sort((a, b) => a - b))
+    const children = family.children.map((child) => at(child.key))
+    expect(children.length).toBeGreaterThan(0)
+    expect(children.every((child) => child.generation === generation + 1)).toBe(true)
+    const childXs = children.map((child) => child.x)
+    expect(childXs).toEqual([...childXs].sort((a, b) => a - b))
+    for (const child of family.children) {
+      expect(child.relationships).toHaveLength(parents.length)
+    }
+
+    const [first, second] = parents
+    if (first && second) {
+      // Two parents: a line joins them, and the drop leaves it between them, clear of any box.
+      const line = partners.find(
+        (each) => [each.from, each.to].sort().join() === [first.key, second.key].sort().join(),
+      )
+      expect(line).toBeDefined()
+      expect(family.below).toBe(line?.below)
+      expect(family.x).toBeGreaterThan(first.x)
+      expect(family.x).toBeLessThan(second.x)
+      for (const box of inRow(generation)) {
+        expect(Math.abs(box.x - family.x)).toBeGreaterThanOrEqual(0.5 - 1e-9)
+      }
     } else {
-      const from = byKey.get(connector.from)
-      const to = byKey.get(connector.to)
-      expect(from && to && from.generation === to.generation).toBe(true)
+      // One parent: the drop leaves their own box.
+      expect(family.x).toBe(first?.x)
+      expect(family.below).toBeUndefined()
+    }
+  }
+
+  // Lines from different parents never share a stretch, so following a child's line up leads
+  // to one couple. Families of the same single parent share that parent's line.
+  for (const [index, a] of families.entries()) {
+    for (const b of families.slice(index + 1)) {
+      if (at(a.parents[0] ?? '').generation !== at(b.parents[0] ?? '').generation) continue
+      if (a.parents.length === 1 && b.parents.join() === a.parents.join()) continue
+      const [aLeft, aRight] = span(a, byKey)
+      const [bLeft, bRight] = span(b, byKey)
+      expect(aRight < bLeft || bRight < aLeft).toBe(true)
     }
   }
 
@@ -143,6 +261,9 @@ describe('layoutTree', () => {
       placeholders.every((box) => box.kind === 'missing-parent' && box.familyId === undefined),
     ).toBe(true)
     expect(childLinks(result)).toEqual(['missing > ada: unknown', 'missing > ada: unknown'])
+    // The placeholders are joined as parents are, and their line drops to her.
+    expect(partnerLinks(result)).toEqual(['missing + missing'])
+    expect(familyOf(result, 'missing', 'missing')).toMatchObject({ x: 0 })
     expect(result.boxes).toHaveLength(3)
     expect(result.parentChoices).toEqual([])
     expectWellFormed(result)
@@ -186,6 +307,18 @@ describe('layoutTree', () => {
       const result = layout(graph, 'kit', { up: 1 })
       expect(childLinks(result)).toEqual(['kit.0 > kit: birth', 'kit.1 > kit: birth'])
       expect(partnerLinks(result)).toEqual(['kit.0 + kit.1'])
+    })
+
+    it("drop one line from the middle of each couple's line to their child", () => {
+      const result = layout(graph, 'kit')
+      for (const box of result.boxes) {
+        if (box.kind !== 'person' || box.generation <= -3) continue
+        const family = familyOf(result, `${box.personId}.0`, `${box.personId}.1`)
+        expect(family.x).toBe(box.x)
+        expect(family.below).toBeUndefined()
+        expect(childrenOf(result, family)).toEqual([box.personId])
+      }
+      expectWellFormed(result)
     })
 
     it('show as many generations as asked', () => {
@@ -251,6 +384,71 @@ describe('layoutTree', () => {
       expect(rowOf(result, 0)).toEqual(['ada'])
       expect(rowOf(result, 1)).toEqual(['cora', 'dov'])
       expect(childLinks(result)).toEqual(['ada > cora: birth', 'ada > dov: birth'])
+      // Their line drops from their own box.
+      expect(familyOf(result, 'ada')).toMatchObject({ x: 0 })
+      expect(row(result, 1).map((box) => box.x)).toEqual([-0.5, 0.5])
+      expectWellFormed(result)
+    })
+
+    it("drop one line from the middle of a couple's line to a bar over all their children", () => {
+      const result = layout(graph, 'ada', { up: 0 })
+      const family = familyOf(result, 'ada', 'bram')
+      expect(family.x).toBe(0.5)
+      expect(family.below).toBeUndefined()
+      expect(childrenOf(result, family)).toEqual(['cora', 'dov'])
+      expect(childrenOf(result, familyOf(result, 'cora', 'eli'))).toEqual(['fay'])
+      expectWellFormed(result)
+    })
+  })
+
+  describe('two partners', () => {
+    const builder = treeBuilder()
+    for (const id of ['nat', 'cha', 'ros', 's1', 's2', 'j1', 'j2']) builder.person(id)
+    builder.family(['ros', 'nat'], ['j1', 'j2'], { year: 1757 })
+    builder.family(['nat', 'cha'], ['s1', 's2'], { year: 1748 })
+    const result = layout(builder.graph(), 'nat', { up: 0 })
+
+    it('sit one on each side of the person: the first on the left, the second on the right', () => {
+      expect(row(result, 0).map((box) => [shown(box), box.x])).toEqual([
+        ['cha', -1],
+        ['nat', 0],
+        ['ros', 1],
+      ])
+      expect(partnersOf(result, 'nat', 'cha').below).toBeUndefined()
+      expect(partnersOf(result, 'nat', 'ros').below).toBeUndefined()
+      expectWellFormed(result)
+    })
+
+    it("each drop a line to their own children, who sit under that couple's side", () => {
+      expect(row(result, 1).map((box) => [shown(box), box.x])).toEqual([
+        ['s1', -1.5],
+        ['s2', -0.5],
+        ['j1', 0.5],
+        ['j2', 1.5],
+      ])
+      const first = familyOf(result, 'cha', 'nat')
+      const second = familyOf(result, 'nat', 'ros')
+      expect([first.x, childrenOf(result, first)]).toEqual([-0.5, ['s1', 's2']])
+      expect([second.x, childrenOf(result, second)]).toEqual([0.5, ['j1', 'j2']])
+    })
+  })
+
+  describe('children with only the person recorded as a parent, beside partners', () => {
+    const builder = treeBuilder()
+    for (const id of ['ada', 'bram', 'cal', 'k0', 'k1', 'k2']) builder.person(id)
+    builder.family(['ada', 'bram'], ['k1'])
+    builder.family(['ada'], ['k0'])
+    builder.family(['ada', 'cal'], ['k2'])
+    const result = layout(builder.graph(), 'ada', { up: 0 })
+
+    it("hang from the person's own box, between the partners' families", () => {
+      expect(rowOf(result, 0)).toEqual(['bram', 'ada', 'cal'])
+      expect(rowOf(result, 1)).toEqual(['k1', 'k0', 'k2'])
+      expect(familyOf(result, 'ada')).toMatchObject({ x: 0 })
+      expect(childrenOf(result, familyOf(result, 'ada'))).toEqual(['k0'])
+      expect(childrenOf(result, familyOf(result, 'bram', 'ada'))).toEqual(['k1'])
+      expect(childrenOf(result, familyOf(result, 'ada', 'cal'))).toEqual(['k2'])
+      expectWellFormed(result)
     })
   })
 
@@ -265,9 +463,47 @@ describe('layoutTree', () => {
     builder.family(['ada', 'eve'], ['c4'])
     const result = layout(builder.graph(), 'ada', { up: 0 })
 
-    it('sit beside the person by marriage year, then file order', () => {
-      expect(rowOf(result, 0)).toEqual(['ada', 'dee', 'bram', 'cal', 'eve'])
+    it('sit beside the person by marriage year, then file order: the first on the left', () => {
+      expect(rowOf(result, 0)).toEqual(['dee', 'ada', 'bram', 'cal', 'eve'])
       expectWellFormed(result)
+    })
+
+    it('beyond the two beside the person, are joined by lines below the boxes, each at its own depth', () => {
+      expect(row(result, 0).map((box) => [shown(box), box.x])).toEqual([
+        ['dee', -1],
+        ['ada', 0],
+        ['bram', 1],
+        ['cal', 3],
+        ['eve', 4],
+      ])
+      expect(partnersOf(result, 'ada', 'dee').below).toBeUndefined()
+      expect(partnersOf(result, 'ada', 'bram').below).toBeUndefined()
+      expect(partnersOf(result, 'ada', 'cal').below).toBe(1)
+      expect(partnersOf(result, 'ada', 'eve').below).toBe(2)
+    })
+
+    it("drop each family's line between the person and that partner, to that family's children", () => {
+      expect(row(result, 1).map((box) => [shown(box), box.x])).toEqual([
+        ['c3', -0.5],
+        ['c1', 0.5],
+        ['c5', 1.5],
+        ['c2', 2.5],
+        ['c4', 3.5],
+      ])
+      const families = [
+        familyOf(result, 'dee', 'ada'),
+        familyOf(result, 'ada', 'bram'),
+        familyOf(result, 'ada', 'cal'),
+        familyOf(result, 'ada', 'eve'),
+      ]
+      expect(
+        families.map((family) => [family.x, family.below, childrenOf(result, family)]),
+      ).toEqual([
+        [-0.5, undefined, ['c3']],
+        [0.5, undefined, ['c1', 'c5']],
+        [2.5, 1, ['c2']],
+        [3.5, 2, ['c4']],
+      ])
     })
 
     it("have each family's children, half-siblings to the others, under it in the same order", () => {
@@ -394,6 +630,9 @@ describe('layoutTree', () => {
       const placeholder = row(result, -1)[1]
       expect(placeholder).toMatchObject({ kind: 'missing-parent', familyId: family })
       expect(childLinks(result)).toEqual(['missing > kit: unknown', 'mum > kit: birth'])
+      // The placeholder joins the line as a parent's box does.
+      expect(partnersOf(result, 'mum', 'missing').familyId).toBe(family)
+      expect(familyOf(result, 'mum', 'missing')).toMatchObject({ familyId: family, x: 0 })
       expectWellFormed(result)
     })
 

@@ -4,7 +4,7 @@ export type Direction = 'up' | 'down' | 'left' | 'right'
 
 /**
  * Where an arrow key moves to in the tree view (ADR 0010): up to the first parent shown, down
- * to the first child, left and right to the next person in the row (a partner, sibling or
+ * to the leftmost child, left and right to the next person in the row (a partner, sibling or
  * cousin). Undefined when there is no one that way. Placeholders for parents who aren't
  * recorded are skipped, unless `placeholders` is set: for editors, who can add a parent there.
  */
@@ -20,13 +20,15 @@ export function nextBox(
   const canReach = (key: string) => reachable(byKey.get(key))
 
   if (direction === 'up' || direction === 'down') {
+    // Families come left to right, as do their parents and children.
     for (const connector of layout.connectors) {
-      if (connector.kind !== 'child') continue
-      if (direction === 'up' && connector.child === from && canReach(connector.parent)) {
-        return connector.parent
-      }
-      if (direction === 'down' && connector.parent === from && canReach(connector.child)) {
-        return connector.child
+      if (connector.kind !== 'children') continue
+      const children = connector.children.map((child) => child.key)
+      const [near, far] =
+        direction === 'up' ? [children, connector.parents] : [connector.parents, children]
+      if (near.includes(from)) {
+        const found = far.find(canReach)
+        if (found !== undefined) return found
       }
     }
     return undefined

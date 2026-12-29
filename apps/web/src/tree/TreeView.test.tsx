@@ -337,7 +337,8 @@ describe('the tree view', () => {
     expect(adopted[0]?.getAttribute('stroke-dasharray')).toBeTruthy()
     expect(birth.length).toBeGreaterThan(0)
     expect(birth.every((link) => !link.hasAttribute('stroke-dasharray'))).toBe(true)
-    expect(within(tree).getByText('adopted')).toBeDefined()
+    // Moss is Wren's by birth and adopted by Ash, so the label says by whom (#154).
+    expect(within(tree).getByText('adopted by Ash Thistlewood')).toBeDefined()
   })
 
   it("shows placeholders for parents who aren't recorded, which aren't buttons", async () => {
@@ -537,7 +538,7 @@ describe('printing and saving as an image (#93)', () => {
       'Ash Thistlewood',
       'Moss Thistlewood',
       'No name recorded',
-      'adopted',
+      'adopted by Ash Thistlewood',
     ]) {
       expect(words).toContain(shown)
     }

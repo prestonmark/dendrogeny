@@ -107,6 +107,7 @@ Done when owners manage their members in the app, the system admin looks after a
 - [x] Getting-started help page (#126)
 - [x] Tested restore from backup (#127)
 - [ ] Security review before launch (#128)
+- [x] Draw children from their parents' couple, after the first relatives' feedback (#154)
 - [ ] Launch checklist: open prod to relatives (#129)
 
 Error alarms are left out for now; the monthly budget alerts stay, and the security review checks what's watched.
