@@ -18,6 +18,15 @@ let ids: Map<string, string>
  * its usual size, where grandparents can be outside the view, most of all on a phone.
  */
 async function dragIntoView(page: Page, tree: Locator, box: Locator) {
+  // Recentering glides, so wait until the drawing stops moving before measuring.
+  const viewport = tree.locator('[data-viewport]')
+  await expect
+    .poll(async () => {
+      const before = await viewport.getAttribute('transform')
+      await page.waitForTimeout(100)
+      return before === (await viewport.getAttribute('transform'))
+    })
+    .toBe(true)
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const frame = await tree.boundingBox()
     const target = await box.boundingBox()
@@ -176,6 +185,57 @@ test('a member switches between Whole family and the Hourglass (#156)', async ({
   })
 })
 
+test('a member explores Whole family by keyboard, screen reader and touch (#158)', async ({
+  page,
+}) => {
+  await signInAs(page, 'viewer')
+  await page.goto(`/trees/${TREE.treeId}`)
+  const tree = page.getByRole('group', { name: /^Family tree centered on/ })
+  const center = tree.locator('[aria-current="true"]')
+  await expect(center).toHaveAccessibleName(/^Abel Quillfeather/)
+  const outline = page.getByRole('region', { name: 'People shown' })
+  const siblingsWith = (name: RegExp) =>
+    outline
+      .getByRole('list', { name: 'Brothers and sisters' })
+      .filter({ has: page.getByRole('link', { name }) })
+
+  await test.step('the list for screen readers names brothers, sisters, aunts and uncles', async () => {
+    // Abel's sister, and his father's sister.
+    await expect(siblingsWith(/^Patience Quillfeather/)).toHaveCount(1)
+    await expect(siblingsWith(/^Agnes Quillfeather/)).toHaveCount(1)
+    await expectAccessible(page)
+  })
+
+  await test.step('the arrow keys move up a row and along it, and Space centers there', async () => {
+    await center.focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(page.locator(':focus')).toHaveAccessibleName(/^Silas Quillfeather/)
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.locator(':focus')).toHaveAccessibleName(/^Agnes Quillfeather/)
+    await page.keyboard.press('Space')
+    await expect(center).toHaveAccessibleName(/^Agnes Quillfeather/)
+    await expect(page).toHaveURL(new RegExp(`person=${ids.get('Agnes Quillfeather') ?? 'missing'}`))
+  })
+
+  await test.step('tapping a cousin centers the tree on him', async () => {
+    await page.goBack()
+    await expect(center).toHaveAccessibleName(/^Abel Quillfeather/)
+    const cousin = tree.getByRole('button', { name: /^Oswin Marrowdale/ }).first()
+    await dragIntoView(page, tree, cousin)
+    await cousin.click()
+    await expect(center).toHaveAccessibleName(/^Oswin Marrowdale/)
+    await expectAccessible(page)
+  })
+
+  await test.step('a tag marks children left out, such as a grandmother’s by a later marriage', async () => {
+    await page.goto(`/trees/${TREE.treeId}?person=${ids.get('Aurelie Marrowdale') ?? 'missing'}`)
+    await expect(center).toHaveAccessibleName(/^Aurelie Marrowdale/)
+    await expect(page.locator('[data-hidden-children] text')).toHaveText('3 more')
+    await expect(outline.getByText('3 children not shown here')).toBeAttached()
+    await expectAccessible(page)
+  })
+})
+
 test('a member shows fewer and more generations from Options (#160)', async ({ page }) => {
   await signInAs(page, 'viewer')
   await page.goto(`/trees/${TREE.treeId}`)
@@ -255,6 +315,8 @@ test('a member prints the tree and saves it as an image (#93)', async ({ page },
     }
     await expect(printed).toBeVisible()
     await expect(printed.getByText('Abel Quillfeather', { exact: true })).toBeVisible()
+    // Whole family prints his sister too (#158).
+    await expect(printed.getByText('Patience Quillfeather', { exact: true })).toBeVisible()
     const size = await printed.boundingBox()
     const viewport = page.viewportSize()
     if (!size || !viewport) throw new Error('The picture is not drawn')

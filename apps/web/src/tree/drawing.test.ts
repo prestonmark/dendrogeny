@@ -10,6 +10,8 @@ import {
   DASHES,
   familyLines,
   fitName,
+  hiddenMarker,
+  hiddenMarkerTitle,
   wrapText,
   motionDuration,
   PICTURE_MARGIN,
@@ -213,6 +215,53 @@ describe('partnersLine', () => {
     expect(
       partnersLine({ kind: 'partners', from: 'ada', to: 'gone' }, boxesByKey(person('ada', 0, 0))),
     ).toBeUndefined()
+  })
+})
+
+describe('hiddenMarker (#158)', () => {
+  const couple = boxesByKey(person('ada', 0, 0), person('bram', 1, 0))
+
+  it("drops from the middle of the couple's line to a tag where the children's bar would be", () => {
+    const marker = hiddenMarker(
+      { familyId: 'f', parents: ['ada', 'bram'], x: 0.5, count: 2 },
+      couple,
+    )
+    expect(marker).toEqual({
+      drop: 'M100,0V58',
+      tag: { x: 69, y: 58, width: 62, height: 20 },
+      text: '2 more',
+    })
+    // The tag sits in the gap, clear of the boxes above and below, and within half a column.
+    const tag = marker?.tag ?? { x: 0, y: 0, width: 0, height: 0 }
+    expect(tag.y).toBeGreaterThan(BOX_HEIGHT / 2)
+    expect(tag.y + tag.height).toBeLessThan(ROW_HEIGHT - BOX_HEIGHT / 2)
+    expect(tag.width).toBeLessThan(COLUMN_WIDTH)
+  })
+
+  it("drops from a lone parent's box, or from a partners line below the boxes", () => {
+    const lone = hiddenMarker({ familyId: 'f', parents: ['ada'], x: 0, count: 1 }, couple)
+    expect(lone?.drop).toBe('M0,40V58')
+    expect(lone?.text).toBe('1 more')
+    const below = hiddenMarker(
+      { familyId: 'f', parents: ['ada', 'bram'], x: 0.5, below: 1, count: 1 },
+      couple,
+    )
+    expect(below?.drop).toBe('M100,48V58')
+  })
+
+  it("gives nothing when a parent's box isn't in the layout", () => {
+    expect(
+      hiddenMarker({ familyId: 'f', parents: ['ada', 'gone'], x: 0.5, count: 1 }, couple),
+    ).toBeUndefined()
+  })
+
+  it('says how many are left out, and who to center on to see them', () => {
+    expect(hiddenMarkerTitle(1, ['Ada Brook', 'Bram Brook'])).toBe(
+      '1 child not shown here. Center the tree on Ada Brook or Bram Brook to see them.',
+    )
+    expect(hiddenMarkerTitle(3, ['Ada Brook', ''])).toBe(
+      '3 children not shown here. Center the tree on Ada Brook or the parent with no name to see them.',
+    )
   })
 })
 

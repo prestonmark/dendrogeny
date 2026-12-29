@@ -53,6 +53,66 @@ const GRAPH: TreeGraph = {
   ],
 }
 
+const ALDER = '55555555-5555-4555-8555-000000000001'
+const BRIONY = '55555555-5555-4555-8555-000000000002'
+const ELM = '55555555-5555-4555-8555-000000000003'
+const FALLOW = '55555555-5555-4555-8555-000000000004'
+const CLOVER = '55555555-5555-4555-8555-000000000005'
+const GORSE = '55555555-5555-4555-8555-000000000006'
+const HAZEL = '55555555-5555-4555-8555-000000000007'
+const DELL = '55555555-5555-4555-8555-000000000008'
+const IRIS = '55555555-5555-4555-8555-000000000009'
+const KESTREL = '55555555-5555-4555-8555-000000000010'
+const JUNIPER = '55555555-5555-4555-8555-000000000011'
+
+/**
+ * A made-up family for Whole family (#158), around Juniper:
+ *
+ *   Alder + Briony                 Briony later married Elm: Fallow
+ *   Clover (+ Gorse), Dell + Iris
+ *   Hazel                Kestrel, Juniper
+ *
+ * Fallow would sit between Juniper's parents, so he is left out and marked (#157).
+ */
+const FAMILY: TreeGraph = {
+  treeVersion: 1,
+  people: [
+    { id: ALDER, sex: 'male', name: 'Alder Fenwick' },
+    { id: BRIONY, sex: 'female', name: 'Briony Fenwick' },
+    { id: ELM, sex: 'male', name: 'Elm Hawthorn' },
+    { id: FALLOW, sex: 'male', name: 'Fallow Hawthorn' },
+    { id: CLOVER, sex: 'female', name: 'Clover Pike' },
+    { id: GORSE, sex: 'male', name: 'Gorse Pike' },
+    { id: HAZEL, sex: 'female', name: 'Hazel Pike' },
+    { id: DELL, sex: 'male', name: 'Dell Fenwick' },
+    { id: IRIS, sex: 'female', name: 'Iris Marsh' },
+    { id: KESTREL, sex: 'male', name: 'Kestrel Fenwick' },
+    { id: JUNIPER, sex: 'female', name: 'Juniper Fenwick' },
+  ],
+  families: [
+    {
+      id: '66666666-6666-4666-8666-000000000001',
+      partners: [ALDER, BRIONY],
+      children: [{ personId: CLOVER }, { personId: DELL }],
+    },
+    {
+      id: '66666666-6666-4666-8666-000000000002',
+      partners: [BRIONY, ELM],
+      children: [{ personId: FALLOW }],
+    },
+    {
+      id: '66666666-6666-4666-8666-000000000003',
+      partners: [CLOVER, GORSE],
+      children: [{ personId: HAZEL }],
+    },
+    {
+      id: '66666666-6666-4666-8666-000000000004',
+      partners: [DELL, IRIS],
+      children: [{ personId: KESTREL }, { personId: JUNIPER }],
+    },
+  ],
+}
+
 function treeWith(links: Partial<Pick<TreeSummary, 'personId' | 'homePersonId'>> = {}): Me {
   return {
     userId: 'user-1',
@@ -60,7 +120,7 @@ function treeWith(links: Partial<Pick<TreeSummary, 'personId' | 'homePersonId'>>
   }
 }
 
-function renderTree(path: string, me: Me = treeWith()) {
+function renderTree(path: string, me: Me = treeWith(), graph: TreeGraph = GRAPH) {
   const history = createMemoryHistory({ initialEntries: [path] })
   const auth: AuthClient = {
     getUser: () => Promise.resolve({ email: undefined, accessToken: 'access-token-1' }),
@@ -69,7 +129,7 @@ function renderTree(path: string, me: Me = treeWith()) {
     signOut: () => Promise.resolve(),
     addPasskeyUrl: () => 'https://auth.example.com/passkeys/add',
   }
-  const api = fakeApi({ fetchMe: inTurn(me), fetchGraph: inTurn(GRAPH) })
+  const api = fakeApi({ fetchMe: inTurn(me), fetchGraph: inTurn(graph) })
   render(
     <App
       siteName="Example Family Tree"
@@ -619,6 +679,117 @@ describe('the tree view', () => {
     })
   })
 
+  describe('Whole family (#158)', () => {
+    const showFamily = (view = '') =>
+      renderTree(`/trees/${TREE}?person=${JUNIPER}${view}`, treeWith(), FAMILY)
+    const focused = () => document.activeElement?.getAttribute('aria-label')
+    const press = (key: string) => {
+      fireEvent.keyDown(document.activeElement as Element, { key })
+    }
+
+    it('shows brothers and sisters, aunts and uncles, and cousins, each centering the tree', async () => {
+      const { history } = showFamily()
+      for (const name of ['Kestrel Fenwick', 'Clover Pike', 'Gorse Pike', 'Hazel Pike']) {
+        expect(await box(name)).toBeDefined()
+      }
+      fireEvent.click(await box('Hazel Pike'))
+      await waitFor(() => {
+        expect(searchOf(history).get('person')).toBe(HAZEL)
+      })
+      expect((await center()).getAttribute('aria-label')).toBe('Hazel Pike')
+    })
+
+    it('marks children left out, saying how many, and who to center on to see them', async () => {
+      showFamily()
+      const tree = await drawing()
+      const markers = [...tree.querySelectorAll('[data-hidden-children]')]
+      expect(markers).toHaveLength(1)
+      expect(markers[0]?.getAttribute('aria-hidden')).toBe('true')
+      expect(markers[0]?.querySelector('text')?.textContent).toBe('1 more')
+      expect(markers[0]?.querySelector('title')?.textContent).toBe(
+        '1 child not shown here. Center the tree on Briony Fenwick or Elm Hawthorn to see them.',
+      )
+      expect(within(tree).queryByRole('button', { name: 'Fallow Hawthorn' })).toBeNull()
+
+      fireEvent.click(await box('Briony Fenwick'))
+      expect(await box('Fallow Hawthorn')).toBeDefined()
+    })
+
+    it('has no markers in the Hourglass', async () => {
+      showFamily('&view=hourglass')
+      const tree = await drawing()
+      expect(tree.querySelectorAll('[data-hidden-children]')).toHaveLength(0)
+    })
+
+    it('moves between rows and along a row with the arrow keys', async () => {
+      showFamily()
+      ;(await box('Juniper Fenwick')).focus()
+      press('ArrowLeft')
+      expect(focused()).toBe('Kestrel Fenwick')
+      press('ArrowLeft')
+      expect(focused()).toBe('Hazel Pike')
+      press('ArrowUp')
+      expect(focused()).toBe('Clover Pike')
+      press('ArrowRight')
+      expect(focused()).toBe('Gorse Pike')
+      press('ArrowRight')
+      expect(focused()).toBe('Dell Fenwick')
+      press('ArrowUp')
+      expect(focused()).toBe('Alder Fenwick')
+      press('ArrowRight')
+      expect(focused()).toBe('Briony Fenwick')
+      press('ArrowRight')
+      expect(focused()).toBe('Elm Hawthorn')
+    })
+
+    it('lists relatives for screen readers: brothers and sisters, and other families', async () => {
+      showFamily()
+      const outline = await screen.findByRole('region', { name: 'People shown' })
+      const item = (name: string) =>
+        within(outline).getByRole('link', { name }).closest('li') as HTMLElement
+      const names = (list: HTMLElement) =>
+        within(list)
+          .getAllByRole('link')
+          .map((link) => link.textContent)
+
+      // Juniper's brother, beside her own parents. Her father's are nested in her item too.
+      const juniper = item('Juniper Fenwick')
+      const own = juniper.querySelector<HTMLElement>(
+        ':scope > ul[aria-label="Brothers and sisters"]',
+      )
+      if (!own) throw new Error('Juniper has no brothers and sisters listed')
+      expect(names(own)).toEqual(['Kestrel Fenwick'])
+
+      // Her father's sister, with her family: the cousin.
+      const dell = item('Dell Fenwick')
+      const aunts = within(dell).getByRole('list', { name: 'Brothers and sisters' })
+      expect(names(aunts)).toEqual(['Clover Pike', 'Gorse Pike', 'Hazel Pike'])
+      const clover = item('Clover Pike')
+      expect(names(within(clover).getByRole('list', { name: 'Children' }))).toEqual(['Hazel Pike'])
+
+      // Her grandmother's later marriage, whose child isn't shown.
+      const briony = item('Briony Fenwick')
+      const others = within(briony).getByRole('list', { name: 'Other partners and children' })
+      expect(names(others)).toEqual(['Elm Hawthorn'])
+      expect(within(others).getByText('1 child not shown here')).toBeDefined()
+
+      // Nobody is listed twice.
+      const listed = within(outline)
+        .getAllByRole('link')
+        .map((link) => link.textContent)
+      expect(new Set(listed).size).toBe(listed.length)
+    })
+
+    it('lists the Hourglass as before, with no brothers, sisters or other families', async () => {
+      showFamily('&view=hourglass')
+      const outline = await screen.findByRole('region', { name: 'People shown' })
+      expect(within(outline).queryByRole('list', { name: 'Brothers and sisters' })).toBeNull()
+      expect(
+        within(outline).queryByRole('list', { name: 'Other partners and children' }),
+      ).toBeNull()
+    })
+  })
+
   describe('zooming', () => {
     it('zooms in and out with the buttons', async () => {
       renderTree(`/trees/${TREE}?person=${WREN}`)
@@ -829,6 +1000,22 @@ describe('printing and saving as an image (#93)', () => {
     expect(svg.querySelector('title')?.textContent).toBe(
       'Family tree centered on Wren Larkspur (Hourglass)',
     )
+  })
+
+  it('saves Whole family with its relatives and markers (#158)', async () => {
+    renderTree(`/trees/${TREE}?person=${JUNIPER}`, treeWith(), FAMILY)
+    const { svg } = await save()
+    const words = svg.textContent
+    for (const shown of [
+      'Kestrel Fenwick',
+      'Clover Pike',
+      'Hazel Pike',
+      'Elm Hawthorn',
+      '1 more',
+    ]) {
+      expect(words).toContain(shown)
+    }
+    expect(words).not.toContain('Fallow')
   })
 
   it('saves the tree as it is now, after recentering', async () => {
