@@ -85,6 +85,14 @@ pnpm admin --env dev --email <address> [--remove]
 
 It prints user IDs only, and for prod asks you to type `prod` first. A removed admin keeps admin access in a sign-in already open until its access token expires, within an hour.
 
+To check that the table can be restored from point-in-time recovery, comparing counts with the live table and then deleting the copy:
+
+```sh
+pnpm restore-test --env dev [--time <ISO time>] [--keep]
+```
+
+It prints counts only. [docs/runbooks/restore.md](docs/runbooks/restore.md) explains it, and how to restore for real.
+
 ## Family data stays out of this repository
 
 This repository is public. Real family tree files must never be committed, because they hold personal details of living people. Git ignores GEDCOM and Gramps files, and CI fails if one is committed anyway. The only exception is made-up test data in a `fixtures/synthetic/` folder.

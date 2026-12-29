@@ -105,7 +105,7 @@ Done when owners manage their members in the app, the system admin looks after a
 - [x] Admin API: turn sign-in off, delete users and delete trees (#124)
 - [x] Admin pages (#125)
 - [x] Getting-started help page (#126)
-- [ ] Tested restore from backup (#127)
+- [x] Tested restore from backup (#127)
 - [ ] Security review before launch (#128)
 - [ ] Launch checklist: open prod to relatives (#129)
 
