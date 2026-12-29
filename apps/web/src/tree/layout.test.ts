@@ -1,13 +1,23 @@
 import type { ChildRelationship, TreeGraph } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
+import {
+  boxOf,
+  childLinks,
+  childrenOf,
+  expectWellFormed,
+  familyOf,
+  partnerLinks,
+  partnersOf,
+  row,
+  rowOf,
+  shown,
+} from '../testing/layouts.ts'
 import { largeTree, randomTree, seededRandom, treeBuilder } from '../testing/trees.ts'
 import {
-  type Connector,
   DEFAULT_DOWN,
   DEFAULT_UP,
   indexTree,
   layoutTree,
-  type LayoutBox,
   type LayoutOptions,
   type TreeLayout,
 } from './layout.ts'
@@ -20,206 +30,6 @@ function layout(graph: TreeGraph, focus: string, options?: LayoutOptions): TreeL
   const result = layoutTree(indexTree(graph), focus, options)
   if (!result) throw new Error(`No layout for ${focus}`)
   return result
-}
-
-/** What a box shows: a person's ID, or "missing" for a missing-parent placeholder. */
-const shown = (box: LayoutBox) => (box.kind === 'person' ? box.personId : 'missing')
-
-/** The boxes in one row, left to right. */
-function row(result: TreeLayout, generation: number): LayoutBox[] {
-  return result.boxes.filter((box) => box.generation === generation).sort((a, b) => a.x - b.x)
-}
-
-const rowOf = (result: TreeLayout, generation: number) => row(result, generation).map(shown)
-
-/** The one box for a person; fails if they appear more or less than once. */
-function boxOf(result: TreeLayout, personId: string): LayoutBox {
-  const boxes = result.boxes.filter((box) => box.kind === 'person' && box.personId === personId)
-  if (boxes.length !== 1) throw new Error(`${personId} appears ${String(boxes.length)} times`)
-  return boxes[0] as LayoutBox
-}
-
-/**
- * Child links as "parent > child: relationship", from each family's lines, by what the boxes
- * show.
- */
-function childLinks(result: TreeLayout): string[] {
-  const byKey = new Map(result.boxes.map((box) => [box.key, box]))
-  return result.connectors
-    .flatMap((connector) => {
-      if (connector.kind !== 'children') return []
-      return connector.children.flatMap((child) =>
-        connector.parents.map((parentKey, position) => {
-          const parent = byKey.get(parentKey)
-          const box = byKey.get(child.key)
-          if (!parent || !box) throw new Error('A connector names a box that is not there')
-          return `${shown(parent)} > ${shown(box)}: ${String(child.relationships[position])}`
-        }),
-      )
-    })
-    .sort()
-}
-
-type ChildrenConnector = Extract<Connector, { kind: 'children' }>
-type PartnersConnector = Extract<Connector, { kind: 'partners' }>
-
-/** What a box shows, by its key. */
-function shownAt(result: TreeLayout, key: string): string {
-  const box = result.boxes.find((each) => each.key === key)
-  if (!box) throw new Error(`A connector names ${key}, which is not there`)
-  return shown(box)
-}
-
-/** The lines of the family whose parents show these people, left to right. */
-function familyOf(result: TreeLayout, ...parents: string[]): ChildrenConnector {
-  const found = result.connectors.filter(
-    (connector): connector is ChildrenConnector =>
-      connector.kind === 'children' &&
-      connector.parents.map((key) => shownAt(result, key)).join(' + ') === parents.join(' + '),
-  )
-  if (found.length !== 1) {
-    throw new Error(`${String(found.length)} families for ${parents.join(' + ')}`)
-  }
-  return found[0] as ChildrenConnector
-}
-
-/** The line between two partners, whichever way round it was made. */
-function partnersOf(result: TreeLayout, a: string, b: string): PartnersConnector {
-  const names = (connector: PartnersConnector) =>
-    [connector.from, connector.to].map((key) => shownAt(result, key)).sort()
-  const found = result.connectors.filter(
-    (connector): connector is PartnersConnector =>
-      connector.kind === 'partners' && names(connector).join() === [a, b].sort().join(),
-  )
-  if (found.length !== 1) throw new Error(`${String(found.length)} lines for ${a} + ${b}`)
-  return found[0] as PartnersConnector
-}
-
-/** Who a family's line reaches, left to right. */
-function childrenOf(result: TreeLayout, family: ChildrenConnector): string[] {
-  return family.children.map((child) => shownAt(result, child.key))
-}
-
-/**
- * Where a family's line runs along the gap below its parents: from the drop to its farthest
- * child each way. The bar over the children is drawn there.
- */
-function span(family: ChildrenConnector, byKey: ReadonlyMap<string, LayoutBox>): [number, number] {
-  const xs = [family.x, ...family.children.map((child) => byKey.get(child.key)?.x ?? family.x)]
-  return [Math.min(...xs), Math.max(...xs)]
-}
-
-/** Partner connectors as "a + b", by what the boxes show. */
-function partnerLinks(result: TreeLayout): string[] {
-  const byKey = new Map(result.boxes.map((box) => [box.key, box]))
-  return result.connectors
-    .flatMap((connector) => {
-      if (connector.kind !== 'partners') return []
-      const from = byKey.get(connector.from)
-      const to = byKey.get(connector.to)
-      if (!from || !to) throw new Error('A connector names a box that is not there')
-      return [`${shown(from)} + ${shown(to)}`]
-    })
-    .sort()
-}
-
-/** Every rule a layout must keep, whatever the tree. */
-function expectWellFormed(result: TreeLayout) {
-  const keys = result.boxes.map((box) => box.key)
-  expect(new Set(keys).size).toBe(keys.length)
-
-  const rows = new Map<number, LayoutBox[]>()
-  for (const box of result.boxes)
-    rows.set(box.generation, [...(rows.get(box.generation) ?? []), box])
-  for (const boxes of rows.values()) {
-    const xs = boxes.map((box) => box.x).sort((a, b) => a - b)
-    for (let index = 1; index < xs.length; index += 1) {
-      expect((xs[index] ?? 0) - (xs[index - 1] ?? 0)).toBeGreaterThanOrEqual(1 - 1e-9)
-    }
-  }
-
-  const byKey = new Map(result.boxes.map((box) => [box.key, box]))
-  const at = (key: string): LayoutBox => {
-    const box = byKey.get(key)
-    if (!box) throw new Error(`A connector names ${key}, which is not there`)
-    return box
-  }
-  const inRow = (generation: number) => rows.get(generation) ?? []
-  const partners = result.connectors.filter((each) => each.kind === 'partners')
-  const families = result.connectors.filter((each) => each.kind === 'children')
-
-  for (const connector of partners) {
-    const from = at(connector.from)
-    const to = at(connector.to)
-    expect(from.generation).toBe(to.generation)
-    // A line runs below the boxes exactly when someone sits between the partners.
-    const between = inRow(from.generation).some(
-      (box) => box.x > Math.min(from.x, to.x) && box.x < Math.max(from.x, to.x),
-    )
-    expect(connector.below !== undefined).toBe(between)
-  }
-  // Lines below the boxes from the same person each run at their own depth.
-  const depths = partners.flatMap((each) =>
-    each.below === undefined ? [] : [`${each.from}@${String(each.below)}`],
-  )
-  expect(new Set(depths).size).toBe(depths.length)
-
-  for (const family of families) {
-    const parents = family.parents.map(at)
-    expect([1, 2]).toContain(parents.length)
-    const generation = parents[0]?.generation ?? 0
-    expect(parents.every((parent) => parent.generation === generation)).toBe(true)
-    const parentXs = parents.map((parent) => parent.x)
-    expect(parentXs).toEqual([...parentXs].sort((a, b) => a - b))
-    const children = family.children.map((child) => at(child.key))
-    expect(children.length).toBeGreaterThan(0)
-    expect(children.every((child) => child.generation === generation + 1)).toBe(true)
-    const childXs = children.map((child) => child.x)
-    expect(childXs).toEqual([...childXs].sort((a, b) => a - b))
-    for (const child of family.children) {
-      expect(child.relationships).toHaveLength(parents.length)
-    }
-
-    const [first, second] = parents
-    if (first && second) {
-      // Two parents: a line joins them, and the drop leaves it between them, clear of any box.
-      const line = partners.find(
-        (each) => [each.from, each.to].sort().join() === [first.key, second.key].sort().join(),
-      )
-      expect(line).toBeDefined()
-      expect(family.below).toBe(line?.below)
-      expect(family.x).toBeGreaterThan(first.x)
-      expect(family.x).toBeLessThan(second.x)
-      for (const box of inRow(generation)) {
-        expect(Math.abs(box.x - family.x)).toBeGreaterThanOrEqual(0.5 - 1e-9)
-      }
-    } else {
-      // One parent: the drop leaves their own box.
-      expect(family.x).toBe(first?.x)
-      expect(family.below).toBeUndefined()
-    }
-  }
-
-  // Lines from different parents never share a stretch, so following a child's line up leads
-  // to one couple. Families of the same single parent share that parent's line.
-  for (const [index, a] of families.entries()) {
-    for (const b of families.slice(index + 1)) {
-      if (at(a.parents[0] ?? '').generation !== at(b.parents[0] ?? '').generation) continue
-      if (a.parents.length === 1 && b.parents.join() === a.parents.join()) continue
-      const [aLeft, aRight] = span(a, byKey)
-      const [bLeft, bRight] = span(b, byKey)
-      expect(aRight < bLeft || bRight < aLeft).toBe(true)
-    }
-  }
-
-  const xs = result.boxes.map((box) => box.x)
-  const generations = result.boxes.map((box) => box.generation)
-  expect(result.bounds).toEqual({
-    left: Math.min(...xs) - 0.5,
-    right: Math.max(...xs) + 0.5,
-    top: Math.min(...generations),
-    bottom: Math.max(...generations),
-  })
 }
 
 /** Gives `id` two parents, named after it, and so on up for `depth` generations. */
