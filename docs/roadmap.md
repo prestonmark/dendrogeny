@@ -112,7 +112,7 @@ Done when owners manage their members in the app, the system admin looks after a
 
 Error alarms are left out for now; the monthly budget alerts stay, and the security review checks what's watched.
 
-### 6. Tree views
+### 6. Tree views (done)
 
 Done when members can switch between the whole family around a person and the hourglass, the tree opens on the whole family, members can show fewer generations as well as more, and the tree uses the whole window. The first relatives asked for brothers and sisters, aunts and uncles, and cousins, which the hourglass leaves out. The design is in ADR 0013.
 
@@ -122,6 +122,6 @@ Done when members can switch between the whole family around a person and the ho
 - [x] Use the whole window for the tree (#161)
 - [x] Keep page bodies to a reading column, and fit the tree page on one screen (#164)
 - [x] Whole family layout (#157)
-- [ ] Whole family drawing (#158)
+- [x] Whole family drawing (#158)
 
 **Likely next:** photos and documents, then change history and suggested edits from relatives.

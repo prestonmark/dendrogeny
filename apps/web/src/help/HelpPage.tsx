@@ -46,11 +46,17 @@ export function HelpPage() {
 
       <Section title="Reading the tree">
         <p>
-          The tree is centered on one person, with their parents and grandparents above and their
-          children below. Partners sit side by side, and someone with two partners sits between
-          them. Each couple&apos;s children hang from a line that drops from between the two of
-          them, so you can see which partner each child is from. The line down to each child shows
-          how they&apos;re linked:
+          The tree is centered on one person, and opens on Whole family: their parents and
+          grandparents above them, their brothers and sisters, aunts, uncles and cousins beside
+          them, and their children and grandchildren below, each with their partners. Choose
+          Hourglass above the tree to see just the direct line, further back: parents, grandparents
+          and great-grandparents above, and children below. Choose Whole family to go back.
+        </p>
+        <p>
+          Partners sit side by side, and someone with two partners sits between them. Each
+          couple&apos;s children hang from a line that drops from between the two of them, so you
+          can see which partner each child is from. The line down to each child shows how
+          they&apos;re linked:
         </p>
         <LineKey />
         <p>
@@ -58,10 +64,17 @@ export function HelpPage() {
           the parent, such as &ldquo;adopted by&rdquo; and their name.
         </p>
         <p>
+          In Whole family, each couple in the direct line sits side by side with nobody between
+          them. So some children are left out, such as a grandmother&apos;s children by a later
+          marriage, and a tag such as &ldquo;2 more&rdquo; below their parents says how many. Center
+          the tree on either parent to see them.
+        </p>
+        <p>
           Tap someone to center the tree on them, and tap them again to open their page. Drag or
           pinch to move around, or use Zoom in, Zoom out and Center. To see further back or further
           down, or fewer generations, choose Options above the tree, then More or Fewer under
-          Generations above or Generations below.
+          Generations above or Generations below. Whole family shows up to 4 generations each way,
+          and the Hourglass up to 10.
         </p>
         <p>
           With a keyboard, the arrow keys move between relatives, Space centers the tree on the

@@ -24,6 +24,8 @@ import {
   boxLines,
   centeredOn,
   familyLines,
+  hiddenMarker,
+  hiddenMarkerTitle,
   lineKey,
   partnersLine,
   motionDuration,
@@ -38,6 +40,7 @@ import {
   indexTree,
   layoutTree,
   type Connector,
+  type HiddenChildren,
   type LayoutBox,
   type MissingParentBox,
   type PersonBox,
@@ -45,7 +48,7 @@ import {
   type TreeLayout,
 } from './layout.ts'
 import { LINK } from '../ui.tsx'
-import { outlineOf, type OutlinePerson } from './outline.ts'
+import { outlineOf, type OutlineFamily, type OutlinePerson } from './outline.ts'
 import { PrintedTree, savePicture } from './TreePicture.tsx'
 import {
   generationsShown,
@@ -471,6 +474,14 @@ export default function TreeView({
                 />
               ))}
             </g>
+            {layout.hidden.map((marker) => (
+              <HiddenChildrenMarker
+                key={`h:${marker.familyId}:${marker.parents.join('+')}`}
+                marker={marker}
+                byKey={byKey}
+                nameOf={nameOf}
+              />
+            ))}
             {layout.boxes.map((box) =>
               box.kind === 'person' ? (
                 <PersonBoxView
@@ -930,6 +941,44 @@ function Line({
   )
 }
 
+/**
+ * Children left out of Whole family (#158): a tag saying how many, below their parents. Only a
+ * picture: the outline says the same, and tapping a parent shows them. Its tooltip says so.
+ */
+function HiddenChildrenMarker({
+  marker,
+  byKey,
+  nameOf,
+}: {
+  marker: HiddenChildren
+  byKey: ReadonlyMap<string, LayoutBox>
+  nameOf: (personId: string) => string
+}) {
+  const drawn = hiddenMarker(marker, byKey)
+  if (!drawn) return null
+  const names = marker.parents.flatMap((key) => {
+    const parent = byKey.get(key)
+    return parent?.kind === 'person' ? [nameOf(parent.personId)] : []
+  })
+  const { tag } = drawn
+  return (
+    <g data-hidden-children="" aria-hidden="true">
+      <title>{hiddenMarkerTitle(marker.count, names)}</title>
+      <path d={drawn.drop} className="fill-none stroke-quiet stroke-[1.5]" />
+      <rect {...tag} rx={tag.height / 2} strokeDasharray="4 3" className="fill-page stroke-quiet" />
+      <text
+        x={tag.x + tag.width / 2}
+        y={tag.y + tag.height / 2}
+        textAnchor="middle"
+        dominantBaseline="middle"
+        className="fill-quiet text-xs italic"
+      >
+        {drawn.text}
+      </text>
+    </g>
+  )
+}
+
 function PersonLink({
   personId,
   treeId,
@@ -969,7 +1018,6 @@ function OutlineItem({
   note?: string
 }) {
   const link = { treeId, search, people }
-  const nameOf = (personId: string) => describe(people.get(personId))
   return (
     <li>
       <PersonLink personId={node.personId} {...link} />
@@ -981,37 +1029,71 @@ function OutlineItem({
           ))}
         </ul>
       )}
-      {node.families.length > 0 && (
-        <ul aria-label="Partners and children" className="ml-4">
-          {node.families.map((family) => (
-            <li key={family.key}>
-              {family.partner ? (
-                <>
-                  With <PersonLink personId={family.partner.personId} {...link} />
-                </>
-              ) : (
-                'With no partner recorded'
-              )}
-              {family.children.length > 0 && (
-                <ul aria-label="Children" className="ml-4">
-                  {family.children.map(({ person, links }) => (
-                    <OutlineItem
-                      key={person.key}
-                      node={person}
-                      {...link}
-                      note={links
-                        .map(
-                          ({ relationship, parentId }) => `${relationship} by ${nameOf(parentId)}`,
-                        )
-                        .join('; ')}
-                    />
-                  ))}
-                </ul>
-              )}
-            </li>
+      {node.siblings.length > 0 && (
+        <ul aria-label="Brothers and sisters" className="ml-4">
+          {node.siblings.map((sibling) => (
+            <OutlineItem key={sibling.key} node={sibling} {...link} />
           ))}
         </ul>
       )}
+      <OutlineFamilies label="Partners and children" families={node.families} {...link} />
+      <OutlineFamilies
+        label="Other partners and children"
+        families={node.otherFamilies}
+        {...link}
+      />
     </li>
+  )
+}
+
+function OutlineFamilies({
+  label,
+  families,
+  treeId,
+  search,
+  people,
+}: {
+  label: string
+  families: OutlineFamily[]
+  treeId: string
+  search: TreeSearch
+  people: ReadonlyMap<string, TreeGraphPerson>
+}) {
+  if (families.length === 0) return null
+  const link = { treeId, search, people }
+  const nameOf = (personId: string) => describe(people.get(personId))
+  return (
+    <ul aria-label={label} className="ml-4">
+      {families.map((family) => (
+        <li key={family.key}>
+          {family.partner ? (
+            <>
+              With <PersonLink personId={family.partner.personId} {...link} />
+            </>
+          ) : (
+            'With no partner recorded'
+          )}
+          {family.children.length > 0 && (
+            <ul aria-label="Children" className="ml-4">
+              {family.children.map(({ person, links }) => (
+                <OutlineItem
+                  key={person.key}
+                  node={person}
+                  {...link}
+                  note={links
+                    .map(({ relationship, parentId }) => `${relationship} by ${nameOf(parentId)}`)
+                    .join('; ')}
+                />
+              ))}
+            </ul>
+          )}
+          {family.hidden !== undefined && (
+            <p className="ml-4">
+              {family.hidden === 1 ? '1 child' : `${String(family.hidden)} children`} not shown here
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -8,6 +8,7 @@ import {
   boxCenter,
   boxLines,
   familyLines,
+  hiddenMarker,
   lineKey,
   partnersLine,
   NAME_LINE,
@@ -108,6 +109,27 @@ function TreePicture({ layout, people, title, pictureRef }: TreePictureProps) {
               </Fragment>
             ))}
           </Fragment>
+        )
+      })}
+      {layout.hidden.map((marker) => {
+        const drawn = hiddenMarker(marker, byKey)
+        if (!drawn) return null
+        const { tag } = drawn
+        return (
+          <g key={`h:${marker.familyId}:${marker.parents.join('+')}`}>
+            <path d={drawn.drop} fill="none" stroke={INK} strokeWidth={1.5} />
+            <rect {...tag} rx={tag.height / 2} fill={PAPER} stroke={INK} strokeDasharray="4 3" />
+            <text
+              x={tag.x + tag.width / 2}
+              y={tag.y + tag.height / 2}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fontSize={YEARS_LINE.size}
+              fontStyle="italic"
+            >
+              {drawn.text}
+            </text>
+          </g>
         )
       })}
       {layout.boxes.map((box) => {

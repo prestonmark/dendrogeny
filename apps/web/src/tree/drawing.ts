@@ -1,5 +1,11 @@
 import type { ChildRelationship } from '@dendrogeny/domain'
-import type { ChildrenConnector, Connector, LayoutBox, PartnersConnector } from './layout.ts'
+import type {
+  ChildrenConnector,
+  Connector,
+  HiddenChildren,
+  LayoutBox,
+  PartnersConnector,
+} from './layout.ts'
 
 /**
  * How the tree view turns the layout's positions into SVG pixels, and how its lines and
@@ -247,6 +253,58 @@ export function familyLines(
     drop: `M${n(x)},${n(start)}V${n(bar)}${left < right ? `M${n(left)},${n(bar)}H${n(right)}` : ''}`,
     children,
   }
+}
+
+export interface HiddenMarker {
+  /** From the parents' line, or a lone parent's box, down to the tag. */
+  drop: string
+  /** The tag, centered where the children's bar would be. */
+  tag: { x: number; y: number; width: number; height: number }
+  text: string
+}
+
+const TAG_HEIGHT = 20
+/** Roughly the width of a character in the tag's small type, and the space either side. */
+const TAG_CHARACTER = 7
+const TAG_PADDING = 10
+
+/**
+ * Where children are left out of Whole family (#157, #158): a short line down from where their
+ * family's line would drop, to a tag saying how many. The layout keeps other lines at least
+ * half a column from it, so the tag fits. Undefined when a parent's box isn't in the layout.
+ */
+export function hiddenMarker(
+  marker: HiddenChildren,
+  byKey: ReadonlyMap<string, LayoutBox>,
+): HiddenMarker | undefined {
+  const parents = marker.parents.map((key) => byKey.get(key))
+  const [first] = parents
+  if (!first || parents.some((parent) => parent === undefined)) return undefined
+  const y = boxCenter(first).y
+  const bottom = y + BOX_HEIGHT / 2
+  const start =
+    parents.length === 1
+      ? bottom
+      : marker.below === undefined
+        ? y
+        : bottom + BELOW_STEP * marker.below
+  const middle = bottom + (ROW_HEIGHT - BOX_HEIGHT) / 2
+  const x = marker.x * COLUMN_WIDTH
+  const text = `${String(marker.count)} more`
+  const width = text.length * TAG_CHARACTER + 2 * TAG_PADDING
+  const top = middle - TAG_HEIGHT / 2
+  return {
+    drop: `M${n(x)},${n(start)}V${n(top)}`,
+    tag: { x: x - width / 2, y: top, width, height: TAG_HEIGHT },
+    text,
+  }
+}
+
+/** What a marker means, for its tooltip: how many, and who to center on to see them. */
+export function hiddenMarkerTitle(count: number, parentNames: readonly string[]): string {
+  const children = count === 1 ? '1 child' : `${String(count)} children`
+  const names = parentNames.map((name) => (name === '' ? 'the parent with no name' : name))
+  return `${children} not shown here. Center the tree on ${names.join(' or ')} to see them.`
 }
 
 /**
