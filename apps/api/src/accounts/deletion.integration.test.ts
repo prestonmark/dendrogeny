@@ -261,3 +261,34 @@ describe('POST /api/me/deletion', () => {
     expect(logged).not.toContain(name)
   })
 })
+
+// An admin's account can't be deleted through the API, their own included (ADR 0012, #143):
+// they stop being an admin with `pnpm admin --remove` first.
+describe("an admin's own account (#143)", () => {
+  it('refuses to plan deleting it', async () => {
+    const { world, accounts, app } = await setUp()
+    accounts.admins.add(world.users.admin)
+    const response = await callAs(app, world, 'admin', '/api/me/deletion')
+    expect((await refusal(response, 409)).error).toBe('admin_account')
+  })
+
+  it('refuses to delete it, changing nothing, even when they are in a tree', async () => {
+    const { world, accounts, deleteAccount } = await setUp()
+    accounts.admins.add(world.users.admin)
+    await memberships.addMembership({
+      treeId: world.tree.treeId,
+      userId: world.users.admin,
+      role: 'viewer',
+    })
+    expect((await refusal(await deleteAccount('admin'), 409)).error).toBe('admin_account')
+    expect(await memberIds(world)).toContain(world.users.admin)
+    expect(accounts.deleted).toEqual([])
+  })
+
+  it('goes by the admins group, not the sign-in: someone no longer an admin can delete theirs', async () => {
+    const { world, accounts, deleteAccount } = await setUp()
+    // Their sign-in still says admin until it expires, but the group no longer holds them.
+    expect((await deleteAccount('admin')).status).toBe(204)
+    expect(accounts.deleted).toEqual([world.users.admin])
+  })
+})

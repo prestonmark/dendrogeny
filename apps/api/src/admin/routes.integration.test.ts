@@ -417,6 +417,23 @@ describe("any tree's members", () => {
     expect(accounts.deleted).toEqual([world.users.viewer])
   })
 
+  it('keeps the account of an admin removed from their only tree (#143)', async () => {
+    const { world, accounts, send } = await setUp()
+    accounts.admins.add(world.users.nonMember)
+    await memberships.addMembership({
+      treeId: world.tree.treeId,
+      userId: world.users.nonMember,
+      role: 'viewer',
+    })
+    const response = await send(
+      'admin',
+      'DELETE',
+      `${treePath(world)}/members/${world.users.nonMember}`,
+    )
+    expect(response.status).toBe(204)
+    expect(accounts.deleted).toEqual([])
+  })
+
   it('never removes the last owner', async () => {
     const { world, send } = await setUp()
     const response = await send(

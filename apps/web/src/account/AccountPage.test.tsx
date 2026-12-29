@@ -144,6 +144,19 @@ describe('the account page', () => {
     expect(await screen.findByRole('button', { name: 'Delete my account' })).toBeDefined()
   })
 
+  it("tells an admin their account can't be deleted here, offering nothing to press (#143)", async () => {
+    const api = accountApi({ plans: [new ApiError(409, 'admin', 'admin_account')] })
+    renderAt(ACCOUNT_PAGE, api)
+    expect(
+      await screen.findByText(
+        "An admin's account can't be deleted here. Stop being an admin first, with pnpm admin --remove.",
+      ),
+    ).toBeDefined()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
   it('says it is checking while the plan loads', async () => {
     renderAt(ACCOUNT_PAGE, accountApi({ fetchAccountDeletion: () => pending() }))
     expect((await screen.findByText('Checking your trees…')).getAttribute('role')).toBe('status')
@@ -263,6 +276,11 @@ describe('deleting the account', () => {
       'a tree is importing',
       new ApiError(409, 'busy', 'import_in_progress'),
       'A tree that would be deleted is busy with an import or clear. Try again once it has finished.',
+    ],
+    [
+      'they became an admin since the page loaded (#143)',
+      new ApiError(409, 'admin', 'admin_account'),
+      "An admin's account can't be deleted here. Stop being an admin first, with pnpm admin --remove.",
     ],
     [
       'anything else',

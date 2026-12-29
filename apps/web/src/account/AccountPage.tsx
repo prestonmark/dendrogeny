@@ -15,12 +15,20 @@ const deletionPlanKey = ['account-deletion'] as const
 /** Shown after the trees changed since the plan loaded, once it's loaded again. */
 const TREES_CHANGED = 'Your trees have changed since this page loaded. Check them again below.'
 
+/** An admin's account can't be deleted through the API (#143). */
+const ADMIN_ACCOUNT =
+  "An admin's account can't be deleted here. Stop being an admin first, with pnpm admin --remove."
+
+const isAdminAccount = (error: unknown) =>
+  error instanceof ApiError && error.code === 'admin_account'
+
 /** Codes that mean the plan the page showed is out of date. */
 const STALE = new Set(['last_owner', 'confirmation_mismatch'])
 
 function deleteFailure(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return SESSION_ENDED
+    if (isAdminAccount(error)) return ADMIN_ACCOUNT
     if (error.code === 'import_in_progress' || error.code === 'clear_in_progress') {
       return 'A tree that would be deleted is busy with an import or clear. Try again once it has finished.'
     }
@@ -63,6 +71,8 @@ export function AccountPage() {
         {notice !== undefined && <Alert>{notice}</Alert>}
         {plan.isPending ? (
           <Status>Checking your trees…</Status>
+        ) : plan.isError && isAdminAccount(plan.error) ? (
+          <p className="text-ink">{ADMIN_ACCOUNT}</p>
         ) : plan.isError ? (
           <>
             <Alert>
