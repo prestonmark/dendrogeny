@@ -265,7 +265,7 @@ describe('the help page (#126)', () => {
       'Dotted: step, other, or not recorded',
     ])
     expect(screen.getByText(/Tap someone to center the tree on them/)).toBeDefined()
-    expect(screen.getByText(/More generations above/)).toBeDefined()
+    expect(screen.getByText(/choose Options above the tree, then More or Fewer/)).toBeDefined()
   })
 
   it('names the buttons for search, relationships, printing and adding relatives', async () => {

@@ -27,9 +27,9 @@ Members could show more generations but not fewer, and every feature so far has 
 - **Above the tree** sit only the view switch and an **Options** button. Zoom in, Zoom out and Center stay on the tree itself, as now.
 - **Options opens a panel** below it, following the disclosure pattern: the button says whether it's open (`aria-expanded`), and the panel is ordinary page content, not a menu. It stays open while a member uses it, so they can step through several generations, and closes from the button or with Escape, which returns focus to the button.
 - **The panel holds:**
-  - **Generations above** and **Generations below**, each a stepper: a "Fewer" button, the number, and a "More" button. Their names say which they change, such as "Fewer generations above", and the number is announced when it changes. A button is turned off at the view's limit: 1 to 10 above and 0 to 10 below in the Hourglass, and 1 to 4 above and 0 to 4 below in Whole family.
+  - **Generations above** and **Generations below**, each a stepper: a "Fewer" button, the number, and a "More" button. Their names say which they change, such as "Fewer generations above", and the number is announced when it changes, as "4 generations above". A button is turned off at the view's limit: 1 to 10 above and 0 to 10 below in the Hourglass, and 1 to 4 above and 0 to 4 below in Whole family. It's turned off with `aria-disabled` rather than `disabled`, so a button that reaches its limit while it has focus keeps it.
   - **Print** and **Save as image**, moved from the row above the tree.
-- **The numbers stay in the address** as `up` and `down`, as now, and are left out when they're the view's default.
+- **The numbers stay in the address** as `up` and `down`, as now, and are left out when they're the view's default. Each step replaces the address, as "More generations" did, so Back leaves the tree rather than taking one step back; stepping from 1 to 10 would otherwise take 10 presses of Back to leave.
 - **Later features go in the panel**, not in new buttons above the tree.
 
 ### The tree uses the whole window (#161, #164)

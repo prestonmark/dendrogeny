@@ -98,6 +98,12 @@ const box = async (name: string | RegExp) => within(await drawing()).getByRole('
 const searchOf = (history: ReturnType<typeof createMemoryHistory>) =>
   new URLSearchParams(history.location.search)
 
+/** Opens the Options panel above the tree (#160), and gives it back. */
+async function openOptions() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Options' }))
+  return screen.getByRole('group', { name: 'Tree options' })
+}
+
 /** The scale in the drawing's transform, such as 1 for translate(200,300) scale(1). */
 async function scale() {
   const viewport = (await drawing()).querySelector('[data-viewport]')
@@ -348,35 +354,155 @@ describe('the tree view', () => {
     expect(within(tree).queryAllByRole('button', { name: /not recorded/i })).toEqual([])
   })
 
-  describe('more generations', () => {
-    it('shows further up, keeping the person', async () => {
+  describe('options (#160)', () => {
+    it('keeps only an Options button above the tree, its panel closed until opened', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      await drawing()
+      const options = screen.getByRole('button', { name: 'Options' })
+      expect(options.getAttribute('aria-expanded')).toBe('false')
+      expect(screen.queryByRole('group', { name: 'Tree options' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
+
+      const panel = await openOptions()
+      expect(options.getAttribute('aria-expanded')).toBe('true')
+      expect(options.getAttribute('aria-controls')).toBe(panel.id)
+      expect(within(panel).getByRole('button', { name: 'Print' })).toBeDefined()
+      expect(within(panel).getByRole('button', { name: 'Save as image' })).toBeDefined()
+    })
+
+    it('stays open while used, and closes with the Options button', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      const panel = await openOptions()
+      fireEvent.click(within(panel).getByRole('button', { name: 'More generations above' }))
+      await waitFor(() => {
+        expect(searchOf(history).get('up')).toBe('4')
+      })
+      expect(screen.getByRole('group', { name: 'Tree options' })).toBe(panel)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Options' }))
+      expect(screen.getByRole('button', { name: 'Options' }).getAttribute('aria-expanded')).toBe(
+        'false',
+      )
+      expect(screen.queryByRole('group', { name: 'Tree options' })).toBeNull()
+    })
+
+    it('closes with Escape, and focus goes back to the Options button', async () => {
+      renderTree(`/trees/${TREE}?person=${WREN}`)
+      const panel = await openOptions()
+      const more = within(panel).getByRole('button', { name: 'More generations below' })
+      more.focus()
+      fireEvent.keyDown(more, { key: 'Escape' })
+      const options = screen.getByRole('button', { name: 'Options' })
+      expect(options.getAttribute('aria-expanded')).toBe('false')
+      expect(screen.queryByRole('group', { name: 'Tree options' })).toBeNull()
+      expect(document.activeElement).toBe(options)
+    })
+  })
+
+  describe('generations (#160)', () => {
+    it('shows more above, keeping the person', async () => {
       const { history } = renderTree(`/trees/${TREE}?person=${MOSS}`)
-      fireEvent.click(await screen.findByRole('button', { name: 'More generations above' }))
+      const panel = await openOptions()
+      fireEvent.click(within(panel).getByRole('button', { name: 'More generations above' }))
       await waitFor(() => {
         expect(searchOf(history).get('up')).toBe('4')
       })
       expect(searchOf(history).get('person')).toBe(MOSS)
     })
 
-    it('shows further down', async () => {
-      const { history } = renderTree(`/trees/${TREE}?person=${IVY}&down=1`)
-      expect(within(await drawing()).queryByRole('button', { name: 'Moss Thistlewood' })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: 'More generations below' }))
+    it('shows fewer above', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&up=2`)
+      expect(await box('Ivy Larkspur, about 1850 – 1921')).toBeDefined()
+      const panel = await openOptions()
+      fireEvent.click(within(panel).getByRole('button', { name: 'Fewer generations above' }))
       await waitFor(() => {
-        expect(searchOf(history).get('down')).toBe('2')
+        expect(searchOf(history).get('up')).toBe('1')
       })
-      expect(await box('Moss Thistlewood')).toBeDefined()
+      expect(within(await drawing()).queryByRole('button', { name: /^Ivy Larkspur/ })).toBeNull()
+      expect(await box('Wren Larkspur')).toBeDefined()
     })
 
-    it('stops at 10', async () => {
-      renderTree(`/trees/${TREE}?person=${MOSS}&up=10&down=10`)
-      await drawing()
-      expect(
-        screen.getByRole('button', { name: 'More generations above' }).hasAttribute('disabled'),
-      ).toBe(true)
-      expect(
-        screen.getByRole('button', { name: 'More generations below' }).hasAttribute('disabled'),
-      ).toBe(true)
+    it('shows more and fewer below, leaving the default out of the address', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${IVY}&down=1`)
+      expect(within(await drawing()).queryByRole('button', { name: 'Moss Thistlewood' })).toBeNull()
+      const panel = await openOptions()
+
+      fireEvent.click(within(panel).getByRole('button', { name: 'More generations below' }))
+      await waitFor(() => {
+        expect(searchOf(history).has('down')).toBe(false)
+      })
+      expect(await box('Moss Thistlewood')).toBeDefined()
+
+      fireEvent.click(within(panel).getByRole('button', { name: 'Fewer generations below' }))
+      await waitFor(() => {
+        expect(searchOf(history).get('down')).toBe('1')
+      })
+      expect(within(await drawing()).queryByRole('button', { name: 'Moss Thistlewood' })).toBeNull()
+      expect(searchOf(history).get('person')).toBe(IVY)
+    })
+
+    it('shows each number, and announces it when it changes', async () => {
+      renderTree(`/trees/${TREE}?person=${MOSS}&up=2&down=1`)
+      const panel = await openOptions()
+      const numbers = () =>
+        within(panel)
+          .getAllByRole('status')
+          .map((status) => status.textContent)
+      expect(numbers()).toEqual(['2 generations above', '1 generation below'])
+
+      fireEvent.click(within(panel).getByRole('button', { name: 'Fewer generations above' }))
+      fireEvent.click(within(panel).getByRole('button', { name: 'Fewer generations below' }))
+      await waitFor(() => {
+        expect(numbers()).toEqual(['1 generation above', '0 generations below'])
+      })
+      for (const status of within(panel).getAllByRole('status')) {
+        expect(status.getAttribute('aria-live')).toBe('polite')
+      }
+    })
+
+    it('turns the buttons off at 1 to 10 above and 0 to 10 below, keeping them in reach', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&up=10&down=10`)
+      let panel = await openOptions()
+      const offAt = (name: string) =>
+        within(panel).getByRole('button', { name }).getAttribute('aria-disabled')
+      expect(offAt('More generations above')).toBe('true')
+      expect(offAt('More generations below')).toBe('true')
+      expect(offAt('Fewer generations above')).toBe('false')
+      expect(offAt('Fewer generations below')).toBe('false')
+
+      // Turned off, not disabled, so focus stays on a button that reaches the limit.
+      const more = within(panel).getByRole('button', { name: 'More generations above' })
+      expect(more.hasAttribute('disabled')).toBe(false)
+      fireEvent.click(more)
+      expect(searchOf(history).get('up')).toBe('10')
+
+      cleanup()
+      renderTree(`/trees/${TREE}?person=${MOSS}&up=1&down=0`)
+      panel = await openOptions()
+      expect(offAt('Fewer generations above')).toBe('true')
+      expect(offAt('Fewer generations below')).toBe('true')
+      expect(offAt('More generations above')).toBe('false')
+      expect(offAt('More generations below')).toBe('false')
+    })
+
+    it('replaces the address, so Back goes to the person before, not the step before', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      fireEvent.click(await box('Moss Thistlewood'))
+      await waitFor(() => {
+        expect(searchOf(history).get('person')).toBe(MOSS)
+      })
+      const panel = await openOptions()
+      fireEvent.click(within(panel).getByRole('button', { name: 'More generations above' }))
+      await waitFor(() => {
+        expect(searchOf(history).get('up')).toBe('4')
+      })
+      act(() => {
+        history.back()
+      })
+      await waitFor(() => {
+        expect(searchOf(history).get('person')).toBe(WREN)
+      })
+      expect(searchOf(history).has('up')).toBe(false)
     })
   })
 
@@ -501,7 +627,8 @@ describe('printing and saving as an image (#93)', () => {
 
   /** Saves the tree as shown, and gives back the file as a parsed document and as text. */
   async function save() {
-    fireEvent.click(await screen.findByRole('button', { name: 'Save as image' }))
+    const panel = await openOptions()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Save as image' }))
     await waitFor(() => {
       expect(downloads).toHaveLength(1)
     })
@@ -591,10 +718,11 @@ describe('printing and saving as an image (#93)', () => {
     expect(svg.querySelector('title')?.textContent).toBe('Family tree centered on Ivy Larkspur')
   })
 
-  it('opens the browser’s print dialog with the Print button', async () => {
+  it('opens the browser’s print dialog with the Print button in Options', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     renderTree(`/trees/${TREE}?person=${WREN}`)
-    fireEvent.click(await screen.findByRole('button', { name: 'Print' }))
+    const panel = await openOptions()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Print' }))
     expect(print).toHaveBeenCalledOnce()
   })
 

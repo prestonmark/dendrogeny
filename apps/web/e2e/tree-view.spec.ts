@@ -126,16 +126,68 @@ test('a member explores the tree from themselves to a grandparent and their page
   })
 })
 
+test('a member shows fewer and more generations from Options (#160)', async ({ page }) => {
+  await signInAs(page, 'viewer')
+  await page.goto(`/trees/${TREE.treeId}`)
+  const tree = page.getByRole('group', { name: /^Family tree centered on/ })
+  await expect(tree).toHaveAccessibleName('Family tree centered on Abel Quillfeather')
+  const options = page.getByRole('button', { name: 'Options' })
+  const panel = page.getByRole('group', { name: 'Tree options' })
+  const above = panel.getByRole('status').first()
+  const grandparent = tree.getByRole('button', { name: /^Nathaniel Quillfeather/ })
+
+  await test.step('Options opens a panel below it', async () => {
+    await expect(options).toHaveAttribute('aria-expanded', 'false')
+    await expect(panel).toBeHidden()
+    await options.click()
+    await expect(options).toHaveAttribute('aria-expanded', 'true')
+    await expect(above).toHaveText('3 generations above')
+    await expectAccessible(page)
+  })
+
+  await test.step('fewer generations above leaves out the grandparents', async () => {
+    await expect(grandparent).toHaveCount(1)
+    const fewer = panel.getByRole('button', { name: 'Fewer generations above' })
+    await fewer.click()
+    await fewer.click()
+    await expect(above).toHaveText('1 generation above')
+    await expect(fewer).toBeDisabled()
+    await expect(page).toHaveURL(/[?&]up=1(&|$)/)
+    await expect(grandparent).toHaveCount(0)
+    await expect(tree).toHaveAccessibleName('Family tree centered on Abel Quillfeather')
+  })
+
+  await test.step('more brings them back, and the usual number leaves the address', async () => {
+    const more = panel.getByRole('button', { name: 'More generations above' })
+    await more.click()
+    await more.click()
+    await expect(above).toHaveText('3 generations above')
+    await expect(page).not.toHaveURL(/[?&]up=/)
+    await expect(grandparent).toHaveCount(1)
+  })
+
+  await test.step('Escape closes the panel and goes back to Options', async () => {
+    await panel.getByRole('button', { name: 'More generations below' }).focus()
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(options).toBeFocused()
+    await expect(options).toHaveAttribute('aria-expanded', 'false')
+    await expectAccessible(page)
+  })
+})
+
 test('a member prints the tree and saves it as an image (#93)', async ({ page }, testInfo) => {
   await signInAs(page, 'viewer')
   await page.goto(`/trees/${TREE.treeId}`)
   const tree = page.getByRole('group', { name: /^Family tree centered on/ })
   await expect(tree).toHaveAccessibleName('Family tree centered on Abel Quillfeather')
   const printed = page.locator('[data-print-tree] svg')
+  const panel = page.getByRole('group', { name: 'Tree options' })
 
   await test.step('the picture to print is hidden on screen', async () => {
     await expect(printed).toBeHidden()
-    await expect(page.getByRole('button', { name: 'Print' })).toBeVisible()
+    await page.getByRole('button', { name: 'Options' }).click()
+    await expect(panel.getByRole('button', { name: 'Print' })).toBeVisible()
     await expectAccessible(page)
   })
 
@@ -144,7 +196,13 @@ test('a member prints the tree and saves it as an image (#93)', async ({ page },
     await expect(page.getByRole('banner')).toBeHidden()
     await expect(heading(page, 'Family tree')).toBeHidden()
     await expect(tree).toBeHidden()
-    for (const control of ['More generations above', 'Print', 'Save as image', 'Zoom in']) {
+    for (const control of [
+      'Options',
+      'More generations above',
+      'Print',
+      'Save as image',
+      'Zoom in',
+    ]) {
       await expect(page.getByRole('button', { name: control })).toBeHidden()
     }
     await expect(printed).toBeVisible()
@@ -160,7 +218,7 @@ test('a member prints the tree and saves it as an image (#93)', async ({ page },
 
   await test.step('"Save as image" downloads an SVG that opens on its own', async () => {
     const downloading = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Save as image' }).click()
+    await panel.getByRole('button', { name: 'Save as image' }).click()
     const download = await downloading
     expect(download.suggestedFilename()).toBe('family-tree.svg')
     const file = testInfo.outputPath('family-tree.svg')

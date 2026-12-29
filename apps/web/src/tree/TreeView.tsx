@@ -13,6 +13,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type Ref,
 } from 'react'
 import { lifeYears } from '../people/life-years.ts'
 import type { TreeSearch } from '../router.tsx'
@@ -32,10 +33,12 @@ import {
 } from './drawing.ts'
 import { nextBox, type Direction } from './keyboard.ts'
 import {
+  DEFAULT_DOWN,
+  DEFAULT_UP,
   FOCUS_KEY,
+  GENERATION_LIMITS,
   indexTree,
   layoutTree,
-  MAX_GENERATIONS,
   type Connector,
   type LayoutBox,
   type MissingParentBox,
@@ -120,6 +123,9 @@ export default function TreeView({
   const boxRefs = useRef(new Map<string, SVGGElement>())
   const pictureRef = useRef<SVGSVGElement>(null)
   const [view, setView] = useState<ViewTransform>({ x: 0, y: 0, k: 1 })
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const optionsRef = useRef<HTMLButtonElement>(null)
+  const optionsId = useId()
 
   /** Moves the view, gliding unless asked not to or the device asks for less motion. */
   const moveView = useCallback((to: ViewTransform, glide: boolean) => {
@@ -263,11 +269,22 @@ export default function TreeView({
     void navigate({ to: '/trees/$treeId/people/$personId', params: { treeId, personId } })
   }
 
-  const more = (change: { up: number } | { down: number }) => {
+  /**
+   * Shows a generation more or fewer one way, within the limits, leaving the number out of the
+   * address when it's the usual one. Each step starts from the address as it is by then, so
+   * quick steps add up. Steps replace the address, so Back leaves the tree rather than undoing
+   * each step.
+   */
+  const stepGenerations = (which: 'up' | 'down', by: 1 | -1) => {
+    const usual = which === 'up' ? DEFAULT_UP : DEFAULT_DOWN
+    const { min, max } = GENERATION_LIMITS[which]
     void navigate({
       to: '/trees/$treeId',
       params: { treeId },
-      search: { ...search, ...change },
+      search: (now: TreeSearch) => {
+        const count = Math.min(max, Math.max(min, (now[which] ?? usual) + by))
+        return { ...now, [which]: count === usual ? undefined : count }
+      },
       replace: true,
     })
   }
@@ -352,37 +369,68 @@ export default function TreeView({
   // footer stay on screen; at least 20rem, with the page scrolling on a short window (#164).
   return (
     <div className="flex flex-1 flex-col gap-3">
-      <div className="flex flex-wrap gap-2">
-        <ToolButton
-          onClick={() => {
-            more({ up: up + 1 })
-          }}
-          disabled={up >= MAX_GENERATIONS}
+      {/* Only the Options button sits above the tree; its panel holds the rest (#160). */}
+      <div
+        className="flex flex-col gap-2"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !optionsOpen) return
+          event.preventDefault()
+          setOptionsOpen(false)
+          optionsRef.current?.focus()
+        }}
+      >
+        <div className="flex flex-wrap gap-2">
+          <ToolButton
+            buttonRef={optionsRef}
+            expanded={optionsOpen}
+            controls={optionsId}
+            onClick={() => {
+              setOptionsOpen(!optionsOpen)
+            }}
+          >
+            Options
+          </ToolButton>
+        </div>
+        <div
+          id={optionsId}
+          role="group"
+          aria-label="Tree options"
+          hidden={!optionsOpen}
+          className="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-2xl border border-line bg-surface p-3"
         >
-          More generations above
-        </ToolButton>
-        <ToolButton
-          onClick={() => {
-            more({ down: down + 1 })
-          }}
-          disabled={down >= MAX_GENERATIONS}
-        >
-          More generations below
-        </ToolButton>
-        <ToolButton
-          onClick={() => {
-            window.print()
-          }}
-        >
-          Print
-        </ToolButton>
-        <ToolButton
-          onClick={() => {
-            if (pictureRef.current) savePicture(pictureRef.current)
-          }}
-        >
-          Save as image
-        </ToolButton>
+          <Stepper
+            direction="above"
+            value={up}
+            {...GENERATION_LIMITS.up}
+            onStep={(by) => {
+              stepGenerations('up', by)
+            }}
+          />
+          <Stepper
+            direction="below"
+            value={down}
+            {...GENERATION_LIMITS.down}
+            onStep={(by) => {
+              stepGenerations('down', by)
+            }}
+          />
+          <div className="flex flex-wrap gap-2">
+            <ToolButton
+              onClick={() => {
+                window.print()
+              }}
+            >
+              Print
+            </ToolButton>
+            <ToolButton
+              onClick={() => {
+                if (pictureRef.current) savePicture(pictureRef.current)
+              }}
+            >
+              Save as image
+            </ToolButton>
+          </div>
+        </div>
       </div>
 
       <div
@@ -518,25 +566,95 @@ export default function TreeView({
 function ToolButton({
   label,
   onClick,
-  disabled = false,
+  off = false,
+  expanded,
+  controls,
+  buttonRef,
   children,
 }: {
-  /** The button's name when its text is a symbol. */
+  /** The button's name when its text is a symbol or a short word. */
   label?: string
   onClick: () => void
-  disabled?: boolean
+  /**
+   * Turned off with `aria-disabled`, not `disabled`, so a button that reaches its limit while
+   * it has focus keeps it.
+   */
+  off?: boolean
+  /** For a button that shows and hides a panel. */
+  expanded?: boolean
+  controls?: string
+  buttonRef?: Ref<HTMLButtonElement>
   children: string
 }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      className="min-h-11 min-w-11 rounded-full border border-quiet bg-surface px-3 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
+      aria-disabled={off}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      onClick={() => {
+        if (!off) onClick()
+      }}
+      className="min-h-11 min-w-11 rounded-full border border-quiet bg-surface px-3 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-surface"
     >
       {children}
     </button>
+  )
+}
+
+/**
+ * Generations one way (#160): Fewer, the number, and More. The number is announced when it
+ * changes, with what it counts, since on its own it would read as just "4".
+ */
+function Stepper({
+  direction,
+  value,
+  min,
+  max,
+  onStep,
+}: {
+  direction: 'above' | 'below'
+  value: number
+  min: number
+  max: number
+  onStep: (by: 1 | -1) => void
+}) {
+  const labelId = useId()
+  return (
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1">
+      <span id={labelId} className="text-sm font-semibold text-ink">
+        {direction === 'above' ? 'Generations above' : 'Generations below'}
+      </span>
+      <div className="flex items-center gap-2">
+        <ToolButton
+          label={`Fewer generations ${direction}`}
+          off={value <= min}
+          onClick={() => {
+            onStep(-1)
+          }}
+        >
+          Fewer
+        </ToolButton>
+        <output aria-live="polite" className="min-w-8 text-center text-lg font-semibold text-ink">
+          {value}
+          <span className="sr-only">
+            {' '}
+            {value === 1 ? 'generation' : 'generations'} {direction}
+          </span>
+        </output>
+        <ToolButton
+          label={`More generations ${direction}`}
+          off={value >= max}
+          onClick={() => {
+            onStep(1)
+          }}
+        >
+          More
+        </ToolButton>
+      </div>
+    </div>
   )
 }
 
