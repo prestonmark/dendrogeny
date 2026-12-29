@@ -32,14 +32,15 @@ Members could show more generations but not fewer, and every feature so far has 
 - **The numbers stay in the address** as `up` and `down`, as now, and are left out when they're the view's default.
 - **Later features go in the panel**, not in new buttons above the tree.
 
-### The tree uses the whole window (#161)
+### The app uses the whole window (#161)
 
-Every page in a tree sits in a column at most 1024px wide, and the tree's own area is at most 640px tall. That suits reading, but the tree is a picture that can be very wide, and on a large screen most of the window stays empty.
+Every page in the app sat in a column at most 1024px wide, and the tree's own area was at most 640px tall. On a large screen most of the window stayed empty, and the tree, which can be very wide, was a small box in the middle.
 
-- **The tree page is as wide as the window**, with the usual small margins. Its heading, the switch and Options sit at the left above the tree. Other pages keep the reading column, and so does the site's header, so moving between pages doesn't shift the menu.
-- **The tree fills the window's height** below the controls, at least 20rem tall, so the whole of it is in view without scrolling the page. Below it come the link to the person's page and the list of people shown, as now.
+- **The app's pages are as wide as the window**, with the usual small margins: the header, the page itself and the footer. That's every page inside the app, in a tree or not. Form fields keep their own widths, so they don't stretch across the screen.
+- **Standalone text pages keep a reading column**: the help page, the privacy page, sign-in and the goodbye page. Their lines would be hard to read across a wide screen.
+- **The tree fills the window's height** below the controls, at least 20rem tall, so the whole of it is in view without scrolling the page. The frame measures where it starts on the page when the window or the page above it changes size, not as the tree moves. Below it come the link to the person's page and the list of people shown, as now.
 - **On a phone** the tree takes the screen below the controls, and the page scrolls on to what's below.
-- **It opens as now**, centered on the person at the usual size. A bigger window shows more of the tree around them.
+- **It opens as now**, centered on the person at the usual size. A bigger window shows more of the tree around them, and resizing keeps the same point in the middle.
 - **Printing is unchanged**: the picture is the whole tree as set up, whatever the window's size.
 
 ### What Whole family shows

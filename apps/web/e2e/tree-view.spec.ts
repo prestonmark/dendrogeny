@@ -177,3 +177,46 @@ test('a member prints the tree and saves it as an image (#93)', async ({ page },
     await image.close()
   })
 })
+
+test('the tree uses the whole window (#161)', async ({ page, isMobile }) => {
+  // A widescreen monitor, full screen. The phone keeps its own size.
+  if (!isMobile) await page.setViewportSize({ width: 1920, height: 1080 })
+  await signInAs(page, 'viewer')
+  await page.goto(`/trees/${TREE.treeId}`)
+  const tree = page.getByRole('group', { name: /^Family tree centered on/ })
+  await expect(tree).toHaveAccessibleName('Family tree centered on Abel Quillfeather')
+  const window = page.viewportSize()
+  if (!window) throw new Error('No viewport')
+
+  await test.step('it reaches across the window, and down to its bottom', async () => {
+    const frame = await tree.boundingBox()
+    if (!frame) throw new Error('The tree is not drawn')
+    expect(frame.width).toBeGreaterThan(window.width - 64)
+    expect(frame.y + frame.height).toBeGreaterThan(window.height - 40)
+    expect(frame.y + frame.height).toBeLessThanOrEqual(window.height)
+    await expectAccessible(page)
+  })
+
+  await test.step('it opens with the person in the middle', async () => {
+    const frame = await tree.boundingBox()
+    const center = await tree.locator('[aria-current="true"]').boundingBox()
+    if (!frame || !center) throw new Error('The tree is not drawn')
+    const middle = (box: { x: number; width: number }) => box.x + box.width / 2
+    expect(Math.abs(middle(center) - middle(frame))).toBeLessThan(center.width / 2)
+  })
+
+  await test.step('the header reaches across the window too', async () => {
+    const menu = await page.getByRole('button', { name: 'Menu' }).boundingBox()
+    if (!menu) throw new Error('No menu')
+    expect(menu.x + menu.width).toBeGreaterThan(window.width - 64)
+  })
+
+  await test.step("a person's page uses the whole window as well", async () => {
+    await page.getByRole('link', { name: "Open Abel Quillfeather's page" }).click()
+    await expect(heading(page, 'Abel Quillfeather')).toBeVisible()
+    const main = await page.getByRole('main').boundingBox()
+    if (!main) throw new Error('No main content')
+    expect(main.width).toBeGreaterThan(window.width - 64)
+    await expectAccessible(page)
+  })
+})
