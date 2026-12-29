@@ -375,7 +375,7 @@ describe('the tree view', () => {
       const panel = await openOptions()
       fireEvent.click(within(panel).getByRole('button', { name: 'More generations above' }))
       await waitFor(() => {
-        expect(searchOf(history).get('up')).toBe('4')
+        expect(searchOf(history).get('up')).toBe('3')
       })
       expect(screen.getByRole('group', { name: 'Tree options' })).toBe(panel)
 
@@ -401,7 +401,7 @@ describe('the tree view', () => {
 
   describe('generations (#160)', () => {
     it('shows more above, keeping the person', async () => {
-      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}`)
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&view=hourglass`)
       const panel = await openOptions()
       fireEvent.click(within(panel).getByRole('button', { name: 'More generations above' }))
       await waitFor(() => {
@@ -460,8 +460,8 @@ describe('the tree view', () => {
       }
     })
 
-    it('turns the buttons off at 1 to 10 above and 0 to 10 below, keeping them in reach', async () => {
-      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&up=10&down=10`)
+    it('turns the buttons off at 1 to 10 above and 0 to 10 below in the Hourglass, keeping them in reach', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&up=10&down=10&view=hourglass`)
       let panel = await openOptions()
       const offAt = (name: string) =>
         within(panel).getByRole('button', { name }).getAttribute('aria-disabled')
@@ -477,7 +477,7 @@ describe('the tree view', () => {
       expect(searchOf(history).get('up')).toBe('10')
 
       cleanup()
-      renderTree(`/trees/${TREE}?person=${MOSS}&up=1&down=0`)
+      renderTree(`/trees/${TREE}?person=${MOSS}&up=1&down=0&view=hourglass`)
       panel = await openOptions()
       expect(offAt('Fewer generations above')).toBe('true')
       expect(offAt('Fewer generations below')).toBe('true')
@@ -486,7 +486,7 @@ describe('the tree view', () => {
     })
 
     it('replaces the address, so Back goes to the person before, not the step before', async () => {
-      const { history } = renderTree(`/trees/${TREE}?person=${WREN}`)
+      const { history } = renderTree(`/trees/${TREE}?person=${WREN}&view=hourglass`)
       fireEvent.click(await box('Moss Thistlewood'))
       await waitFor(() => {
         expect(searchOf(history).get('person')).toBe(MOSS)
@@ -503,6 +503,119 @@ describe('the tree view', () => {
         expect(searchOf(history).get('person')).toBe(WREN)
       })
       expect(searchOf(history).has('up')).toBe(false)
+    })
+  })
+
+  describe('views (#156)', () => {
+    const view = (name: string) => screen.getByRole('link', { name })
+    const current = () =>
+      ['Whole family', 'Hourglass'].filter((name) => view(name).getAttribute('aria-current'))
+
+    it('opens on Whole family, which shows brothers and sisters', async () => {
+      renderTree(`/trees/${TREE}?person=${MOSS}`)
+      expect(await box('No name recorded')).toBeDefined()
+      expect(current()).toEqual(['Whole family'])
+      expect(view('Whole family').getAttribute('aria-current')).toBe('page')
+    })
+
+    it('shows the Hourglass when the address asks for it, without brothers and sisters', async () => {
+      renderTree(`/trees/${TREE}?person=${MOSS}&view=hourglass`)
+      await drawing()
+      expect(current()).toEqual(['Hourglass'])
+      expect(within(await drawing()).queryByRole('button', { name: 'No name recorded' })).toBeNull()
+    })
+
+    it('falls back to Whole family for a view it does not know', async () => {
+      renderTree(`/trees/${TREE}?person=${MOSS}&view=fan`)
+      await drawing()
+      expect(current()).toEqual(['Whole family'])
+    })
+
+    it('switches, keeping the person in the center and leaving out the generations', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&up=4&down=1`)
+      await drawing()
+      fireEvent.click(view('Hourglass'))
+      await waitFor(() => {
+        expect(searchOf(history).get('view')).toBe('hourglass')
+      })
+      expect(searchOf(history).get('person')).toBe(MOSS)
+      expect(searchOf(history).has('up')).toBe(false)
+      expect(searchOf(history).has('down')).toBe(false)
+      expect((await center()).getAttribute('aria-label')).toBe('Moss Thistlewood')
+
+      fireEvent.click(view('Whole family'))
+      await waitFor(() => {
+        expect(searchOf(history).has('view')).toBe(false)
+      })
+      expect(searchOf(history).get('person')).toBe(MOSS)
+    })
+
+    it('can be undone with Back', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}`)
+      await drawing()
+      fireEvent.click(view('Hourglass'))
+      await waitFor(() => {
+        expect(current()).toEqual(['Hourglass'])
+      })
+      act(() => {
+        history.back()
+      })
+      await waitFor(() => {
+        expect(current()).toEqual(['Whole family'])
+      })
+    })
+
+    it('stays the same when the tree centers on someone else', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&view=hourglass`)
+      fireEvent.click(await box('Wren Larkspur'))
+      await waitFor(() => {
+        expect(searchOf(history).get('person')).toBe(WREN)
+      })
+      expect(searchOf(history).get('view')).toBe('hourglass')
+    })
+
+    it("shows each view's own usual generations and limits", async () => {
+      renderTree(`/trees/${TREE}?person=${MOSS}`)
+      let panel = await openOptions()
+      const numbers = () =>
+        within(panel)
+          .getAllByRole('status')
+          .map((each) => each.textContent)
+      const offAt = (name: string) =>
+        within(panel).getByRole('button', { name }).getAttribute('aria-disabled')
+      expect(numbers()).toEqual(['2 generations above', '2 generations below'])
+
+      cleanup()
+      renderTree(`/trees/${TREE}?person=${MOSS}&up=4&down=4`)
+      panel = await openOptions()
+      expect(offAt('More generations above')).toBe('true')
+      expect(offAt('More generations below')).toBe('true')
+
+      cleanup()
+      renderTree(`/trees/${TREE}?person=${MOSS}&up=4&down=4&view=hourglass`)
+      panel = await openOptions()
+      expect(offAt('More generations above')).toBe('false')
+      expect(offAt('More generations below')).toBe('false')
+
+      cleanup()
+      renderTree(`/trees/${TREE}?person=${MOSS}&view=hourglass`)
+      panel = await openOptions()
+      expect(numbers()).toEqual(['3 generations above', '2 generations below'])
+    })
+
+    it('shows no more than Whole family allows when the address asks for more', async () => {
+      renderTree(`/trees/${TREE}?person=${MOSS}&up=7`)
+      const panel = await openOptions()
+      expect(within(panel).getAllByRole('status')[0]?.textContent).toBe('4 generations above')
+    })
+
+    it('leaves out of the address the usual number for the view shown', async () => {
+      const { history } = renderTree(`/trees/${TREE}?person=${MOSS}&up=3`)
+      const panel = await openOptions()
+      fireEvent.click(within(panel).getByRole('button', { name: 'Fewer generations above' }))
+      await waitFor(() => {
+        expect(searchOf(history).has('up')).toBe(false)
+      })
     })
   })
 
@@ -653,7 +766,9 @@ describe('printing and saving as an image (#93)', () => {
     expect(svg.getAttribute('viewBox')).toMatch(/^-?[\d.]+ -?[\d.]+ [\d.]+ [\d.]+$/)
     expect(Number(svg.getAttribute('width'))).toBeGreaterThan(0)
     expect(Number(svg.getAttribute('height'))).toBeGreaterThan(0)
-    expect(svg.querySelector('title')?.textContent).toBe('Family tree centered on Wren Larkspur')
+    expect(svg.querySelector('title')?.textContent).toBe(
+      'Family tree centered on Wren Larkspur (Whole family)',
+    )
 
     const words = svg.textContent
     for (const shown of [
@@ -708,6 +823,14 @@ describe('printing and saving as an image (#93)', () => {
     expect([...fills].filter((fill) => !['#000000', '#ffffff', 'none'].includes(fill))).toEqual([])
   })
 
+  it('says in the picture which view it is (#156)', async () => {
+    renderTree(`/trees/${TREE}?person=${WREN}&view=hourglass`)
+    const { svg } = await save()
+    expect(svg.querySelector('title')?.textContent).toBe(
+      'Family tree centered on Wren Larkspur (Hourglass)',
+    )
+  })
+
   it('saves the tree as it is now, after recentering', async () => {
     renderTree(`/trees/${TREE}?person=${WREN}`)
     fireEvent.click(await box('Ivy Larkspur, about 1850 – 1921'))
@@ -715,7 +838,9 @@ describe('printing and saving as an image (#93)', () => {
       expect((await center()).getAttribute('aria-label')).toBe('Ivy Larkspur, about 1850 – 1921')
     })
     const { svg } = await save()
-    expect(svg.querySelector('title')?.textContent).toBe('Family tree centered on Ivy Larkspur')
+    expect(svg.querySelector('title')?.textContent).toBe(
+      'Family tree centered on Ivy Larkspur (Whole family)',
+    )
   })
 
   it('opens the browser’s print dialog with the Print button in Options', async () => {
@@ -732,7 +857,7 @@ describe('printing and saving as an image (#93)', () => {
     const copy = document.body.querySelector(':scope > [data-print-tree]')
     expect(copy?.getAttribute('aria-hidden')).toBe('true')
     expect(copy?.querySelector('svg > title')?.textContent).toBe(
-      'Family tree centered on Wren Larkspur',
+      'Family tree centered on Wren Larkspur (Whole family)',
     )
 
     // Other pages print as they are.

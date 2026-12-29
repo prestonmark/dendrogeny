@@ -32,11 +32,9 @@ import {
   type ViewTransform,
 } from './drawing.ts'
 import { nextBox, type Direction } from './keyboard.ts'
+import { layoutFamily } from './family-layout.ts'
 import {
-  DEFAULT_DOWN,
-  DEFAULT_UP,
   FOCUS_KEY,
-  GENERATION_LIMITS,
   indexTree,
   layoutTree,
   type Connector,
@@ -49,6 +47,13 @@ import {
 import { LINK } from '../ui.tsx'
 import { outlineOf, type OutlinePerson } from './outline.ts'
 import { PrintedTree, savePicture } from './TreePicture.tsx'
+import {
+  generationsShown,
+  TREE_VIEWS,
+  VIEW_GENERATIONS,
+  VIEW_LABELS,
+  type TreeViewName,
+} from './views.ts'
 
 /**
  * The tree view (ADR 0010, #85): the layout drawn in SVG, centered on one person. Tapping
@@ -92,8 +97,11 @@ export interface TreeViewProps {
   treeId: string
   graph: TreeGraph
   focusId: string
-  up: number
-  down: number
+  /** Whole family or the Hourglass (#156). */
+  view: TreeViewName
+  /** Generations above and below, as the address gives them; each view has its own limits. */
+  up: number | undefined
+  down: number | undefined
   /** Editors and owners can add a parent from each placeholder (#91). */
   canAddParents?: boolean
 }
@@ -102,8 +110,9 @@ export default function TreeView({
   treeId,
   graph,
   focusId,
-  up,
-  down,
+  view: treeView,
+  up: askedUp,
+  down: askedDown,
   canAddParents = false,
 }: TreeViewProps) {
   const search = route.useSearch()
@@ -111,9 +120,13 @@ export default function TreeView({
   const instructions = useId()
 
   const people = useMemo(() => new Map(graph.people.map((person) => [person.id, person])), [graph])
+  const ranges = VIEW_GENERATIONS[treeView]
+  const up = generationsShown(ranges.up, askedUp)
+  const down = generationsShown(ranges.down, askedDown)
   const layout = useMemo(
-    () => layoutTree(indexOf(graph), focusId, { up, down }),
-    [graph, focusId, up, down],
+    () =>
+      (treeView === 'family' ? layoutFamily : layoutTree)(indexOf(graph), focusId, { up, down }),
+    [graph, focusId, treeView, up, down],
   )
 
   const svgRef = useRef<SVGSVGElement>(null)
@@ -276,14 +289,13 @@ export default function TreeView({
    * each step.
    */
   const stepGenerations = (which: 'up' | 'down', by: 1 | -1) => {
-    const usual = which === 'up' ? DEFAULT_UP : DEFAULT_DOWN
-    const { min, max } = GENERATION_LIMITS[which]
+    const range = ranges[which]
     void navigate({
       to: '/trees/$treeId',
       params: { treeId },
       search: (now: TreeSearch) => {
-        const count = Math.min(max, Math.max(min, (now[which] ?? usual) + by))
-        return { ...now, [which]: count === usual ? undefined : count }
+        const count = generationsShown(range, generationsShown(range, now[which]) + by)
+        return { ...now, [which]: count === range.usual ? undefined : count }
       },
       replace: true,
     })
@@ -379,7 +391,8 @@ export default function TreeView({
           optionsRef.current?.focus()
         }}
       >
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ViewSwitch treeId={treeId} person={search.person} shown={treeView} />
           <ToolButton
             buttonRef={optionsRef}
             expanded={optionsOpen}
@@ -401,7 +414,7 @@ export default function TreeView({
           <Stepper
             direction="above"
             value={up}
-            {...GENERATION_LIMITS.up}
+            {...ranges.up}
             onStep={(by) => {
               stepGenerations('up', by)
             }}
@@ -409,7 +422,7 @@ export default function TreeView({
           <Stepper
             direction="below"
             value={down}
-            {...GENERATION_LIMITS.down}
+            {...ranges.down}
             onStep={(by) => {
               stepGenerations('down', by)
             }}
@@ -547,7 +560,12 @@ export default function TreeView({
         tree on the person selected and Enter opens their page.
       </p>
 
-      <PrintedTree layout={layout} people={people} title={title} pictureRef={pictureRef} />
+      <PrintedTree
+        layout={layout}
+        people={people}
+        title={`${title} (${VIEW_LABELS[treeView]})`}
+        pictureRef={pictureRef}
+      />
 
       {outline && (
         <section
@@ -559,6 +577,45 @@ export default function TreeView({
           </ul>
         </section>
       )}
+    </div>
+  )
+}
+
+/**
+ * Whole family or the Hourglass (#156): links, so each view has its own address and Back
+ * returns to the one before. Switching keeps the person in the center and starts the new view
+ * at its usual generations, since the two have different limits.
+ */
+function ViewSwitch({
+  treeId,
+  person,
+  shown,
+}: {
+  treeId: string
+  person: string | undefined
+  shown: TreeViewName
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Tree view"
+      className="flex rounded-full border border-quiet bg-surface p-0.5 shadow-sm"
+    >
+      {TREE_VIEWS.map((name) => (
+        <Link
+          key={name}
+          to="/trees/$treeId"
+          params={{ treeId }}
+          search={{ person, view: name === 'hourglass' ? 'hourglass' : undefined }}
+          // The router's own idea of the current link would count Whole family's address as
+          // part of the Hourglass's, so it only applies to an exact match.
+          activeOptions={{ exact: true }}
+          aria-current={name === shown ? 'page' : undefined}
+          className="inline-flex min-h-10 items-center rounded-full px-3 text-sm font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-[current=page]:bg-accent aria-[current=page]:text-on-accent"
+        >
+          {VIEW_LABELS[name]}
+        </Link>
+      ))}
     </div>
   )
 }

@@ -33,6 +33,8 @@ export const treeSearchSchema = z.object({
   /** Generations shown above and below them (#85). */
   up: z.number().int().min(1).max(10).optional().catch(undefined),
   down: z.number().int().min(0).max(10).optional().catch(undefined),
+  /** The Hourglass (#156); Whole family, the usual view, is never written. */
+  view: z.literal('hourglass').optional().catch(undefined),
 })
 
 /** The tree page's search parameters, once read. */
