@@ -1,0 +1,280 @@
+# 0014. Data management
+
+- Status: Accepted
+- Date: 2026-12-30
+
+## Context
+
+The first release left several things out (roadmap): merging an import into existing data, duplicate detection and change history. Milestone 8 adds them, as the owner asked:
+
+- every member can download the tree;
+- the app records who changed what, shows it, and can put things back;
+- members can clone a tree;
+- duplicate people can be found and merged;
+- a GEDCOM file can be imported into a tree that already has people, merging records that match.
+
+Today, only owners can download, from the Manage page, though the API already lets any member export (ADR 0009). Records carry only `updatedAt`, so nothing says who changed them. A downloaded file has GEDCOM IDs such as `I23`, which every file reuses, so a file that comes back can't be matched to the records it came from. One edit is already a single DynamoDB transaction of up to 100 items (ADR 0009), so it has no room for an old copy of each record it touches.
+
+The owner agreed these points while planning (#192):
+
+- Any member may download, and each download is recorded.
+- History is visible to all members. It's kept for the life of the tree and survives a clear.
+- Any member who owns a tree may clone one they belong to.
+- A merged import writes nothing until the owner has reviewed its matches. Where a match differs, the tree's existing details win, and conflicting facts are listed for the owner to fix.
+- Undoing a change and restoring an earlier version are included.
+
+## Decision
+
+### Downloading (#193)
+
+- **Download as GEDCOM** moves from the Manage page to the Tree menu, for every member. The Manage page keeps no copy of it, so there's one way to download. The API doesn't change.
+- **Each download is recorded** in the history (below), so owners can see who has taken a copy of living relatives' details.
+- The help page explains downloading and asks members to share the file with care. The privacy page says any member can download.
+
+### Permanent record IDs (#194)
+
+- **Export writes `_UID`** on each person, family and source: the record's UUID as 32 upper-case hex digits without hyphens, the form many programs use. Gramps keeps a `_UID` it reads and writes it back.
+- **Import reads `_UID`**, and GEDCOM 7's `UID`. It accepts 32 hex digits, 36 (the last 4 being a checksum that some programs add, which is ignored), or a hyphenated UUID. When the value is a valid UUID and no other record in the file or tree uses it, it becomes the record's ID. So a downloaded file imported into an empty tree gives its records their original IDs.
+- **Any other `_UID`** is kept raw, as unmapped GEDCOM is now (ADR 0008), and written back on export. Matching (below) still compares it.
+- A repeated or malformed `_UID` is a problem in the import report, with its line number. That record gets a new ID.
+
+### History
+
+#### Where it's kept
+
+History has its own partition, `HIST#<treeId>`. So the graph, export and clear, which read the tree's partition by key prefix, don't change, and a busy history adds nothing to their reads.
+
+| Item  | SK                                    | Holds                                                                       |
+| ----- | ------------------------------------- | --------------------------------------------------------------------------- |
+| Entry | `ENTRY#<time>#<entryId>`              | Who, when, the kind, and the records or counts. Never names or family data. |
+| Copy  | `RECORD#<type>#<id>#<time>#<entryId>` | The record before and after that entry, compressed.                         |
+
+- History is kept for the life of the tree. A clear keeps it, and the clear itself is an entry.
+- Deleting a tree deletes the whole `HIST#<treeId>` partition, in the clear function, before the tree's last transaction (ADR 0011).
+
+#### Entries (#195)
+
+- **Every changes request writes one entry in its own transaction.** It holds the request's records (type, ID, action and new version), cascades included, so the transaction now has room for 99 other items. A request that fails writes no entry.
+- **Each record written carries the entry's ID** as `changeId`, so the history function (below) can join copies to the entry.
+- **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now.
+- **Other actions write one summary entry**, in their own transaction where they have one:
+  - home person;
+  - renaming the tree;
+  - member changes: invite, role, removal and leaving, by user ID;
+  - imports, merged imports and clears, with counts;
+  - clones, in both trees (below);
+  - downloads, written after the file is made.
+- **Not recorded:** "This is me" links, which are each member's own choice, and admin actions that don't touch a tree.
+- History starts when #195 ships. Earlier changes aren't recorded.
+
+#### Copies (#196)
+
+- **DynamoDB Streams**, with old and new images, feed a history function. Its event source mapping is filtered to people, families and sources, so other writes never invoke it.
+- **For a write carrying `changeId`**, the function saves the old and new copy under that entry. A record changed for the first time still gets its old copy, from the stream's old image.
+- **A deletion carries no `changeId`**, because DynamoDB can't set attributes on a delete. The function finds its entry instead: the transaction committed the entry before the stream saw the deletion, so a query of the tree's entries around that time finds the one listing the record as deleted at that version. Deletions with no entry, from clears, tree deletions and failed imports, are skipped.
+- **Writes without `changeId` are skipped**: imports, clones and the creates of a merged import. Their summary entry is enough. A merged import's updates carry its entry's ID, so each updated person's history shows what the import changed.
+- **Copies are compressed** with gzip. A record is at most 300 KB (ADR 0009), so a pair almost always fits one item. One that doesn't is split into two items, `…#before` and `…#after`.
+- **Saving is idempotent**: each copy is put only if it isn't there, so a repeated batch writes nothing new.
+- **Retries:** a failing batch is retried and split in half to isolate a bad record. Stream records that still fail go to an SQS queue, which keeps their positions for 14 days, and the function logs their count. Their entries still exist, without copies, and the history says no details were kept.
+
+#### Who's shown
+
+The API puts names to user IDs when history is read, from the tree's members and their accounts:
+
+- a current member with a display name: that name;
+- a current member without one: "A member", and owners also see the email, as on the Members page;
+- anyone no longer a member, because they left, were removed or deleted their account: "A former member";
+- the site admin acting from the admin pages: "The site admin".
+
+Display names were seen only by their owner (ADR 0012). Now the members of a tree see them in its history. Your account says so, and the privacy page explains the history.
+
+#### Reading history (#195, #197)
+
+| Route                                       | Role   | Gives                                                                           |
+| ------------------------------------------- | ------ | ------------------------------------------------------------------------------- |
+| `GET /api/trees/:treeId/history`            | viewer | Entries, newest first, 50 a page, with who made each one                        |
+| `GET /api/trees/:treeId/history/:entryId`   | viewer | One entry with its copies                                                       |
+| `GET /api/trees/:treeId/people/:id/history` | viewer | A person's copies, newest first, with their entries; families and sources alike |
+
+- **The web app names people** from the graph it already has. For people no longer in the tree, the API adds the name from the latest copy.
+- **Differences between two copies** are pure functions in `packages/domain`, field by field: names, events, attributes, notes, citations, partners, children and each child's relationship to each parent.
+- **Recent changes** is linked from the Tree menu. Each person's **History** is in the person page's More menu.
+
+#### Undo and restore (#198)
+
+Owners and editors put things back through the changes endpoint. The web app builds the changes from the copies, so they pass the same checks, references and conflict rules as any edit.
+
+- **Undo a change** reverses each of its records: a create becomes a delete, an update puts back the old copy, and a delete recreates the record with the same ID. Each change carries the version the entry left, so a record changed since gives the usual 409 `conflict`, which the page explains.
+- **Cascades are reversed with the rest**, because the entry lists them. So undoing a deletion puts the person back in their families.
+- **Restore this version** makes one copy the current record, carrying the current version. A deleted record is recreated from it.
+- **Missing references:** a restore that names people, families or sources that no longer exist is refused (400 `invalid_reference`). The page names what's missing so it can be restored first. It doesn't restore them silently.
+- **Limits:** a restore needing more than one request's 50 changes is refused with a message.
+- **Can't be undone:**
+  - summary entries: imports, merged imports, clears, downloads, member changes and renames;
+  - entries whose copies are missing.
+
+  A merged import's updated people can each be restored individually from their own history. Point-in-time recovery remains the safety net for an import or clear.
+
+- An undo or restore is itself an entry, labelled with what it undid. It can be undone in turn.
+
+### Cloning a tree (#199)
+
+- **Who:** any member of the source tree who owns a tree, the same rule as creating one (ADR 0011). The 20-tree limit and the tree name rules apply.
+- **`POST /api/trees/:treeId/clones`** with `{ name }` checks the caller's role in the source tree, and that it isn't held by an import or clear. In one transaction it:
+  - creates the new tree, with the caller as its only owner;
+  - stores a `CLONE#<id>` job in the new tree;
+  - holds the new tree with a running mark of kind `clone`;
+  - writes an entry in each tree: "Cloned" in the source and "Copied from another tree" in the new one, without the source's name.
+
+  It then starts the job and answers with the new tree's ID and the job's ID.
+
+- **The job runs in the import function**, invoked by the API as the clear function is. It reads a consistent copy of the source: the tree version, every record, then the version again, retrying up to three times if it moved. The source isn't held, so members keep editing it. The job then writes the copy into the new tree in batches, and finishes in one transaction that marks the job done, releases the new tree and increases its version.
+- **What's copied:**
+  - people, families, sources and records kept raw;
+  - "not the same person" marks (below);
+  - the home person.
+
+  Members, "This is me" links, jobs and history aren't copied. **Records keep their IDs**, so a download of the clone carries the original IDs and can be merged back into the source exactly.
+
+- **While it runs**, the new tree refuses edits with 409 `clone_in_progress`. `GET /api/trees/:treeId/clones/:id`, for the new tree's owner, gives the job's state. The web app shows progress, then opens the new tree.
+- **A failed or timed-out clone** releases the new tree and leaves what was written. The owner deletes that tree and clones again.
+
+### Finding duplicates (#200)
+
+A matcher in `packages/domain`, with no I/O, scores a pair of people and is shared by the duplicates page and merged imports.
+
+- **Names:** accents, case and punctuation are folded, as search does. Given names are compared whole, by initial, and through a short list of common nicknames. Surnames, including other names such as married ones, are compared exactly or by their Soundex code.
+- **Dates:** birth, baptism, death and burial dates are compared by what they allow, so "about 1850", "between 1849 and 1851" and a bare year can agree.
+- **Places, sex and relatives:** places are compared after folding. Parents, partners and children who themselves match raise the score, and clearly different ones lower it.
+- **Not a match at all:**
+  - a definite sex that differs;
+  - dates that can't both be true, such as exact birth dates more than two years apart;
+  - in one tree, a person and their own ancestor, descendant or partner.
+- **Candidates:** pairs are only compared when they share a surname code and a birth decade, or an adjacent one, or when either birth is unknown. That keeps two 10,000-person sets to a few seconds. People with no names are compared only by permanent ID.
+- **Bands:**
+
+  | Band     | When                                                                                                                          |
+  | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+  | Sure     | The same permanent ID; or the same full name, sex and exact birth date, with a matching parent or partner and nothing against |
+  | Likely   | Above the likely threshold, with nothing against                                                                              |
+  | Possible | Above the possible threshold                                                                                                  |
+
+  The weights and thresholds are one table in the code, tuned by #200's tests.
+
+- **Reasons:** each score comes with its reasons as codes, such as `same_birth_date` or `different_father`. The web app words them.
+- **Families** match when their partners match. **Sources** match on title, author and publication after folding.
+
+### Merge rules (#201, #202)
+
+The same pure functions merge two people by hand and apply a merged import. One record is kept; the other is merged into it.
+
+- **The kept record's single facts win:** sex, unless it's unknown, and its first name stays first.
+- **Added from the other:**
+  - names not already held;
+  - events and attributes;
+  - notes and citations, without exact repeats;
+  - raw GEDCOM.
+- **Events are joined** when they have the same type, dates that agree and places that agree. Missing details are filled in, and notes and citations are combined. Otherwise the event is added.
+- **Conflicts** are facts that should appear once, such as sex, birth or death, and differ. The rules list them. Merging by hand asks the editor to choose. A merged import keeps the tree's fact and reports the conflict.
+- **Families move to the kept person.** Two families that become the same couple are joined: their children are combined, and the kept family's relationship of each child to each parent wins.
+- **Refused:** a merge that would make someone their own partner, parent or child.
+
+### Merging two people (#201)
+
+- **Merge with…** in the person page's More menu, for owners and editors, picks the other person. The page shows both side by side, chooses which is kept, and asks about each conflict.
+- **The web app builds the merge as one changes request**, labelled `{ kind: 'merge' }`:
+  - update the kept person;
+  - update the families that move or join;
+  - delete the joined families;
+  - delete the merged person.
+
+  The usual checks apply, it's one entry, and it can be undone. A merge needing more than 50 changes is refused with a message.
+
+- **Possible duplicates** is a page linked from the Tree menu for owners and editors. `GET /api/trees/:treeId/duplicates` (editor) runs the matcher over the tree's full records on request and gives the likely and possible pairs with their reasons. #201 measures it with 10,000 people. If it's too slow for the API's 10 seconds, it becomes a background job.
+- **"Not the same person"**: `POST /api/trees/:treeId/distinct-people` (editor), with `{ people: [a, b] }`, stores `TREE#<treeId>` / `DISTINCT#<a>#<b>`, with the IDs in order, so the pair isn't suggested again. Clears and tree deletions delete these marks. Clones copy them.
+
+### Importing into a tree with data (#202, #203)
+
+Importing into an empty tree works as before. A tree with data takes a merged import, which the owner reviews before anything is written.
+
+1. **Start:** the owner calls `POST /imports` with `{ size, merge: true }`. It isn't refused as `tree_not_empty`. Starting any import discards a merged import still waiting for review.
+2. **Upload:** as now.
+3. **Matching:** the upload starts the import function. It moves the job to `matching`, without holding the tree. It reads the file and a consistent copy of the tree (version, records, version again), and runs the matcher. It then writes a proposal to `proposals/<treeId>/<importId>.json`, gzipped, copies the file beside it, and moves the job to `review` with the tree version it matched against.
+
+   The proposal lists:
+   - each file person's matches, with bands and reasons, and the facts that differ;
+   - the people who are new;
+   - how families and sources will match.
+
+4. **Review:** `GET /imports/:id` gives the counts and a 15-minute link to the proposal, as for exports. The review page loads it, groups people by band, shows each pair side by side, and pages long lists so a 5,000-person file works on a phone. The owner accepts or rejects each match, or accepts every sure one at once. A match not accepted becomes a new person.
+5. **Apply:** `POST /imports/:id/apply` with `{ treeVersion, accept: [{ file, person }] }`. The file side is the person's GEDCOM ID in the file, and only proposed pairs are accepted. The API checks the tree version hasn't moved: if it has, it answers 409 `tree_changed`, and the page offers `POST /imports/:id/rematch`, which runs matching again on the stored file. Otherwise, in one transaction, it moves the job to `applying` and holds the tree as an import does, then starts the import function.
+6. **Writing:** the function applies the merge rules with the tree's records kept.
+   - Families match when their partners map onto the same tree family, or for one-parent families, the same parent and a shared child.
+   - Sources match as the matcher says, and citations point to the tree's source.
+   - The file's raw records are added unless the tree already keeps an identical one. Their GEDCOM IDs are renumbered where they clash, with the links to them.
+   - It writes in batches. Updates carry the merged import's entry ID, so copies are kept. It then marks the job `done` with its report, writes the entry with counts, releases the tree and increases its version.
+7. **The report** holds counts and, for each conflict, the tree person's ID and the kind of fact. Like today's report, it holds no text from the file (ADR 0009). The page links to those people, so the owner can fix them.
+
+- **Proposals and their files expire after 7 days**, with their own lifecycle rule in the transfers bucket. An expired job reports `expired`.
+- **The job's new states** are `matching`, `review` and `applying`. Its new failures are `tree_changed` (when the tree moves during matching) and `expired`.
+- **A failed or timed-out apply** leaves part of the file written. It releases the tree, the report says so, and the history entry records it. As for imports, a repeated run does nothing. Point-in-time recovery is the fallback.
+- **Owner only**, like imports. A 10,000-person tree with a 5,000-person file must finish within the function's 5 minutes; #202 measures it.
+
+### Routes
+
+| Route                                                          | Role                   | Does                                                     |
+| -------------------------------------------------------------- | ---------------------- | -------------------------------------------------------- |
+| `GET /api/trees/:treeId/history`                               | viewer                 | The tree's history (#195)                                |
+| `GET /api/trees/:treeId/history/:entryId`                      | viewer                 | One entry and its copies (#195, #196)                    |
+| `GET /api/trees/:treeId/{people,families,sources}/:id/history` | viewer                 | One record's history (#195)                              |
+| `POST /api/trees/:treeId/changes`                              | editor                 | Gains `about`, for merges, undo and restore (#198, #201) |
+| `POST /api/trees/:treeId/clones`                               | viewer who owns a tree | Starts a clone into a new tree (#199)                    |
+| `GET /api/trees/:treeId/clones/:id`                            | owner of the new tree  | A clone's state (#199)                                   |
+| `GET /api/trees/:treeId/duplicates`                            | editor                 | Likely and possible duplicate pairs (#201)               |
+| `POST /api/trees/:treeId/distinct-people`                      | editor                 | Marks two people as not the same (#201)                  |
+| `POST /api/trees/:treeId/imports`                              | owner                  | Gains `merge` (#202)                                     |
+| `POST /api/trees/:treeId/imports/:id/apply`                    | owner                  | Applies the reviewed matches (#202)                      |
+| `POST /api/trees/:treeId/imports/:id/rematch`                  | owner                  | Matches the stored file again (#202)                     |
+
+Each is tested for every role and for another tree's data, as ADR 0009 requires.
+
+### Infrastructure
+
+- **The table** turns on streams with old and new images.
+- **A history function** (Node.js 24, arm64, as the others) has its own role inside the environment's permissions boundary. Its role can read the stream, read and put in the table, and send to its failure queue. Its event source mapping filters to people, families and sources, takes batches of up to 100, splits a failing batch, and sends what still fails to an SQS queue.
+- **The import function becomes the job function for writing records.** S3 still starts it for uploads, and the API now also invokes it for applying a merged import and for clones. The API's role may invoke it. The import function's role gains the `proposals/` prefix in the transfers bucket.
+- **The transfers bucket** gains a 7-day lifecycle rule for `proposals/`. Other objects still go after a day.
+- **The clear function** also deletes `DISTINCT#` items in a clear, and the history partition in a tree deletion.
+- **Running job kinds** gain `clone`. The `applying` step of a merged import holds the tree as an `import`.
+
+### Cost
+
+- Lambda reads from a DynamoDB stream at no charge. The history function runs once per batch of edits, which is a few hundred times a month at family scale.
+- Entries are a few hundred bytes, and copies a few kilobytes compressed. A merged import of a 5,000-person file writes a few thousand copies, a fraction of a cent on demand.
+- Proposals sit in S3 for at most a week. The failure queue is empty unless something breaks.
+- Clones double a tree's storage, which is still pennies.
+
+All of this stays within the $1–3 a month estimate (ADR 0001).
+
+### Logging and privacy
+
+- **Entries hold IDs and counts.** Copies and proposals hold family data, in the same table and bucket as the records and exports, encrypted at rest. None of it is ever logged.
+- **The history function and jobs log** only IDs, counts and error types.
+- **The privacy page** says:
+  - the app records who changed what and who downloaded the tree;
+  - members see each other's display names in the history;
+  - history is kept until the tree is deleted;
+  - leaving a tree or deleting your account turns your entries into "A former member".
+
+## Consequences
+
+- Members can see who changed what, and undo mistakes, without point-in-time recovery, for everything except imports and clears.
+- A changes request holds one item fewer: 99 transaction items besides its entry.
+- History begins with #195. Copies can be missing for a batch that failed past its retries; the entry still says who and when.
+- Members of a tree see each other's display names, which only their owners saw before.
+- The import function now has three jobs (import, merged import and clone) and two ways to start.
+- A merged import that fails partway leaves part of the file written, and a merged import can't be undone as a whole.
+- Matching leans towards English names: Soundex and the nickname list. It can be tuned later without changing the bands.
+- The duplicates page may need to become a background job for very large trees.
+- A clone is a separate tree: changes to one don't reach the other, except by downloading and merging.
+- Editing sources and citations, a data check, download options and a places list are left for later (roadmap).

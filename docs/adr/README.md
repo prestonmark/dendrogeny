@@ -17,6 +17,7 @@ Short records of significant decisions: the context, what was decided, and the c
 | [0011](0011-creating-and-deleting-trees.md)              | Creating and deleting trees                           | Accepted |
 | [0012](0012-members-invitations-and-the-system-admin.md) | Members, invitations and the system admin             | Accepted |
 | [0013](0013-tree-views.md)                               | Tree views                                            | Accepted |
+| [0014](0014-data-management.md)                          | Data management                                       | Accepted |
 
 ## Template
 
