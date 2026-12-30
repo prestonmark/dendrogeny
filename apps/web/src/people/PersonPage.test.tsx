@@ -101,6 +101,7 @@ const PEOPLE: Record<string, Person> = {
       },
       { type: 'baptism', date: date('2 APR 1850'), notes: ['Baptised at home.'] },
       { type: 'death', date: date('ABT 1910'), cause: 'Fever' },
+      { type: 'burial', place: { name: 'Little Fenwick churchyard' } },
     ],
     attributes: [{ type: 'occupation', value: 'Weaver' }],
     notes: ['Kept the village records.'],
@@ -235,23 +236,55 @@ describe('the person page', () => {
     ])
   })
 
-  describe('the timeline', () => {
-    it('lists events by date with places, ages, causes and notes', async () => {
+  describe('the timeline (#177)', () => {
+    async function events() {
+      return within(await section('Life events')).getAllByRole('listitem')
+    }
+    const dateOf = (event: HTMLElement | undefined) =>
+      event?.querySelector('[data-event-date]')?.textContent
+    /** The event's lines after its heading and date, each as read. */
+    const linesOf = (event: HTMLElement | undefined) =>
+      Array.from(
+        event?.querySelectorAll('[data-event-details] > *') ?? [],
+        (line) => line.textContent,
+      )
+
+    it('lists events in date order, undated ones last, each with its date', async () => {
       renderPerson(HAZEL)
-      const events = within(await section('Life events')).getAllByRole('listitem')
-      expect(events.map((event) => event.querySelector('h3')?.textContent)).toEqual([
+      const items = await events()
+      expect(items.map((event) => event.querySelector('h3')?.textContent)).toEqual([
         'Birth',
         'Baptism',
         'Marriage',
         'Death',
+        'Burial',
       ])
-      expect(events[0]?.textContent).toContain('March 1850')
-      expect(events[0]?.textContent).toContain('Little Fenwick')
-      expect(events[1]?.textContent).toContain('Age under 1')
-      expect(events[1]?.textContent).toContain('Baptised at home.')
-      expect(events[3]?.textContent).toContain('about 1910')
-      expect(events[3]?.textContent).toContain('Age about 60')
-      expect(events[3]?.textContent).toContain('Cause: Fever')
+      expect(items.map(dateOf)).toEqual([
+        'March 1850',
+        '2 April 1850',
+        '1872',
+        'about 1910',
+        'Date not recorded',
+      ])
+    })
+
+    it('reads the heading first, then the date, then the rest', async () => {
+      renderPerson(HAZEL)
+      for (const event of await events()) {
+        const [first, second] = Array.from(event.children)
+        expect(first?.tagName).toBe('H3')
+        expect(second?.hasAttribute('data-event-date')).toBe(true)
+      }
+    })
+
+    it('shows the place, partner, cause, age and notes beside the date, a line each', async () => {
+      renderPerson(HAZEL)
+      const [birth, baptism, marriage, death, burial] = await events()
+      expect(linesOf(birth)).toEqual(['Little Fenwick'])
+      expect(linesOf(baptism)).toEqual(['Age under 1', 'Baptised at home.'])
+      expect(linesOf(marriage)).toEqual(['Mossbury', 'With Rowan Quince', 'Age about 22'])
+      expect(linesOf(death)).toEqual(['Cause: Fever', 'Age about 60'])
+      expect(linesOf(burial)).toEqual(['Little Fenwick churchyard'])
     })
 
     it('links the partner in a marriage', async () => {

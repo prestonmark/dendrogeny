@@ -126,3 +126,39 @@ test("an owner's actions fit two lines on a phone, with the rest under More (#17
     ])
   })
 })
+
+test('the timeline puts each date beside its event, or above it on a phone (#177)', async ({
+  page,
+}) => {
+  await signInAs(page, 'viewer')
+  await page.goto(`/trees/${TREE.treeId}/people/${ids.get('Silas Quillfeather') ?? ''}`)
+  const events = page.getByRole('region', { name: 'Life events' }).getByRole('listitem')
+  const birth = events.first()
+  await expect(birth.getByRole('heading', { level: 3 })).toHaveText('Birth')
+  await expect(birth.locator('[data-event-date]')).toHaveText('March 1752')
+
+  await test.step('on a desktop the dates make a column on the left', async () => {
+    await page.setViewportSize({ width: 1280, height: 780 })
+    const date = await birth.locator('[data-event-date]').boundingBox()
+    const title = await birth.getByRole('heading', { level: 3 }).boundingBox()
+    expect((date?.x ?? 0) + (date?.width ?? 0)).toBeLessThanOrEqual(title?.x ?? 0)
+    expect(Math.abs((date?.y ?? 0) - (title?.y ?? 0))).toBeLessThanOrEqual(4)
+    const lefts = await events.evaluateAll((items) =>
+      items.map((item) =>
+        Math.round(item.querySelector('[data-event-date]')?.getBoundingClientRect().left ?? -1),
+      ),
+    )
+    expect(new Set(lefts).size).toBe(1)
+    await expectAccessible(page)
+  })
+
+  await test.step('on a phone each date sits above its event', async () => {
+    await page.setViewportSize({ width: 360, height: 780 })
+    const date = await birth.locator('[data-event-date]').boundingBox()
+    const title = await birth.getByRole('heading', { level: 3 }).boundingBox()
+    expect((date?.y ?? 0) + (date?.height ?? 0)).toBeLessThanOrEqual(title?.y ?? 0)
+    const width = await page.evaluate(() => document.documentElement.scrollWidth)
+    expect(width).toBeLessThanOrEqual(360)
+    await expectAccessible(page)
+  })
+})
