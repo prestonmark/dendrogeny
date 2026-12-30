@@ -107,7 +107,7 @@ The API puts names to user IDs when history is read, from the tree's members and
 
 Display names were seen only by their owner (ADR 0012). Now the members of a tree see them in its history. Your account says so, and the privacy page explains the history.
 
-#### Reading history (#195, #196, #197)
+#### Reading history (#195, #196, #197, #214)
 
 | Route                                       | Role   | Gives                                                                                  |
 | ------------------------------------------- | ------ | -------------------------------------------------------------------------------------- |
@@ -122,8 +122,9 @@ Display names were seen only by their owner (ADR 0012). Now the members of a tre
 - **Paging** uses an opaque cursor naming only the last entry's ID, so a page can't leave the tree's history. A cursor the API didn't give gets 400 `invalid_cursor`.
 
 - **The web app names people** from the graph it already has. For people no longer in the tree, the API adds the name from the latest copy.
-- **Differences between two copies** are pure functions in `packages/domain`, field by field: names, events, attributes, notes, citations, partners, children and each child's relationship to each parent.
-- **Recent changes** is linked from the Tree menu. Each person's **History** is in the person page's More menu.
+- **Differences between two copies** are pure functions in `packages/domain`, field by field: names, events, attributes, notes, citations, partners, children and each child's relationship to each parent. List items pair first when identical, then by a key: an event or attribute by its type, a citation by its source, a child by the person; names and notes by position. The `raw` GEDCOM fields don't count.
+- **Recent changes** is linked from the Tree menu (#197). Each entry says who, what and when, and opens an entry page that lists, record by record, what changed in plain words. While the history function is still saving an edit's copies, the entry page checks again every 2 seconds for up to 2 minutes.
+- Each person's **History** is in the person page's More menu, and a deleted person's history has its own page (#214).
 
 #### Undo and restore (#198)
 

@@ -298,6 +298,7 @@ describe('the help page (#126)', () => {
       'How are we related?',
       'Printing and saving',
       'Adding relatives',
+      'Seeing what changed',
       'Downloading a copy',
       'Looking after a tree',
       'Questions',

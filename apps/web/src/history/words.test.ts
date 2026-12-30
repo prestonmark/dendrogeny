@@ -1,0 +1,213 @@
+import type { HistoryEntry, HistoryRecord, TreeGraph } from '@dendrogeny/domain'
+import { describe, expect, it } from 'vitest'
+import { actorWords, entrySummary, formatWhen, memberWords, summaryText } from './words.ts'
+
+// What the history says of each entry (#197): who, when, and a summary in plain English.
+// Made-up people only.
+
+const id = (n: number) => `55555555-5555-4555-8555-${String(n).padStart(12, '0')}`
+const IVY = id(1)
+const ROWAN = id(2)
+const WREN = id(3)
+const FERN = id(4)
+const GONE = id(9)
+const FAMILY = id(101)
+const SOURCE = id(201)
+const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
+
+const GRAPH: TreeGraph = {
+  treeVersion: 5,
+  people: [
+    { id: IVY, sex: 'female', name: 'Ivy Larkspur' },
+    { id: ROWAN, sex: 'male', name: 'Rowan Larkspur' },
+    { id: WREN, sex: 'unknown', name: 'Wren Larkspur' },
+    { id: FERN, sex: 'unknown', name: '' },
+  ],
+  families: [{ id: FAMILY, partners: [IVY, ROWAN], children: [{ personId: WREN }] }],
+}
+
+const base = { entryId: ENTRY, at: '2026-12-30T10:00:00.000Z', by: { kind: 'member' as const } }
+
+function edit(records: HistoryRecord[]): HistoryEntry {
+  return { ...base, kind: 'edit', treeVersion: 5, records }
+}
+
+const record = (
+  type: HistoryRecord['type'],
+  recordId: string,
+  action: HistoryRecord['action'],
+): HistoryRecord => ({ type, id: recordId, action, version: 1 })
+
+const text = (entry: HistoryEntry) => summaryText(entrySummary(entry, GRAPH))
+
+describe('actorWords', () => {
+  it.each([
+    [{ kind: 'member', you: true, name: 'Ivy' }, 'You'],
+    [{ kind: 'member', name: 'Ivy L.', email: 'ivy@example.com' }, 'Ivy L.'],
+    [{ kind: 'member', email: 'ivy@example.com' }, 'ivy@example.com'],
+    [{ kind: 'member' }, 'A member'],
+    [{ kind: 'former' }, 'A former member'],
+    [{ kind: 'admin' }, 'The site admin'],
+  ] as const)('shows %j as %s', (by, words) => {
+    expect(actorWords(by)).toBe(words)
+  })
+})
+
+describe('memberWords', () => {
+  it.each([
+    [{ kind: 'member', you: true }, 'you'],
+    [{ kind: 'member', name: 'Ivy L.' }, 'Ivy L.'],
+    [{ kind: 'member', email: 'ivy@example.com' }, 'ivy@example.com'],
+    [{ kind: 'member' }, 'a member'],
+    [{ kind: 'former' }, 'a former member'],
+  ] as const)('shows %j as %s within a sentence', (member, words) => {
+    expect(memberWords(member)).toBe(words)
+  })
+})
+
+describe('formatWhen', () => {
+  it('gives the date and time in the time zone asked for', () => {
+    expect(formatWhen('2026-12-30T10:05:00.000Z', 'UTC')).toBe('Dec 30, 2026, 10:05 AM')
+    expect(formatWhen('2026-12-30T10:05:00.000Z', 'America/Chicago')).toBe('Dec 30, 2026, 4:05 AM')
+  })
+})
+
+describe('entrySummary of an edit', () => {
+  it('names the person edited, linking to them', () => {
+    const parts = entrySummary(edit([record('person', IVY, 'update')]), GRAPH)
+    expect(summaryText(parts)).toBe('Edited Ivy Larkspur')
+    expect(parts).toContainEqual({ personId: IVY, name: 'Ivy Larkspur' })
+  })
+
+  it('names up to three people, then counts the others', () => {
+    expect(text(edit([record('person', IVY, 'update'), record('person', ROWAN, 'update')]))).toBe(
+      'Edited Ivy Larkspur and Rowan Larkspur',
+    )
+    expect(
+      text(
+        edit([
+          record('person', IVY, 'update'),
+          record('person', ROWAN, 'update'),
+          record('person', WREN, 'update'),
+          record('person', FERN, 'update'),
+          record('person', GONE, 'update'),
+        ]),
+      ),
+    ).toBe('Edited Ivy Larkspur, Rowan Larkspur, Wren Larkspur and 2 others')
+  })
+
+  it('says how a person added is related, from the family changed with them', () => {
+    expect(text(edit([record('person', WREN, 'create'), record('family', FAMILY, 'update')]))).toBe(
+      'Added Wren Larkspur as a child of Ivy Larkspur and Rowan Larkspur',
+    )
+    expect(
+      text(edit([record('person', ROWAN, 'create'), record('family', FAMILY, 'update')])),
+    ).toBe('Added Rowan Larkspur as a parent of Wren Larkspur')
+  })
+
+  it('says a partner added is a partner when the family has no children', () => {
+    const graph: TreeGraph = {
+      ...GRAPH,
+      families: [{ id: FAMILY, partners: [IVY, ROWAN], children: [] }],
+    }
+    const entry = edit([record('person', ROWAN, 'create'), record('family', FAMILY, 'create')])
+    expect(summaryText(entrySummary(entry, graph))).toBe(
+      'Added Rowan Larkspur as a partner of Ivy Larkspur',
+    )
+  })
+
+  it('says only "Added" when it cannot tell how they are related', () => {
+    expect(text(edit([record('person', IVY, 'create')]))).toBe('Added Ivy Larkspur')
+  })
+
+  it('counts people deleted, whose names have gone with them', () => {
+    expect(text(edit([record('person', GONE, 'delete'), record('family', FAMILY, 'update')]))).toBe(
+      'Deleted a person',
+    )
+    expect(text(edit([record('person', GONE, 'delete'), record('person', id(8), 'delete')]))).toBe(
+      'Deleted 2 people',
+    )
+  })
+
+  it('names the partners of a family changed on its own', () => {
+    expect(text(edit([record('family', FAMILY, 'update')]))).toBe(
+      'Changed the family of Ivy Larkspur and Rowan Larkspur',
+    )
+    expect(text(edit([record('family', id(102), 'delete')]))).toBe('Changed a family')
+    expect(
+      text(edit([record('family', FAMILY, 'update'), record('family', id(102), 'update')])),
+    ).toBe('Changed 2 families')
+  })
+
+  it('says what happened to sources', () => {
+    expect(text(edit([record('source', SOURCE, 'create')]))).toBe('Added a source')
+    expect(text(edit([record('source', SOURCE, 'update')]))).toBe('Edited a source')
+    expect(text(edit([record('source', SOURCE, 'delete')]))).toBe('Deleted a source')
+  })
+
+  it('shows someone with no name recorded, and someone who has since gone, without a link', () => {
+    const parts = entrySummary(
+      edit([record('person', FERN, 'update'), record('person', GONE, 'update')]),
+      GRAPH,
+    )
+    expect(summaryText(parts)).toBe(
+      'Edited someone with no name recorded and someone no longer in the tree',
+    )
+    expect(parts).toContainEqual({ personId: FERN, name: 'someone with no name recorded' })
+    expect(parts.filter((part) => typeof part !== 'string')).toHaveLength(1)
+  })
+})
+
+describe('entrySummary of other changes', () => {
+  const counts = { people: 1234, families: 1, sources: 12 }
+
+  it.each<[object, string]>([
+    [{ kind: 'home_person', personId: IVY }, 'Set the home person to Ivy Larkspur'],
+    [{ kind: 'home_person' }, 'Cleared the home person'],
+    [{ kind: 'rename' }, 'Renamed the tree'],
+    [
+      { kind: 'member_invited', member: { kind: 'member', name: 'Fern L.' }, role: 'viewer' },
+      'Invited Fern L. as a viewer',
+    ],
+    [
+      { kind: 'member_invited', member: { kind: 'member', you: true }, role: 'editor' },
+      'Invited you as an editor',
+    ],
+    [
+      { kind: 'member_role', member: { kind: 'former' }, role: 'owner' },
+      'Made a former member an owner',
+    ],
+    [{ kind: 'member_removed', member: { kind: 'member' } }, 'Removed a member from the tree'],
+    [{ kind: 'member_left' }, 'Left the tree'],
+    [
+      { kind: 'import', importId: ENTRY, outcome: 'done', counts },
+      'Imported 1,234 people, 1 family and 12 sources',
+    ],
+    [
+      { kind: 'import', importId: ENTRY, outcome: 'failed', failure: 'unreadable_file' },
+      'Tried to import a file, which failed',
+    ],
+    [
+      { kind: 'clear', clearId: ENTRY, outcome: 'done', counts },
+      'Cleared the tree of 1,234 people, 1 family and 12 sources',
+    ],
+    [
+      { kind: 'clear', clearId: ENTRY, outcome: 'failed', failure: 'timed_out' },
+      'Tried to clear the tree, which failed',
+    ],
+    [
+      { kind: 'clear', clearId: ENTRY, outcome: 'failed', failure: 'timed_out', deletesTree: true },
+      'Tried to delete the tree, which failed',
+    ],
+    [{ kind: 'download' }, 'Downloaded the tree'],
+  ])('summarises %j', (fields, words) => {
+    expect(text({ ...base, ...fields } as HistoryEntry)).toBe(words)
+  })
+
+  it('links the home person, unless they have since gone', () => {
+    const set = entrySummary({ ...base, kind: 'home_person', personId: IVY }, GRAPH)
+    expect(set).toContainEqual({ personId: IVY, name: 'Ivy Larkspur' })
+    const gone = entrySummary({ ...base, kind: 'home_person', personId: GONE }, GRAPH)
+    expect(summaryText(gone)).toBe('Set the home person to someone no longer in the tree')
+  })
+})

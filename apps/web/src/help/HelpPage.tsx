@@ -124,6 +124,19 @@ export function HelpPage() {
         </p>
       </Section>
 
+      <Section title="Seeing what changed">
+        <p>
+          The tree keeps a history of its changes: choose Tree at the top, then Recent changes. It
+          shows who added, edited or deleted each person, family and source, and when, as well as
+          imports, downloads and changes to the tree&apos;s members. Open a change to see what it
+          changed, field by field.
+        </p>
+        <p>
+          Everyone in the tree can see its history, including the name you chose for yourself.
+          It&apos;s kept for as long as the tree is, even after the tree is cleared.
+        </p>
+      </Section>
+
       <Section title="Downloading a copy">
         <p>
           Anyone in the tree can download it as a GEDCOM file, which other genealogy programs can

@@ -667,3 +667,43 @@ describe('the admin (#125)', () => {
     ])
   })
 })
+
+describe('the history (#197)', () => {
+  const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
+  const entry = {
+    entryId: ENTRY,
+    at: '2026-12-30T10:00:00.000Z',
+    kind: 'download',
+    by: { kind: 'member', you: true },
+  }
+
+  it('lists a page of entries, and the next page with the cursor it gave', async () => {
+    const fetchFn = fakeFetch(
+      Response.json({ entries: [entry], nextCursor: 'next+page/1=' }),
+      Response.json({ entries: [] }),
+    )
+    const api = createApi(fetchFn)
+    expect(await api.fetchHistory('token-1', TREE)).toEqual({
+      entries: [entry],
+      nextCursor: 'next+page/1=',
+    })
+    expect(await api.fetchHistory('token-1', TREE, 'next+page/1=')).toEqual({ entries: [] })
+    expect(requestOf(fetchFn, 0).url).toBe(`/api/trees/${TREE}/history`)
+    expect(requestOf(fetchFn, 1).url).toBe(`/api/trees/${TREE}/history?cursor=next%2Bpage%2F1%3D`)
+    expect(requestOf(fetchFn, 0).init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it('reads one entry with its copies', async () => {
+    const fetchFn = fakeFetch(Response.json({ ...entry, copies: [] }))
+    expect(await createApi(fetchFn).fetchHistoryEntry('token-1', TREE, ENTRY)).toEqual({
+      ...entry,
+      copies: [],
+    })
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/history/${ENTRY}`)
+  })
+
+  it('refuses an answer that is not an entry', async () => {
+    const fetchFn = fakeFetch(Response.json({ ...entry, kind: 'something_else', copies: [] }))
+    await expect(createApi(fetchFn).fetchHistoryEntry('token-1', TREE, ENTRY)).rejects.toThrow()
+  })
+})

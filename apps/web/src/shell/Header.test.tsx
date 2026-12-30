@@ -183,6 +183,7 @@ describe('the Tree menu', () => {
       'Your trees',
       'Manage this tree',
       'Members',
+      'Recent changes',
       'Download as GEDCOM',
       'Create a tree',
       'Leave this tree',
@@ -195,6 +196,9 @@ describe('the Tree menu', () => {
     expect(inMenu.getByRole('link', { name: 'Members' }).getAttribute('href')).toBe(
       `/trees/${ASH.treeId}/members`,
     )
+    expect(inMenu.getByRole('link', { name: 'Recent changes' }).getAttribute('href')).toBe(
+      `/trees/${ASH.treeId}/history`,
+    )
     expect(inMenu.getByRole('link', { name: 'Download as GEDCOM' }).getAttribute('href')).toBe(
       `/trees/${ASH.treeId}/download`,
     )
@@ -203,10 +207,10 @@ describe('the Tree menu', () => {
     )
   })
 
-  it('gives a viewer in one tree Download as GEDCOM and Leave this tree (#193)', async () => {
+  it('gives a viewer in one tree Recent changes, Download as GEDCOM and Leave this tree (#193, #197)', async () => {
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([BIRCH]))
     const menu = await openTree()
-    expect(itemsOf(menu)).toEqual(['Download as GEDCOM', 'Leave this tree'])
+    expect(itemsOf(menu)).toEqual(['Recent changes', 'Download as GEDCOM', 'Leave this tree'])
     expect(
       within(menu as HTMLElement)
         .getByRole('link', { name: 'Download as GEDCOM' })
@@ -218,6 +222,7 @@ describe('the Tree menu', () => {
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([BIRCH, CEDAR]))
     expect(itemsOf(await openTree())).toEqual([
       'Your trees',
+      'Recent changes',
       'Download as GEDCOM',
       'Create a tree',
       'Leave this tree',

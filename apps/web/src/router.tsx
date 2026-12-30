@@ -227,6 +227,22 @@ const downloadRoute = createRoute({
   component: lazyRouteComponent(() => import('./download/DownloadPage.tsx'), 'DownloadPage'),
 })
 
+const historyRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'history',
+  // Loads only when opened (ADR 0010).
+  component: lazyRouteComponent(
+    () => import('./history/RecentChangesPage.tsx'),
+    'RecentChangesPage',
+  ),
+})
+
+const historyEntryRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'history/$entryId',
+  component: lazyRouteComponent(() => import('./history/EntryPage.tsx'), 'EntryPage'),
+})
+
 const membersRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'members',
@@ -262,6 +278,8 @@ const routeTree = rootRoute.addChildren([
       manageRoute,
       membersRoute,
       downloadRoute,
+      historyRoute,
+      historyEntryRoute,
     ]),
   ]),
 ])
