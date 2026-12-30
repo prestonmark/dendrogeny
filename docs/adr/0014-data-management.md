@@ -44,10 +44,10 @@ The owner agreed these points while planning (#192):
 
 History has its own partition, `HIST#<treeId>`. So the graph, export and clear, which read the tree's partition by key prefix, don't change, and a busy history adds nothing to their reads.
 
-| Item  | SK                                    | Holds                                                                       |
-| ----- | ------------------------------------- | --------------------------------------------------------------------------- |
-| Entry | `ENTRY#<entryId>`                     | Who, when, the kind, and the records or counts. Never names or family data. |
-| Copy  | `RECORD#<type>#<id>#<time>#<entryId>` | The record before and after that entry, compressed.                         |
+| Item  | SK                             | Holds                                                                       |
+| ----- | ------------------------------ | --------------------------------------------------------------------------- |
+| Entry | `ENTRY#<entryId>`              | Who, when, the kind, and the records or counts. Never names or family data. |
+| Copy  | `RECORD#<type>#<id>#<entryId>` | The record before and after that entry, compressed.                         |
 
 - **Entry IDs are UUIDv7** (RFC 9562), which start with the time in milliseconds. So entries sort by time, a range of times is a range of sort keys, and an entry is read by its ID alone. Entries made in the same millisecond sort in no particular order.
 - History is kept for the life of the tree. A clear keeps it, and the clear itself is an entry.
@@ -70,13 +70,16 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 
 #### Copies (#196)
 
-- **DynamoDB Streams**, with old and new images, feed a history function. Its event source mapping is filtered to people, families and sources, so other writes never invoke it.
+- **DynamoDB Streams**, with old and new images, feed a history function. Its event source mapping is filtered to people, families and sources: creates and updates carrying `changeId`, and every deletion. Other writes never invoke it.
 - **For a write carrying `changeId`**, the function saves the old and new copy under that entry. A record changed for the first time still gets its old copy, from the stream's old image.
-- **A deletion carries no `changeId`**, because DynamoDB can't set attributes on a delete. The function finds its entry instead: the transaction committed the entry before the stream saw the deletion, so a query of the tree's entries around that time finds the one listing the record as deleted at that version. Deletions with no entry, from clears, tree deletions and failed imports, are skipped.
+- **A deletion carries no `changeId`**, because DynamoDB can't set attributes on a delete. The function finds its entry instead: the transaction committed the entry before the stream saw the deletion, so a query of the tree's entries from 5 minutes before to 2 minutes after finds the one listing the record as deleted at that version. Entry IDs start with their time, so that's a range of sort keys, read once per tree per batch. The window is wide because DynamoDB Local gives stream times to the minute. Deletions with no entry, from clears, tree deletions and failed imports, are skipped.
+- **A record deleted, made again with its ID and deleted again** soon after matches two entries. One record's writes are saved in stream order, and each deletion takes the first matching entry that doesn't hold another deletion's copy.
 - **Writes without `changeId` are skipped**: imports, clones and the creates of a merged import. Their summary entry is enough. A merged import's updates carry its entry's ID, so each updated person's history shows what the import changed.
 - **Copies are compressed** with gzip. A record is at most 300 KB (ADR 0009), so a pair almost always fits one item. One that doesn't is split into two items, `…#before` and `…#after`.
-- **Saving is idempotent**: each copy is put only if it isn't there, so a repeated batch writes nothing new.
-- **Retries:** a failing batch is retried and split in half to isolate a bad record. Stream records that still fail go to an SQS queue, which keeps their positions for 14 days, and the function logs their count. Their entries still exist, without copies, and the history says no details were kept.
+- **Saving is idempotent**: each copy carries the stream position it came from, and is put only if it isn't there. A repeated batch finds its own copies and writes nothing new.
+- **A copy is saved only while its entry exists**, in a transaction that checks it. So an edit just before a tree deletion can't leave family data behind once the tree's history has gone.
+- **Retries:** the function reports the first record that failed, and Lambda retries the batch from there, splitting it in half to isolate a bad record. Stream records that still fail go to an SQS queue, which keeps their positions for 14 days, and the function logs counts and error types. Their entries still exist, without copies, and the history says no details were kept.
+- **Locally**, a reader drains DynamoDB Local's stream and hands the records to the same code, as Lambda would: tests when they choose, and the local server every second.
 
 #### Who's shown
 
@@ -98,6 +101,10 @@ Display names were seen only by their owner (ADR 0012). Now the members of a tre
 | `GET /api/trees/:treeId/history`            | viewer | Entries, newest first, 50 a page, with who made each one (#195)                        |
 | `GET /api/trees/:treeId/history/:entryId`   | viewer | One entry (#195), with its copies (#196)                                               |
 | `GET /api/trees/:treeId/people/:id/history` | viewer | A person's copies, newest first, with their entries; families and sources alike (#196) |
+
+- **An entry gives each record's copies** in its order. A copy not saved, because the function hasn't run yet or failed, says `not_kept`.
+- **A record's history** gives 20 changes a page, each with its entry and the record before and after. A deleted record's history is still there; another tree's record has none in this tree.
+- **Answers carry at most 3 MB of records**, so they stay well inside Lambda's 6 MB response limit however large the records. A record's page ends early with a cursor; an entry marks the copies past it `too_large`, for their records' own history.
 
 - **Paging** uses an opaque cursor naming only the last entry's ID, so a page can't leave the tree's history. A cursor the API didn't give gets 400 `invalid_cursor`.
 
@@ -246,7 +253,8 @@ Each is tested for every role and for another tree's data, as ADR 0009 requires.
 ### Infrastructure
 
 - **The table** turns on streams with old and new images.
-- **A history function** (Node.js 24, arm64, as the others) has its own role inside the environment's permissions boundary. Its role can read the stream, read and put in the table, and send to its failure queue. Its event source mapping filters to people, families and sources, takes batches of up to 100, splits a failing batch, and sends what still fails to an SQS queue.
+- **A history function** (Node.js 24, arm64, as the others) has its own role inside the environment's permissions boundary. Its role can read the stream, query, get, put and condition-check in the table, and send to its failure queue. Its event source mapping filters to people, families and sources, takes batches of up to 100 after waiting a second at most, retries from the first failed record up to 5 times, splits a failing batch, and sends what still fails to an SQS queue.
+- **The bootstrap stack** (ADR 0004), applied by hand, lets the boundary read the environment's table streams, and lets each deploy role manage event source mappings for its own functions only.
 - **The import function becomes the job function for writing records.** S3 still starts it for uploads, and the API now also invokes it for applying a merged import and for clones. The API's role may invoke it. The import function's role gains the `proposals/` prefix in the transfers bucket.
 - **The transfers bucket** gains a 7-day lifecycle rule for `proposals/`. Other objects still go after a day.
 - **The clear function** also deletes `DISTINCT#` items in a clear, and the history partition in a tree deletion.
@@ -254,7 +262,7 @@ Each is tested for every role and for another tree's data, as ADR 0009 requires.
 
 ### Cost
 
-- Lambda reads from a DynamoDB stream at no charge. The history function runs once per batch of edits, which is a few hundred times a month at family scale.
+- Lambda reads from a DynamoDB stream at no charge, and its filters drop other records free. The history function runs once per batch of edits, which is a few hundred times a month at family scale, well inside Lambda's free tier. Each copy is a transactional write, twice a plain write's cost: a fraction of a cent a month on demand. A clear sends its deletions through too, about one invocation per 100 records, each reading the history once.
 - Entries are a few hundred bytes, and copies a few kilobytes compressed. A merged import of a 5,000-person file writes a few thousand copies, a fraction of a cent on demand.
 - Proposals sit in S3 for at most a week. The failure queue is empty unless something breaks.
 - Clones double a tree's storage, which is still pennies.
@@ -268,7 +276,8 @@ All of this stays within the $1–3 a month estimate (ADR 0001).
 - **The privacy page** says:
   - the app records who changed what and who downloaded the tree;
   - members see each other's display names in the history;
-  - history is kept until the tree is deleted;
+  - history is kept until the tree is deleted, with what each record held before and after;
+  - a request to remove details covers the tree's history too: owners will be able to remove one record's copies (#211), and until then the site admin deletes them by hand;
   - leaving a tree or deleting your account turns your entries into "A former member".
 
 ## Consequences

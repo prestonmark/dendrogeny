@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { RECORD_TYPES, recordIdSchema } from './records.ts'
+import {
+  RECORD_TYPES,
+  familySchema,
+  personSchema,
+  recordIdSchema,
+  sourceSchema,
+} from './records.ts'
 
 /**
  * A tree's history as its members read it (ADR 0014, #195): who changed which records, and
@@ -62,3 +68,60 @@ export const historyPageSchema = z.object({
 })
 
 export type HistoryPage = z.infer<typeof historyPageSchema>
+
+/** How many changes one page of a record's history holds (#196). */
+export const RECORD_HISTORY_PAGE_SIZE = 20
+
+/** Why an entry gives no copies of a record: none was saved, or they'd make the answer too large. */
+export const COPY_UNAVAILABLE = ['not_kept', 'too_large'] as const
+
+/** A record before and after one entry: none before a create, none after a delete. */
+const copiesOf = <T extends z.ZodType>(type: (typeof RECORD_TYPES)[number], schema: T) =>
+  z.object({
+    type: z.literal(type),
+    id: recordIdSchema,
+    before: schema.optional(),
+    after: schema.optional(),
+  })
+
+export const historyCopySchema = z.union([
+  z.object({
+    type: z.enum(RECORD_TYPES),
+    id: recordIdSchema,
+    unavailable: z.enum(COPY_UNAVAILABLE),
+  }),
+  copiesOf('person', personSchema),
+  copiesOf('family', familySchema),
+  copiesOf('source', sourceSchema),
+])
+
+export type HistoryCopy = z.infer<typeof historyCopySchema>
+
+/** Response of GET /api/trees/:treeId/history/:entryId: the entry, with each record's copies in its order. */
+export const historyEntryDetailSchema = historyEntrySchema.extend({
+  copies: z.array(historyCopySchema),
+})
+
+export type HistoryEntryDetail = z.infer<typeof historyEntryDetailSchema>
+
+const anyRecordSchema = z.union([personSchema, familySchema, sourceSchema])
+
+/** One change to a record: the entry that made it, and the record before and after. */
+export const recordChangeSchema = z.object({
+  entry: historyEntrySchema,
+  before: anyRecordSchema.optional(),
+  after: anyRecordSchema.optional(),
+})
+
+export type RecordChange = z.infer<typeof recordChangeSchema>
+
+/**
+ * Response of GET /api/trees/:treeId/{people,families,sources}/:id/history: newest first, with a
+ * cursor while there may be more.
+ */
+export const recordHistoryPageSchema = z.object({
+  changes: z.array(recordChangeSchema),
+  nextCursor: z.string().optional(),
+})
+
+export type RecordHistoryPage = z.infer<typeof recordHistoryPageSchema>

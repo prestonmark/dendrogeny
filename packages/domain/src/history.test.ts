@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   HISTORY_PAGE_SIZE,
+  RECORD_HISTORY_PAGE_SIZE,
+  historyEntryDetailSchema,
   historyEntrySchema,
   historyPageSchema,
+  recordHistoryPageSchema,
   type HistoryEntry,
 } from './history.ts'
 
@@ -79,5 +82,57 @@ describe('historyPageSchema', () => {
 
   it('holds 50 entries a page', () => {
     expect(HISTORY_PAGE_SIZE).toBe(50)
+  })
+})
+
+// The copies of each record an entry changed (#196).
+
+const ADA = { id: PERSON, sex: 'female', names: [{ given: 'Ada' }] }
+const UNION = { id: FAMILY, partners: [PERSON], children: [] }
+
+describe('historyEntryDetailSchema', () => {
+  it('reads an entry with each record’s copies before and after, in the entry’s order', () => {
+    const detail = {
+      ...edit(),
+      copies: [
+        { type: 'person', id: PERSON, before: { ...ADA, version: 3 } },
+        {
+          type: 'family',
+          id: FAMILY,
+          before: { ...UNION, version: 4 },
+          after: { ...UNION, partners: [], version: 5 },
+        },
+      ],
+    }
+    expect(historyEntryDetailSchema.parse(detail)).toEqual(detail)
+  })
+
+  it('says when a copy was not kept, or is too large to send with the others', () => {
+    for (const unavailable of ['not_kept', 'too_large']) {
+      const copy = { type: 'person', id: PERSON, unavailable }
+      expect(historyEntryDetailSchema.parse({ ...edit(), copies: [copy] }).copies).toEqual([copy])
+    }
+  })
+
+  it('checks each copy against its record’s schema', () => {
+    const copies = [{ type: 'person', id: PERSON, after: { ...UNION, version: 1 } }]
+    expect(historyEntryDetailSchema.safeParse({ ...edit(), copies }).success).toBe(false)
+  })
+})
+
+describe('recordHistoryPageSchema', () => {
+  it('reads one record’s changes with their entries, and a cursor when there may be more', () => {
+    const page = {
+      changes: [
+        { entry: edit(), before: { ...ADA, version: 3 } },
+        { entry: edit(), before: { ...ADA, version: 2 }, after: { ...ADA, version: 3 } },
+      ],
+      nextCursor: 'abc',
+    }
+    expect(recordHistoryPageSchema.parse(page)).toEqual(page)
+  })
+
+  it('holds 20 changes a page', () => {
+    expect(RECORD_HISTORY_PAGE_SIZE).toBe(20)
   })
 })

@@ -136,6 +136,19 @@ module "clear" {
   table_arn  = module.data.table_arn
 }
 
+module "history" {
+  source = "../history"
+
+  name_prefix              = local.name_prefix
+  lambda_dist_dir          = local.lambda_dist_dir
+  permissions_boundary_arn = local.permissions_boundary_arn
+  log_retention_days       = local.log_retention_days
+
+  table_name = module.data.table_name
+  table_arn  = module.data.table_arn
+  stream_arn = module.data.stream_arn
+}
+
 module "import" {
   source = "../import"
 

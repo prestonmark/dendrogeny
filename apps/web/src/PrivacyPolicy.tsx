@@ -46,8 +46,9 @@ export function PrivacyPolicy({
             public key.
           </li>
           <li>
-            A history of each tree: who changed which records, and when. It&apos;s kept as long as
-            the tree is, even if it&apos;s cleared, and deleted with it.
+            A history of each tree: who changed which records, when, and what they held before and
+            after. It&apos;s kept as long as the tree is, even if it&apos;s cleared, and deleted
+            with it.
           </li>
         </ul>
       </Section>
@@ -100,8 +101,8 @@ export function PrivacyPolicy({
           leave every tree, and any tree where you&apos;re the only member is deleted with it.
         </p>
         <p>
-          To have your own details or a relative&apos;s corrected or removed from the tree, email{' '}
-          {contact}. Removed details disappear from backups within 35 days.
+          To have your own details or a relative&apos;s corrected, or removed from the tree and its
+          history, email {contact}. Removed details disappear from backups within 35 days.
         </p>
       </Section>
 

@@ -89,6 +89,18 @@ describe('the table that local servers and integration tests create', () => {
     })
   })
 
+  it('streams old and new images, as the history function needs, like Terraform (#196)', () => {
+    for (const name of ['protected', 'unprotected']) {
+      const block = resourceBlock(name)
+      expect(match(block, /stream_enabled\s*=\s*(\w+)/)).toBe('true')
+      expect(match(block, /stream_view_type\s*=\s*"(\w+)"/)).toBe('NEW_AND_OLD_IMAGES')
+    }
+    expect(TABLE_DEFINITION.StreamSpecification).toEqual({
+      StreamEnabled: true,
+      StreamViewType: 'NEW_AND_OLD_IMAGES',
+    })
+  })
+
   it('bills on demand, so it needs no capacity settings', () => {
     expect(TABLE_DEFINITION.BillingMode).toBe('PAY_PER_REQUEST')
   })

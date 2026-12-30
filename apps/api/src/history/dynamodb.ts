@@ -1,17 +1,26 @@
 import { historyRecordSchema } from '@dendrogeny/domain'
 import {
+  BatchGetCommand,
   GetCommand,
   QueryCommand,
+  TransactWriteCommand,
+  type BatchGetCommandOutput,
   type GetCommandOutput,
   type QueryCommandOutput,
+  type TransactWriteCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
 import { InvalidCursorError } from '../paging.ts'
-import type { HistoryRepository, StoredHistoryEntry } from './repository.ts'
+import { copyItems, copySortKey, readCopy, recordCopiesPrefix, type CopyKey } from './copies.ts'
+import { entryIdAt } from './ids.ts'
+import type { HistoryRepository, RecordCopies, StoredHistoryEntry } from './repository.ts'
+import type { SaveOutcome } from './save.ts'
 
 export interface HistoryDocumentClient {
   send(command: GetCommand): Promise<GetCommandOutput>
   send(command: QueryCommand): Promise<QueryCommandOutput>
+  send(command: BatchGetCommand): Promise<BatchGetCommandOutput>
+  send(command: TransactWriteCommand): Promise<TransactWriteCommandOutput>
 }
 
 export interface DynamoHistoryOptions {
@@ -67,10 +76,62 @@ function decodeCursor(cursor: string): string {
   throw new InvalidCursorError()
 }
 
+interface CancellationReason {
+  Code?: string
+  /** The item as it was, in DynamoDB's own JSON: the document client leaves it so. */
+  Item?: { sequence?: { S?: string } }
+}
+
+function cancellationReasons(error: unknown): CancellationReason[] | undefined {
+  if (!(error instanceof Error) || error.name !== 'TransactionCanceledException') return undefined
+  return (error as { CancellationReasons?: CancellationReason[] }).CancellationReasons ?? []
+}
+
+const ZEROS = new Uint8Array(10)
+const ONES = new Uint8Array(10).fill(0xff)
+/** How many entries one BatchGetItem request reads. */
+const BATCH_GET_LIMIT = 100
+/** How many copy items one query of a record's copies reads at a time. */
+const COPY_QUERY_LIMIT = 25
+
 export function createDynamoHistoryRepository({
   client,
   tableName,
 }: DynamoHistoryOptions): HistoryRepository {
+  /** Every item of a query, page by page as they're needed. */
+  async function* queryItems(
+    input: Omit<ConstructorParameters<typeof QueryCommand>[0], 'TableName'>,
+  ): AsyncGenerator<Record<string, unknown>> {
+    let startKey = input.ExclusiveStartKey
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          ...input,
+          TableName: tableName,
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      yield* page.Items ?? []
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
+  }
+
+  async function copyItemsOf(treeId: string, entryId: string, key: CopyKey) {
+    const items: Record<string, unknown>[] = []
+    for await (const item of queryItems({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :copy)',
+      ExpressionAttributeValues: {
+        ':pk': historyKey(treeId),
+        ':copy': copySortKey(key, entryId),
+      },
+    })) {
+      // A longer entry ID can't share the prefix: UUIDs are all one length.
+      items.push(item)
+    }
+    return items
+  }
+
   return {
     async list(treeId, { cursor, limit }) {
       // Only an entry ID comes from the cursor, so a page never leaves this tree's history.
@@ -105,6 +166,129 @@ export function createDynamoHistoryRepository({
         }),
       )
       return Item && decode(Item)
+    },
+
+    async getMany(treeId, entryIds) {
+      const entries: StoredHistoryEntry[] = []
+      const unique = [...new Set(entryIds)]
+      for (let start = 0; start < unique.length; start += BATCH_GET_LIMIT) {
+        let keys: Record<string, unknown>[] = unique
+          .slice(start, start + BATCH_GET_LIMIT)
+          .map((entryId) => entryKey(treeId, entryId))
+        while (keys.length > 0) {
+          const result = await client.send(
+            new BatchGetCommand({
+              RequestItems: { [tableName]: { Keys: keys, ConsistentRead: true } },
+            }),
+          )
+          entries.push(...(result.Responses?.[tableName] ?? []).map(decode))
+          keys = result.UnprocessedKeys?.[tableName]?.Keys ?? []
+        }
+      }
+      return entries
+    },
+
+    async entriesBetween(treeId, from, to) {
+      const entries: StoredHistoryEntry[] = []
+      // Entry IDs start with their time, so a range of times is a range of sort keys.
+      for await (const item of queryItems({
+        KeyConditionExpression: 'PK = :pk AND SK BETWEEN :from AND :to',
+        ExpressionAttributeValues: {
+          ':pk': historyKey(treeId),
+          ':from': `${ENTRY_PREFIX}${entryIdAt(from, ZEROS)}`,
+          ':to': `${ENTRY_PREFIX}${entryIdAt(to, ONES)}`,
+        },
+      })) {
+        entries.push(decode(item))
+      }
+      return entries
+    },
+
+    async saveCopy(treeId, entryId, key, copies, sequence): Promise<SaveOutcome> {
+      const items = copyItems(treeId, entryId, key, copies, sequence)
+      try {
+        await client.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              // Only while the entry exists, so a copy never outlives a deleted tree's history.
+              {
+                ConditionCheck: {
+                  TableName: tableName,
+                  Key: entryKey(treeId, entryId),
+                  ConditionExpression: 'attribute_exists(PK)',
+                },
+              },
+              ...items.map((item) => ({
+                Put: {
+                  TableName: tableName,
+                  Item: item,
+                  ConditionExpression: 'attribute_not_exists(PK)',
+                  ReturnValuesOnConditionCheckFailure: 'ALL_OLD' as const,
+                },
+              })),
+            ],
+          }),
+        )
+        return 'saved'
+      } catch (error) {
+        const reasons = cancellationReasons(error)
+        if (!reasons) throw error
+        const failed = (reason?: CancellationReason) => reason?.Code === 'ConditionalCheckFailed'
+        if (failed(reasons[0])) return 'no_entry'
+        const existing = reasons.slice(1).find(failed)
+        if (!existing) throw error
+        // Already there: from this stream record when it came before, or from another one.
+        return existing.Item?.sequence?.S === sequence ? 'already' : 'taken'
+      }
+    },
+
+    async getCopy(treeId, entryId, key) {
+      return readCopy(key, await copyItemsOf(treeId, entryId, key))
+    },
+
+    async listCopies(treeId, key, { cursor, limit, maxBytes }) {
+      const after = cursor === undefined ? undefined : decodeCursor(cursor)
+      const copies: RecordCopies[] = []
+      let bytes = 0
+      let group: { entryId: string; items: Record<string, unknown>[] } | undefined
+
+      /** Adds the group's copy to the page, unless it would take the page past its bytes. */
+      const add = (done: { entryId: string; items: Record<string, unknown>[] }) => {
+        const copy = readCopy(key, done.items)
+        if (!copy) return true
+        if (copies.length > 0 && bytes + copy.bytes > maxBytes) return false
+        copies.push({ entryId: done.entryId, copy })
+        bytes += copy.bytes
+        return true
+      }
+      const more = () => {
+        const last = copies.at(-1)
+        return { copies, ...(last && { nextCursor: encodeCursor(last.entryId) }) }
+      }
+
+      // Newest first. An entry's items sort together: its copy, or `#after` then `#before`.
+      for await (const item of queryItems({
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :record)',
+        ExpressionAttributeValues: {
+          ':pk': historyKey(treeId),
+          ':record': recordCopiesPrefix(key),
+        },
+        ScanIndexForward: false,
+        Limit: COPY_QUERY_LIMIT,
+        ...(after !== undefined && {
+          ExclusiveStartKey: { PK: historyKey(treeId), SK: copySortKey(key, after) },
+        }),
+      })) {
+        const entryId = String(item.entryId)
+        if (group && group.entryId !== entryId) {
+          if (!add(group) || copies.length >= limit) return more()
+          group = undefined
+        }
+        group ??= { entryId, items: [] }
+        group.items.push(item)
+      }
+      if (group && !add(group)) return more()
+      return { copies }
     },
   }
 }

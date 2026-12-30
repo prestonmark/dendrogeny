@@ -1,8 +1,15 @@
 import {
   HISTORY_PAGE_SIZE,
+  RECORD_HISTORY_PAGE_SIZE,
+  recordIdSchema,
   type HistoryActor,
+  type HistoryCopy,
   type HistoryEntry,
+  type HistoryEntryDetail,
   type HistoryPage,
+  type RecordChange,
+  type RecordHistoryPage,
+  type RecordType,
 } from '@dendrogeny/domain'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
@@ -11,6 +18,22 @@ import type { MembershipRepository } from '../members/repository.ts'
 import type { NameRepository } from '../names/repository.ts'
 import { InvalidCursorError } from '../paging.ts'
 import type { HistoryRepository, StoredHistoryEntry } from './repository.ts'
+
+/**
+ * The most bytes of records' data one answer carries, so it stays well inside Lambda's 6 MB
+ * response limit however large the records (ADR 0014).
+ */
+export const HISTORY_RESPONSE_BYTES = 3_000_000
+
+/** How many records' copies an entry reads at once. */
+const COPY_READS = 10
+
+/** The path segment for each type of record (ADR 0009). */
+const COLLECTIONS: Record<RecordType, string> = {
+  person: 'people',
+  family: 'families',
+  source: 'sources',
+}
 
 export interface HistoryRouteDependencies {
   history: HistoryRepository
@@ -67,12 +90,7 @@ export function historyRoutes(
         limit: HISTORY_PAGE_SIZE,
       })
     } catch (error) {
-      if (error instanceof InvalidCursorError) {
-        return c.json(
-          { error: 'invalid_request', issues: [{ path: ['cursor'], code: 'invalid_cursor' }] },
-          400,
-        )
-      }
+      if (error instanceof InvalidCursorError) return badCursor(c)
       throw error
     }
     const body: HistoryPage = {
@@ -95,8 +113,104 @@ export function historyRoutes(
     const entry = await history.get(c.req.param('treeId'), entryId)
     if (!entry) return c.json({ error: 'not_found' }, 404)
     const [shownEntry] = await shown(c, [entry])
-    return c.json(shownEntry)
+    if (!shownEntry) return c.json({ error: 'not_found' }, 404)
+
+    // Each record's copies in the entry's order, read a few at a time, until they'd make the
+    // answer too large; those past it are left for the record's own history.
+    const treeId = c.req.param('treeId')
+    const copies: HistoryCopy[] = []
+    let bytes = 0
+    let full = false
+    for (let start = 0; start < entry.records.length; start += COPY_READS) {
+      const batch = entry.records.slice(start, start + COPY_READS)
+      const read = full
+        ? []
+        : await Promise.all(
+            batch.map(({ type, id }) => history.getCopy(treeId, entryId, { type, id })),
+          )
+      for (const [index, { type, id }] of batch.entries()) {
+        const copy = read[index]
+        if (!full && copy && bytes + copy.bytes > HISTORY_RESPONSE_BYTES) full = true
+        if (full) {
+          copies.push({ type, id, unavailable: 'too_large' })
+        } else if (!copy) {
+          copies.push({ type, id, unavailable: 'not_kept' })
+        } else {
+          bytes += copy.bytes
+          copies.push({
+            type,
+            id,
+            ...(copy.before && { before: copy.before }),
+            ...(copy.after && { after: copy.after }),
+          } as HistoryCopy)
+        }
+      }
+    }
+    const detail: HistoryEntryDetail = { ...shownEntry, copies }
+    return c.json(detail)
   })
 
+  for (const [type, collection] of Object.entries(COLLECTIONS) as [RecordType, string][]) {
+    routes.get(
+      `/trees/:treeId/${collection}/:id/history`,
+      auth.requireRole('viewer'),
+      async (c) => {
+        const id = c.req.param('id')
+        if (!recordIdSchema.safeParse(id).success) {
+          return c.json(
+            { error: 'invalid_request', issues: [{ path: ['id'], code: 'invalid_format' }] },
+            400,
+          )
+        }
+        const treeId = c.req.param('treeId')
+        const cursor = c.req.query('cursor')
+        let page: Awaited<ReturnType<HistoryRepository['listCopies']>>
+        try {
+          // Another tree's record has no copies under this tree's history, so it has none here.
+          page = await history.listCopies(
+            treeId,
+            { type, id },
+            {
+              ...(cursor !== undefined && { cursor }),
+              limit: RECORD_HISTORY_PAGE_SIZE,
+              maxBytes: HISTORY_RESPONSE_BYTES,
+            },
+          )
+        } catch (error) {
+          if (error instanceof InvalidCursorError) return badCursor(c)
+          throw error
+        }
+        const entries = await history.getMany(
+          treeId,
+          page.copies.map((copy) => copy.entryId),
+        )
+        const byId = new Map((await shown(c, entries)).map((entry) => [entry.entryId, entry]))
+        const changes = page.copies.flatMap(({ entryId, copy }): RecordChange[] => {
+          const entry = byId.get(entryId)
+          if (!entry) return []
+          return [
+            {
+              entry,
+              ...(copy.before && { before: copy.before }),
+              ...(copy.after && { after: copy.after }),
+            } as RecordChange,
+          ]
+        })
+        const body: RecordHistoryPage = {
+          changes,
+          ...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
+        }
+        return c.json(body)
+      },
+    )
+  }
+
   return routes
+}
+
+function badCursor(c: Context) {
+  return c.json(
+    { error: 'invalid_request', issues: [{ path: ['cursor'], code: 'invalid_cursor' }] },
+    400,
+  )
 }

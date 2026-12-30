@@ -85,6 +85,20 @@ data "aws_iam_policy_document" "workload_boundary" {
     ]
   }
 
+  # The history function reads the main table's stream (ADR 0014). ListStreams takes no resource
+  # and reveals only stream names.
+  statement {
+    sid       = "ReadOwnTableStreams"
+    actions   = ["dynamodb:DescribeStream", "dynamodb:GetRecords", "dynamodb:GetShardIterator"]
+    resources = ["${local.arn_prefix.dynamodb}:table/${each.value}-*/stream/*"]
+  }
+
+  statement {
+    sid       = "ListStreams"
+    actions   = ["dynamodb:ListStreams"]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "S3Objects"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
@@ -218,6 +232,37 @@ data "aws_iam_policy_document" "deploy" {
       "${local.arn_prefix.sqs}:${each.value}-*",
       "${local.arn_prefix.ssm}:parameter/${var.project}/${each.key}/*",
     ]
+  }
+
+  # Connects the environment's own functions to streams and queues (ADR 0014). Event source
+  # mappings have generated IDs, so access goes by the function each one invokes.
+  statement {
+    sid = "OwnEventSourceMappings"
+    actions = [
+      "lambda:CreateEventSourceMapping",
+      "lambda:DeleteEventSourceMapping",
+      "lambda:GetEventSourceMapping",
+      "lambda:UpdateEventSourceMapping",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "ArnLike"
+      variable = "lambda:FunctionArn"
+      values   = ["${local.arn_prefix.lambda}:function:${each.value}-*"]
+    }
+  }
+
+  # Tags and listing of event source mappings, which can't be limited by function.
+  statement {
+    sid = "EventSourceMappingTags"
+    actions = [
+      "lambda:ListEventSourceMappings",
+      "lambda:ListTags",
+      "lambda:TagResource",
+      "lambda:UntagResource",
+    ]
+    resources = ["*"]
   }
 
   statement {
