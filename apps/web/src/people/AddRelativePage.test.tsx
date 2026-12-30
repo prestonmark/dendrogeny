@@ -176,37 +176,100 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('on the person page', () => {
-  it.each<Role>(['owner', 'editor'])('offers an %s each kind of relative', async (role) => {
-    renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi(role))
-    const group = await screen.findByRole('group', { name: 'Add a relative' })
-    expect(
-      within(group)
-        .getAllByRole('link')
-        .map((link) => [link.textContent, link.getAttribute('href')]),
-    ).toEqual([
-      ['Add a parent', addPage(HAZEL, 'parent')],
-      ['Add a partner', addPage(HAZEL, 'partner')],
-      ['Add a child', addPage(HAZEL, 'child')],
-      ['Add a brother or sister', addPage(HAZEL, 'sibling')],
-    ])
+describe('on the person page, in the Family section (#175)', () => {
+  const family = () => screen.findByRole('region', { name: 'Family' })
+  /** The add links in a part of the Family section, as [words, address]. */
+  const addLinks = (within_: HTMLElement) =>
+    within(within_)
+      .queryAllByRole('link', { name: /^Add / })
+      .map((link) => [link.textContent, link.getAttribute('href')])
+  /** A subsection by its heading, such as Parents. */
+  const part = async (heading: string) => {
+    const title = within(await family()).getByRole('heading', { level: 3, name: heading })
+    return title.closest('[data-family-part]') as HTMLElement
+  }
+  /** A partner's row, found by their link, or by the words standing in for a missing one. */
+  const partnerRow = async (name: string) => {
+    const partners = within(await family()).getByRole('list', { name: 'Partners and children' })
+    return within(partners).getByText(name).closest('li[data-partner]') as HTMLElement
+  }
+
+  it.each<Role>(['owner', 'editor'])(
+    'offers an %s each add link where that relative would appear',
+    async (role) => {
+      renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi(role))
+      await family()
+      expect(addLinks(await part('Parents'))).toEqual([['Add a parent', addPage(HAZEL, 'parent')]])
+      expect(addLinks(await partnerRow('Rowan Quince'))).toEqual([
+        ['Add a child with Rowan Quince', addPage(HAZEL, 'child', F_ROWAN)],
+      ])
+      expect(addLinks(await partnerRow('Partner not recorded'))).toEqual([
+        ['Add a child to this family', addPage(HAZEL, 'child', F_HAZEL_ALONE)],
+      ])
+      // After the partners: a new partner, or a child with someone not yet recorded.
+      expect(addLinks(await part('Partners and children')).slice(-2)).toEqual([
+        ['Add a partner', addPage(HAZEL, 'partner')],
+        ['Add a child with someone else', addPage(HAZEL, 'child')],
+      ])
+      expect(addLinks(await part('Siblings'))).toEqual([
+        ['Add a brother or sister', addPage(HAZEL, 'sibling')],
+      ])
+    },
+  )
+
+  it('no longer shows a row of add buttons at the top of the page', async () => {
+    renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi('editor'))
+    await family()
+    expect(screen.queryByRole('group', { name: 'Add a relative' })).toBeNull()
+    expect(addLinks(document.body)).toEqual(addLinks(await family()))
   })
 
   it('puts an acorn beside each, hidden from screen readers (#178)', async () => {
     renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi('editor'))
-    const group = await screen.findByRole('group', { name: 'Add a relative' })
-    const links = within(group).getAllByRole('link')
-    expect(links).toHaveLength(4)
+    const links = within(await family()).getAllByRole('link', { name: /^Add / })
+    expect(links).toHaveLength(6)
     for (const link of links) {
       expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     }
   })
 
-  it('offers a viewer none', async () => {
+  it('offers someone with no family recorded a place to add each kind', async () => {
+    renderAt(`/trees/${TREE}/people/${LONE}`, relativeApi('editor'))
+    await family()
+    expect(addLinks(await part('Parents'))).toEqual([['Add a parent', addPage(LONE, 'parent')]])
+    expect(addLinks(await part('Partners and children'))).toEqual([
+      ['Add a partner', addPage(LONE, 'partner')],
+      ['Add a child', addPage(LONE, 'child')],
+    ])
+    expect(addLinks(await part('Siblings'))).toEqual([
+      ['Add a brother or sister', addPage(LONE, 'sibling')],
+    ])
+    expect(within(await family()).queryByText('No family recorded.')).toBeNull()
+  })
+
+  it('opens the add page with the family chosen, from Add a child with a partner', async () => {
+    renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi('editor'))
+    fireEvent.click(
+      within(await partnerRow('Rowan Quince')).getByRole('link', {
+        name: 'Add a child with Rowan Quince',
+      }),
+    )
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Add a child of Hazel Brightwater' }),
+    ).toBeDefined()
+    expect((await choices()).filter((choice) => choice.endsWith('(chosen)'))).toEqual([
+      'With Rowan Quince (chosen)',
+    ])
+  })
+
+  it('offers a viewer none, and says when no family is recorded', async () => {
     renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi('viewer'))
     await screen.findByRole('link', { name: 'Show in tree' })
-    expect(screen.queryByRole('group', { name: 'Add a relative' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Add a parent' })).toBeNull()
+    expect(addLinks(await family())).toEqual([])
+    cleanup()
+    renderAt(`/trees/${TREE}/people/${LONE}`, relativeApi('viewer'))
+    expect(await within(await family()).findByText('No family recorded.')).toBeDefined()
+    expect(within(await family()).queryAllByRole('heading', { level: 3 })).toEqual([])
   })
 })
 
