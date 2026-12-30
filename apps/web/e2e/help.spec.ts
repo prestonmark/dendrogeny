@@ -20,6 +20,8 @@ test('someone signed out opens the help page from the welcome page', async ({ pa
 test('a member opens the help page from the menu', async ({ page }) => {
   await signInAs(page, 'viewer')
   await page.goto('/')
+  // / sends someone with one tree to it once /api/me loads; a menu opened before then closes.
+  await expect(heading(page, 'Family tree')).toBeVisible()
   // The footer has a Help link too.
   await (await openMenu(page, 'Your account')).getByRole('link', { name: 'Help' }).click()
   await expect(heading(page, HELP)).toBeVisible()
