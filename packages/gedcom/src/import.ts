@@ -1,7 +1,9 @@
 import type { Family, Person, RawGedcom, Source } from '@dendrogeny/domain'
 import {
+  gedcomIdOf,
   newContext,
   toRaw,
+  warn,
   type Context,
   type ImportOptions,
   type ImportWarning,
@@ -11,6 +13,7 @@ import { readPeopleAndFamilies } from './import-people.ts'
 import { buildImportReport, walk, type ImportReport } from './import-report.ts'
 import { readSource } from './import-sources.ts'
 import type { GedcomFile, GedcomNode } from './read.ts'
+import { readUid } from './uid.ts'
 
 /**
  * Turns a GEDCOM file into the data model (ADR 0008): people, families and sources, with
@@ -53,10 +56,15 @@ const KINDS: Record<string, TargetKind> = {
 export function importGedcom(file: GedcomFile, options: ImportOptions): ImportedTree {
   const context = newContext(options)
 
-  // Records get their IDs first, so links can point forwards.
+  // Records get their IDs first, so links can point forwards: their own from `_UID` where
+  // they have one (#194), otherwise a new one.
+  const uidIds = new Set<string>()
   for (const record of file.records) {
     const kind = KINDS[record.tag] ?? 'OTHER'
-    const id = kind === 'INDI' || kind === 'FAM' || kind === 'SOUR' ? options.newId() : undefined
+    const id =
+      kind === 'INDI' || kind === 'FAM' || kind === 'SOUR'
+        ? (permanentId(record, uidIds, context) ?? options.newId())
+        : undefined
     if (id !== undefined) context.recordIds.set(record, id)
     if (record.xref === undefined || context.targets.has(record.xref)) continue
     context.targets.set(
@@ -95,6 +103,31 @@ export function importGedcom(file: GedcomFile, options: ImportOptions): Imported
     droppedChangeStamps: context.droppedChangeStamps,
   })
   return { people, families, sources, otherRecords, warnings, report }
+}
+
+/**
+ * The record's ID from its first `_UID` or `UID` that is a UUID no earlier record took (#194),
+ * marking that line used. Other programs' IDs stay raw; malformed and repeated ones stay raw
+ * with a warning.
+ */
+function permanentId(record: GedcomNode, taken: Set<string>, context: Context) {
+  let id: string | undefined
+  for (const node of record.children) {
+    if (node.tag !== '_UID' && node.tag !== 'UID') continue
+    const reading = readUid(node.value ?? '')
+    if (reading.kind === 'malformed') {
+      warn(context, 'malformed-uid', node, gedcomIdOf(record))
+    } else if (reading.kind === 'uuid' && id === undefined) {
+      if (taken.has(reading.id)) {
+        warn(context, 'repeated-uid', node, gedcomIdOf(record))
+      } else {
+        id = reading.id
+        taken.add(id)
+        context.uidLines.add(node)
+      }
+    }
+  }
+  return id
 }
 
 /**

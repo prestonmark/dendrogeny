@@ -11,6 +11,15 @@ describe('importWarningMeaning', () => {
     )
   })
 
+  it('explains the permanent ID warnings (#194)', () => {
+    expect(importWarningMeaning('malformed-uid')).toBe(
+      "a permanent ID (_UID) that couldn't be read, kept as written",
+    )
+    expect(importWarningMeaning('repeated-uid')).toBe(
+      'a permanent ID (_UID) used by an earlier record, kept as written, so the record got a new ID',
+    )
+  })
+
   it('explains every warning code the importer reports', () => {
     for (const code of IMPORT_WARNING_CODES) {
       expect(importWarningMeaning(code), code).toMatch(/^[a-z]/)

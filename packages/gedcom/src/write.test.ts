@@ -9,7 +9,7 @@ import {
 import { describe, expect, it } from 'vitest'
 import { importGedcom, type ImportedTree } from './import.ts'
 import { readGedcom } from './read.ts'
-import { fixture, idMaker, uuid } from './test-helpers.ts'
+import { fixture, uuid } from './test-helpers.ts'
 import { gedcomLines, writeGedcom, type TreeToWrite } from './write.ts'
 
 // --- Helpers ---
@@ -41,8 +41,18 @@ function lines(parts: Partial<TreeToWrite>): string[] {
   return text(parts).split('\n').slice(0, -1)
 }
 
-/** The lines of one record, from its level 0 line to the next. */
+/** The `_UID` line export writes for a test record's ID (#194). */
+const OWN_UID = /^1 _UID 00000000000040008000\d{12}$/
+
+/**
+ * The lines of one record, from its level 0 line to the next, without the `_UID` line export
+ * adds for the record's own ID, which the record IDs tests check.
+ */
 function record(parts: Partial<TreeToWrite>, xref: string): string[] {
+  return recordWithUid(parts, xref).filter((line) => !OWN_UID.test(line))
+}
+
+function recordWithUid(parts: Partial<TreeToWrite>, xref: string): string[] {
   const all = lines(parts)
   const start = all.findIndex((line) => line.startsWith(`0 @${xref}@ `))
   if (start === -1) throw new Error(`no record ${xref}`)
@@ -50,10 +60,15 @@ function record(parts: Partial<TreeToWrite>, xref: string): string[] {
   return all.slice(start, end)
 }
 
+/**
+ * Writes a tree and imports it again. New IDs start at uuid(901), so they can't match the
+ * first import's by chance: records keep their IDs only through `_UID` (#194).
+ */
 function reimported(exported: TreeToWrite): ImportedTree {
   const result = readGedcom(writeGedcom(exported))
   if (!result.ok) throw new Error(result.error)
-  return importGedcom(result.file, { newId: idMaker() })
+  let next = 900
+  return importGedcom(result.file, { newId: () => uuid(++next) })
 }
 
 const bytes = (line: string) => new TextEncoder().encode(line).length
@@ -165,6 +180,35 @@ describe('record IDs', () => {
       '0 @F1@ FAM',
       '0 @I1@ SOUR',
       '0 @U1@ SUBM',
+    ])
+  })
+
+  it('ends each person, family and source with its ID as _UID, in 32 upper-case hex digits (#194)', () => {
+    const parts = {
+      people: [personRecord(1, { gedcomId: 'I1', names: [{ given: 'Ann' }] })],
+      families: [familyRecord(1, { gedcomId: 'F1', partners: [uuid(1)] })],
+      sources: [sourceRecord(1, { gedcomId: 'S1' })],
+    }
+    expect(recordWithUid(parts, 'I1').at(-1)).toBe('1 _UID 00000000000040008000000000000001')
+    expect(recordWithUid(parts, 'F1').at(-1)).toBe('1 _UID 00000000000040008000000000000101')
+    expect(recordWithUid(parts, 'S1').at(-1)).toBe('1 _UID 00000000000040008000000000000201')
+    // Records kept raw, such as the submitter, have no ID of their own to write.
+    expect(lines(parts).filter((line) => line.startsWith('1 _UID'))).toHaveLength(3)
+  })
+
+  it("writes another program's _UID back too, before the record's own", () => {
+    const other = '0A9B8C7D6E5F40312A3B4C5D6E7F8091'
+    const written = recordWithUid(
+      {
+        people: [
+          personRecord(1, { gedcomId: 'I1', raw: [{ tag: '_UID', value: other, children: [] }] }),
+        ],
+      },
+      'I1',
+    )
+    expect(written.slice(-2)).toEqual([
+      `1 _UID ${other}`,
+      '1 _UID 00000000000040008000000000000001',
     ])
   })
 
@@ -660,10 +704,15 @@ describe('other records', () => {
 // --- Round trips ---
 
 describe('round trips', () => {
-  it('gives back the GEDCOM 5.5.1 sample family, apart from record IDs', () => {
+  it('gives back the GEDCOM 5.5.1 sample family, with the same record IDs (#194)', () => {
     const first = fixture('sample-family-5.5.1.ged')
     const second = reimported(first)
     expect(comparable(second)).toEqual(comparable(first))
+    for (const kind of ['people', 'families', 'sources'] as const) {
+      expect(second[kind].map((record) => record.id)).toEqual(
+        first[kind].map((record) => record.id),
+      )
+    }
     expect(second.people.map((person) => person.gedcomId)).toEqual(
       first.people.map((person) => person.gedcomId),
     )
@@ -681,6 +730,9 @@ describe('round trips', () => {
     })
     expect(comparable({ ...second, otherRecords: second.otherRecords.slice(0, -1) })).toEqual(
       comparable(first),
+    )
+    expect(second.people.map((person) => person.id)).toEqual(
+      first.people.map((person) => person.id),
     )
     expect(second.warnings).toEqual([])
     expect(second.report.problems).toEqual([])

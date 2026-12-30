@@ -139,6 +139,9 @@ const WARNING_MEANINGS: Record<ImportWarningCode, string> = {
   'text-only-citation': 'a citation with text instead of a source, which became a new source',
   'dropped-structure':
     'details with nowhere to go, such as a citation on a note, which were dropped',
+  'malformed-uid': "a permanent ID (_UID) that couldn't be read, kept as written",
+  'repeated-uid':
+    'a permanent ID (_UID) used by an earlier record, kept as written, so the record got a new ID',
 }
 
 /**

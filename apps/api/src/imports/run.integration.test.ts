@@ -120,6 +120,30 @@ describe('importing the synthetic sample files', () => {
     },
   )
 
+  it('stores each record under the permanent ID its file gives it (#194)', async () => {
+    const world = await seedWorld(table)
+    const { upload, files } = await uploaded(
+      world,
+      gedcom(
+        '0 @I1@ INDI',
+        '1 NAME Ada /Fernsby/',
+        '1 _UID 6F1C2A9E0B7D4E3A9C5B8D7E6F1A2B3C',
+        '0 @I2@ INDI',
+        '1 NAME Bram /Fernsby/',
+      ),
+    )
+    expect(await run(upload, files)).toBe('done')
+
+    const { people } = await everything(world.tree.treeId)
+    const ada = people.find((person) => person.gedcomId === 'I1')
+    expect(ada?.id).toBe('6f1c2a9e-0b7d-4e3a-9c5b-8d7e6f1a2b3c')
+    expect(ada?.raw).toBeUndefined()
+    // Bram has no _UID, so he gets a new one.
+    const bram = people.find((person) => person.gedcomId === 'I2')
+    expect(bram?.id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(bram?.id).not.toBe(ada?.id)
+  })
+
   it('shows everyone in the graph, at the tree version after one increase', async () => {
     const world = await seedWorld(table)
     const { upload, files } = await uploaded(world, await fixture('sample-family-5.5.1.ged'))

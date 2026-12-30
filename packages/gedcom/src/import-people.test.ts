@@ -1,7 +1,7 @@
 import { familySchema, personSchema, SHORT_TEXT } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
 import type { ImportedTree } from './import.ts'
-import { codes, family, fixture, idOf, imported, person } from './test-helpers.ts'
+import { codes, family, fixture, idOf, imported, person, uuid } from './test-helpers.ts'
 
 // People and families (#40). Sources, notes, other records and the report are in
 // import-sources.test.ts and import-report.test.ts.
@@ -44,6 +44,127 @@ describe('records and IDs', () => {
     expect(person(result, 'I1').raw).toBeUndefined()
     expect(family(result, 'F1').raw).toBeUndefined()
     expect(result.report.droppedChangeStamps).toBe(2)
+  })
+})
+
+// --- Permanent IDs ---
+
+describe('permanent IDs (#194)', () => {
+  // Made-up IDs. A and B are valid UUIDs; OTHER is 128 bits with the wrong variant.
+  const A = '6f1c2a9e-0b7d-4e3a-9c5b-8d7e6f1a2b3c'
+  const A_HEX = '6F1C2A9E0B7D4E3A9C5B8D7E6F1A2B3C'
+  const B = '5a0f3c2e-8b1d-4e6f-9a7c-2d4b6e8f0a1c'
+  const B_HEX = '5A0F3C2E8B1D4E6F9A7C2D4B6E8F0A1C'
+  const OTHER = '0A9B8C7D6E5F40312A3B4C5D6E7F8091'
+
+  it("makes a person's _UID their ID, and doesn't keep it raw", () => {
+    const result = imported(['0 @I1@ INDI', `1 _UID ${A_HEX}`])
+    expect(person(result, 'I1').id).toBe(A)
+    expect(person(result, 'I1').raw).toBeUndefined()
+    expect(result.warnings).toEqual([])
+    expect(result.report.keptRaw).toEqual([])
+  })
+
+  it('does the same for families and sources, and links point to the new IDs', () => {
+    const result = imported([
+      '0 @I1@ INDI',
+      '1 FAMS @F1@',
+      '1 SOUR @S1@',
+      `1 _UID ${A_HEX}`,
+      '0 @F1@ FAM',
+      '1 HUSB @I1@',
+      `1 _UID ${B_HEX}`,
+      '0 @S1@ SOUR',
+      '1 TITL Registers',
+      '1 _UID 3B6E1D2C4A5F4E7B8C9D0A1B2C3D4E5F',
+    ])
+    expect(family(result, 'F1').id).toBe(B)
+    expect(family(result, 'F1').partners).toEqual([A])
+    expect(family(result, 'F1').raw).toBeUndefined()
+    expect(result.sources[0]?.id).toBe('3b6e1d2c-4a5f-4e7b-8c9d-0a1b2c3d4e5f')
+    expect(result.sources[0]?.raw).toBeUndefined()
+    expect(person(result, 'I1').citations).toEqual([
+      { sourceId: '3b6e1d2c-4a5f-4e7b-8c9d-0a1b2c3d4e5f' },
+    ])
+  })
+
+  it("reads GEDCOM 7's UID the same way", () => {
+    const result = imported(['0 @I1@ INDI', `1 UID ${B}`], '7.0')
+    expect(person(result, 'I1').id).toBe(B)
+    expect(person(result, 'I1').raw).toBeUndefined()
+  })
+
+  it.each([
+    ['lower case', A_HEX.toLowerCase()],
+    ['36 digits with a checksum', `${A_HEX}A1B2`],
+    ['hyphens', A.toUpperCase()],
+  ])('accepts a _UID in %s', (_, value) => {
+    expect(person(imported(['0 @I1@ INDI', `1 _UID ${value}`]), 'I1').id).toBe(A)
+  })
+
+  it('makes new IDs only for records without one, in file order', () => {
+    const result = imported(['0 @I1@ INDI', `1 _UID ${A_HEX}`, '0 @I2@ INDI'])
+    expect(person(result, 'I2').id).toBe(uuid(1))
+  })
+
+  it("keeps another program's ID raw, without a warning, and gives the record a new ID", () => {
+    const result = imported(['0 @I1@ INDI', `1 _UID ${OTHER}`])
+    expect(person(result, 'I1').id).toBe(uuid(1))
+    expect(person(result, 'I1').raw).toEqual([{ tag: '_UID', value: OTHER, children: [] }])
+    expect(result.warnings).toEqual([])
+  })
+
+  it('keeps a malformed _UID raw, with a warning, and gives the record a new ID', () => {
+    const result = imported(['0 @I1@ INDI', '1 _UID 1234'])
+    expect(person(result, 'I1').id).toBe(uuid(1))
+    expect(person(result, 'I1').raw).toEqual([{ tag: '_UID', value: '1234', children: [] }])
+    expect(result.warnings).toEqual([
+      { code: 'malformed-uid', tag: '_UID', gedcomId: 'I1', lineNumber: 6 },
+    ])
+  })
+
+  it('gives a repeated _UID to the first record only: later ones keep it raw, with a warning', () => {
+    const result = imported([
+      '0 @I1@ INDI',
+      `1 _UID ${A_HEX}`,
+      '0 @I2@ INDI',
+      `1 _UID ${A_HEX}`,
+      '0 @F1@ FAM',
+      `1 _UID ${A.toUpperCase()}`,
+    ])
+    expect(person(result, 'I1').id).toBe(A)
+    expect(person(result, 'I2').id).toBe(uuid(1))
+    expect(person(result, 'I2').raw).toEqual([{ tag: '_UID', value: A_HEX, children: [] }])
+    expect(family(result, 'F1').id).toBe(uuid(2))
+    expect(result.warnings).toEqual([
+      { code: 'repeated-uid', tag: '_UID', gedcomId: 'I2', lineNumber: 8 },
+      { code: 'repeated-uid', tag: '_UID', gedcomId: 'F1', lineNumber: 10 },
+    ])
+  })
+
+  it('uses the first UUID when a record has several, keeping the others raw', () => {
+    const result = imported([
+      '0 @I1@ INDI',
+      `1 _UID ${OTHER}`,
+      `1 _UID ${A_HEX}`,
+      `1 _UID ${B_HEX}`,
+    ])
+    expect(person(result, 'I1').id).toBe(A)
+    expect(person(result, 'I1').raw?.map((raw) => raw.value)).toEqual([OTHER, B_HEX])
+    expect(result.warnings).toEqual([])
+  })
+
+  it('leaves a _UID below the record level alone, such as on an event', () => {
+    const result = imported(['0 @I1@ INDI', '1 BIRT', `2 _UID ${A_HEX}`])
+    expect(person(result, 'I1').id).toBe(uuid(1))
+    expect(person(result, 'I1').events?.[0]?.raw?.[0]?.tag).toBe('_UID')
+  })
+
+  it('gives the sample families the IDs their files hold', () => {
+    const sample = fixture('sample-family-5.5.1.ged')
+    expect(person(sample, 'I1').id).toBe(A)
+    expect(person(sample, 'I10').raw?.[0]).toEqual({ tag: '_UID', value: OTHER, children: [] })
+    expect(person(fixture('sample-family-7.0.ged'), 'I1').id).toBe(B)
   })
 })
 
@@ -745,7 +866,9 @@ describe('the GEDCOM 5.5.1 sample family', () => {
   })
 
   it('keeps what it does not map as raw GEDCOM', () => {
-    expect(person(result, 'I1').raw?.map((raw) => raw.tag)).toEqual(['_UID'])
+    // I1's _UID is a UUID, so it became I1's ID (#194); I10's and I28's are other programs'.
+    expect(person(result, 'I1').raw).toBeUndefined()
+    expect(person(result, 'I10').raw?.map((raw) => raw.tag)).toEqual(['_UID'])
     expect(person(result, 'I20').raw?.map((raw) => raw.tag)).toEqual(['OBJE'])
     expect(person(result, 'I28').raw?.map((raw) => raw.tag)).toEqual(['_UID', 'ASSO'])
     expect(person(result, 'I36').raw?.map((raw) => raw.tag)).toEqual(['RESN'])

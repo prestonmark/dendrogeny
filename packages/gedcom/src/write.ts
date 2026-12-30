@@ -19,11 +19,13 @@ import {
   PERSON_CUSTOM_EVENTS,
   PERSON_EVENTS,
 } from './tags.ts'
+import { uidValue } from './uid.ts'
 
 /**
  * Writes a tree as GEDCOM 5.5.1 in UTF-8, for other genealogy programs and as a backup.
  * Records keep the GEDCOM IDs they were imported with where they can, raw GEDCOM goes back
- * where it came from, and links are written from both sides.
+ * where it came from, links are written from both sides, and each person, family and source
+ * carries its own ID as `_UID` (#194).
  */
 
 export interface TreeToWrite {
@@ -328,6 +330,7 @@ class Writer {
       ...(this.childLinks.get(person.id) ?? []),
       ...(this.partnerLinks.get(person.id) ?? []),
       ...this.annotations(person),
+      permanentId(person.id),
     ]
     return { tag: 'INDI', xref: this.ids.get(person.id), children }
   }
@@ -459,7 +462,7 @@ class Writer {
         children: pedigree ? [{ tag: 'PEDI', value: pedigree }] : [],
       })
     }
-    children.push(...this.annotations(family))
+    children.push(...this.annotations(family), permanentId(family.id))
     return { tag: 'FAM', xref, children }
   }
 
@@ -505,7 +508,7 @@ class Writer {
         children: callNumber ? [{ tag: 'CALN', value: callNumber }] : [],
       })
     }
-    children.push(...this.annotations(source))
+    children.push(...this.annotations(source), permanentId(source.id))
     return { tag: 'SOUR', xref: this.ids.get(source.id), children }
   }
 
@@ -569,4 +572,12 @@ class Writer {
 
 function coordinate(value: number, positive: string, negative: string): string {
   return `${value < 0 ? negative : positive}${String(Math.abs(value))}`
+}
+
+/**
+ * A record's ID as `_UID`, its last line, after any other program's `_UID` kept raw, so a
+ * downloaded file imported again gives the record the same ID (#194).
+ */
+function permanentId(id: string): Structure {
+  return { tag: '_UID', value: uidValue(id) }
 }
