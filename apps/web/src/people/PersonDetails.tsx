@@ -284,21 +284,48 @@ function NamesSection({ record, shown }: { record: Person; shown: string }) {
   )
 }
 
+/**
+ * One event on the timeline (#177): its date in a narrow column on the left, or above it on a
+ * phone, and the event beside it. The heading comes first in reading order, then the date, so
+ * moving by headings lands on the event and reads its date next; the grid moves the date.
+ */
 function EventItem({ item }: { item: TimelineItem }) {
-  const when = [item.date, item.place].filter((part) => part !== undefined).join(', ')
+  const details = [
+    item.place !== undefined && <p key="place">{item.place}</p>,
+    item.partnerId !== undefined && (
+      <p key="partner">
+        With <PersonLink personId={item.partnerId} years={false} />
+      </p>
+    ),
+    item.detail !== undefined && <p key="detail">{item.detail}</p>,
+    item.cause !== undefined && <p key="cause">Cause: {item.cause}</p>,
+    item.age !== undefined && (
+      <p key="age" className="text-sm text-quiet">
+        Age {item.age}
+      </p>
+    ),
+  ].filter((line) => line !== false)
+  const hasDetails = details.length > 0 || item.notes.length > 0
   return (
-    <li className="flex flex-col gap-1 border-l-2 border-line pl-4">
-      <SubHeading>{item.title}</SubHeading>
-      {when !== '' && <p className="text-ink">{when}</p>}
-      {item.partnerId !== undefined && (
-        <p className="text-ink">
-          With <PersonLink personId={item.partnerId} years={false} />
-        </p>
+    <li className="grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4">
+      <h3 className="border-l-2 border-line pl-4 font-semibold text-ink sm:col-start-2 sm:row-start-1">
+        {item.title}
+      </h3>
+      <p
+        data-event-date
+        className="order-first pb-1 text-sm font-semibold text-quiet sm:order-none sm:col-start-1 sm:row-span-2 sm:row-start-1 sm:pb-0 sm:pt-0.5 sm:text-right"
+      >
+        {item.date ?? 'Date not recorded'}
+      </p>
+      {hasDetails && (
+        <div
+          data-event-details
+          className="flex flex-col gap-1 border-l-2 border-line pl-4 pt-1 text-ink sm:col-start-2 sm:row-start-2"
+        >
+          {details}
+          <Notes notes={item.notes} />
+        </div>
       )}
-      {item.detail !== undefined && <p className="text-ink">{item.detail}</p>}
-      {item.cause !== undefined && <p className="text-ink">Cause: {item.cause}</p>}
-      {item.age !== undefined && <p className="text-sm text-quiet">Age {item.age}</p>}
-      <Notes notes={item.notes} />
     </li>
   )
 }
