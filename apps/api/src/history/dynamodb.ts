@@ -2,6 +2,7 @@ import {
   CLEAR_FAILURES,
   HISTORY_OUTCOMES,
   IMPORT_FAILURES,
+  changeAboutSchema,
   historyRecordSchema,
   roleSchema,
 } from '@dendrogeny/domain'
@@ -90,6 +91,7 @@ const storedEditSchema = z.object({
   kind: z.literal('edit'),
   treeVersion: z.number().int().min(0),
   records: z.array(historyRecordSchema),
+  about: changeAboutSchema.optional(),
 })
 
 const storedEntrySchema = z.discriminatedUnion('kind', [

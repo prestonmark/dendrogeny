@@ -7,6 +7,7 @@ import {
   adminUserSchema,
   changesResponseSchema,
   clearJobSchema,
+  conflictSchema,
   exportResponseSchema,
   importJobSchema,
   familySchema,
@@ -32,8 +33,10 @@ import {
   type AdminUser,
   type AdminUserList,
   type Change,
+  type ChangeAbout,
   type ChangesResponse,
   type ClearJob,
+  type Conflict,
   type ExportResponse,
   type Family,
   type HistoryEntryDetail,
@@ -65,11 +68,14 @@ export class ApiError extends Error {
   override name = 'ApiError'
   readonly status: number
   readonly code: string | undefined
+  /** For `conflict`: each record that stopped the change. */
+  readonly conflicts: readonly Conflict[]
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, conflicts: readonly Conflict[] = []) {
     super(message)
     this.status = status
     this.code = code
+    this.conflicts = conflicts
   }
 }
 
@@ -105,6 +111,12 @@ export interface Api {
     personId: string,
     cursor?: string,
   ): Promise<RecordHistoryPage>
+  /** A source's changes, for one no longer in the tree (#198). */
+  fetchSourceHistory(
+    accessToken: string,
+    treeId: string,
+    sourceId: string,
+  ): Promise<RecordHistoryPage>
   /** One full record, with notes, citations and raw GEDCOM. */
   fetchPerson(accessToken: string, treeId: string, personId: string): Promise<Person>
   fetchFamily(accessToken: string, treeId: string, familyId: string): Promise<Family>
@@ -123,8 +135,16 @@ export interface Api {
   startDeletion(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
   /** Follows a deletion, which the person who started it may do after the tree has gone. */
   fetchDeletion(accessToken: string, treeId: string, deletionId: string): Promise<ClearJob>
-  /** Creates, updates and deletes records, all together or not at all (ADR 0009). */
-  saveChanges(accessToken: string, treeId: string, changes: Change[]): Promise<ChangesResponse>
+  /**
+   * Creates, updates and deletes records, all together or not at all (ADR 0009). `about` says
+   * what they undo or restore (#198).
+   */
+  saveChanges(
+    accessToken: string,
+    treeId: string,
+    changes: Change[],
+    about?: ChangeAbout,
+  ): Promise<ChangesResponse>
   /** The tree's members, with emails, roles and statuses. Owners only (ADR 0012). */
   fetchMembers(accessToken: string, treeId: string): Promise<Member[]>
   /**
@@ -187,13 +207,16 @@ export interface Api {
 /** Whose routes a member call goes through: a tree owner's, or the site admin's. */
 export type MemberScope = 'owner' | 'admin'
 
-const errorBodySchema = z.object({ error: z.string() })
+const errorBodySchema = z.object({
+  error: z.string(),
+  conflicts: z.array(conflictSchema).optional().catch(undefined),
+})
 
-/** The API's error code from a failed response, if it sent one. */
-async function errorCode(response: Response): Promise<string | undefined> {
+/** The API's error code from a failed response, if it sent one, and any conflicts with it. */
+async function errorBody(response: Response): Promise<z.infer<typeof errorBodySchema> | undefined> {
   try {
     const parsed = errorBodySchema.safeParse(await response.json())
-    return parsed.success ? parsed.data.error : undefined
+    return parsed.success ? parsed.data : undefined
   } catch {
     return undefined
   }
@@ -244,8 +267,13 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
     const response = await fetchFn(path, options.method ? { method, ...init } : init)
     if (response.status === 304 && options.known !== undefined) return options.known
     if (!response.ok) {
-      const code = await errorCode(response)
-      throw new ApiError(response.status, `${label}: ${String(response.status)}`, code)
+      const body = await errorBody(response)
+      throw new ApiError(
+        response.status,
+        `${label}: ${String(response.status)}`,
+        body?.error,
+        body?.conflicts,
+      )
     }
     // A 204 has no body: the schema says whether that's the answer expected.
     const body: unknown = response.status === 204 ? undefined : await response.json()
@@ -316,6 +344,13 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         recordHistoryPageSchema,
       ),
 
+    fetchSourceHistory: (accessToken, treeId, sourceId) =>
+      call(
+        treePath(treeId, `sources/${encodeURIComponent(sourceId)}/history`),
+        accessToken,
+        recordHistoryPageSchema,
+      ),
+
     fetchPerson: (accessToken, treeId, personId) =>
       call(treePath(treeId, `people/${encodeURIComponent(personId)}`), accessToken, personSchema),
 
@@ -362,10 +397,10 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         clearJobSchema,
       ),
 
-    saveChanges: (accessToken, treeId, changes) =>
+    saveChanges: (accessToken, treeId, changes, about) =>
       call(treePath(treeId, 'changes'), accessToken, changesResponseSchema, {
         method: 'POST',
-        body: { changes },
+        body: { changes, ...(about && { about }) },
       }),
 
     fetchMembers: async (accessToken, treeId) =>

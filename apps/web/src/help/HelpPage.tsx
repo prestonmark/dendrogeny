@@ -137,6 +137,14 @@ export function HelpPage() {
           name.
         </p>
         <p>
+          Owners and editors can put things back. Open a change and choose Undo this change to
+          reverse everything it did: someone deleted comes back with their family links, though not
+          as the tree&apos;s home person or as &ldquo;This is me&rdquo;. It can&apos;t be undone if
+          anything it touched has changed since. To go back to one earlier version of a person, open
+          their History and choose Restore this version. Imports, clearing the tree and changes to
+          members can&apos;t be undone.
+        </p>
+        <p>
           Everyone in the tree can see its history, including the name you chose for yourself.
           It&apos;s kept for as long as the tree is, even after the tree is cleared.
         </p>

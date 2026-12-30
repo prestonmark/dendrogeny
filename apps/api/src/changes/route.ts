@@ -1,7 +1,13 @@
-import { parseChangesRequest, type RecordType } from '@dendrogeny/domain'
+import {
+  parseChangesRequest,
+  type ChangeAbout,
+  type RecordType,
+  type ValidationIssue,
+} from '@dendrogeny/domain'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { AuthEnv, createAuth } from '../auth/middleware.ts'
+import type { HistoryRepository } from '../history/repository.ts'
 import {
   ChangeTooLargeError,
   ConflictError,
@@ -17,9 +23,38 @@ const MAX_BODY_BYTES = 1_000_000
 /** Tries at a cascade, worked out again each time another edit changed the tree meanwhile. */
 const MAX_CASCADE_ATTEMPTS = 3
 
+export interface ChangeRouteDependencies {
+  records: RecordRepository
+  /** Read only to check what an undo or restore names. */
+  history: Pick<HistoryRepository, 'get'>
+}
+
 /** `POST /trees/:treeId/changes`: every edit, applied atomically, for editors and owners. */
-export function changeRoutes(records: RecordRepository, auth: ReturnType<typeof createAuth>) {
+export function changeRoutes(
+  { records, history }: ChangeRouteDependencies,
+  auth: ReturnType<typeof createAuth>,
+) {
   const routes = new Hono<AuthEnv>()
+
+  /**
+   * What's wrong with an undo or restore label, if anything (#198). It must name an edit in
+   * this tree's own history: other entries can't be undone. Entries stay for the life of the
+   * tree, so this needn't be part of the write.
+   */
+  async function aboutIssue(
+    treeId: string,
+    about: ChangeAbout,
+  ): Promise<ValidationIssue | undefined> {
+    const entry = await history.get(treeId, about.entryId)
+    if (entry?.kind !== 'edit') return { path: ['about', 'entryId'], code: 'unknown_entry' }
+    if (
+      about.kind === 'restore' &&
+      !entry.records.some(({ type, id }) => type === about.type && id === about.id)
+    ) {
+      return { path: ['about', 'id'], code: 'unknown_record' }
+    }
+    return undefined
+  }
 
   routes.post(
     '/trees/:treeId/changes',
@@ -42,7 +77,9 @@ export function changeRoutes(records: RecordRepository, auth: ReturnType<typeof 
       const parsed = parseChangesRequest(body)
       if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.issues }, 400)
 
-      const { changes } = parsed.data
+      const { changes, about } = parsed.data
+      const issue = about && (await aboutIssue(treeId, about))
+      if (issue) return c.json({ error: 'invalid_request', issues: [issue] }, 400)
       const needed = storedRecordsNeeded(changes)
       const keyText = (type: RecordType, id: string) => `${type}#${id}`
 
@@ -71,6 +108,7 @@ export function changeRoutes(records: RecordRepository, auth: ReturnType<typeof 
             requireExisting: plan.requireExisting,
             ...(plan.cascades && { treeVersion }),
             by: c.get('userId'),
+            ...(about && { about }),
           })
           return c.json(result)
         } catch (error) {

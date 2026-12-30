@@ -1,4 +1,10 @@
-import type { HistoryCopy, HistoryEntryDetail, RecordType, TreeGraph } from '@dendrogeny/domain'
+import {
+  hasAtLeastRole,
+  type HistoryCopy,
+  type HistoryEntryDetail,
+  type RecordType,
+  type TreeGraph,
+} from '@dendrogeny/domain'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
 import { useId, type ReactNode } from 'react'
@@ -11,6 +17,7 @@ import { useTree } from '../trees/tree-context.tsx'
 import { CARD, LINK } from '../ui.tsx'
 import { copyLines, type NameLookup } from './difference-words.ts'
 import { copiedPersonName, useNameLookup } from './record-lookup.ts'
+import { UndoChange } from './UndoChange.tsx'
 import { actorWords, entrySummary, formatWhen, summaryText } from './words.ts'
 
 const route = getRouteApi('/_app/trees/$treeId/history/$entryId')
@@ -72,9 +79,26 @@ export function EntryPage() {
         {/* Plain text: each record's section below links to the person. */}
         <PageHeading>{summaryText(entrySummary(detail, graph))}</PageHeading>
         <p className="text-quiet">{`${actorWords(detail.by)} · ${formatWhen(detail.at)}`}</p>
+        {detail.kind === 'edit' && detail.about && (
+          <Link
+            to="/trees/$treeId/history/$entryId"
+            params={{ treeId: tree.treeId, entryId: detail.about.entryId }}
+            className={`${LINK} self-start`}
+          >
+            {detail.about.kind === 'undo'
+              ? 'See the change it undid'
+              : 'See the change the version came from'}
+          </Link>
+        )}
       </div>
       {detail.kind === 'edit' && (
-        <EditDetails detail={detail} graph={graph} saving={stillSaving(detail)} />
+        // Undoing opens another change's page, so its dialog must not carry over.
+        <EditDetails
+          key={detail.entryId}
+          detail={detail}
+          graph={graph}
+          saving={stillSaving(detail)}
+        />
       )}
       <BackToChanges treeId={tree.treeId} />
     </>
@@ -99,12 +123,20 @@ function EditDetails({
   graph: TreeGraph
   saving: boolean
 }) {
+  const { tree } = useTree()
   const lookup = useNameLookup(detail.copies, graph)
   const deleted = new Set(
     detail.records.filter((record) => record.action === 'delete').map((record) => record.id),
   )
+  const nameOf = ({ type, id }: { type: RecordType; id: string }) => {
+    const copy = detail.copies.find((candidate) => candidate.type === type && candidate.id === id)
+    return copy ? recordTitle(copy, graph, lookup, false).text : GONE_RECORD[type]
+  }
   return (
     <>
+      {hasAtLeastRole(tree.role, 'editor') && !saving && (
+        <UndoChange detail={detail} nameOf={nameOf} />
+      )}
       {detail.copies.map((copy) => (
         <RecordChanges
           key={`${copy.type}-${copy.id}`}

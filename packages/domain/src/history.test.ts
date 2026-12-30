@@ -187,3 +187,17 @@ describe('summary entries', () => {
     expect(historyEntryDetailSchema.parse(detail)).toEqual(detail)
   })
 })
+
+// Undo and restore (#198).
+
+describe('an edit that put something back', () => {
+  it('says which entry it undid, or which version of a record it restored', () => {
+    for (const about of [
+      { kind: 'undo', entryId: ENTRY },
+      { kind: 'restore', entryId: ENTRY, type: 'person', id: PERSON },
+    ]) {
+      const entry = { ...edit(), about }
+      expect(historyEntrySchema.parse(entry)).toEqual(entry)
+    }
+  })
+})

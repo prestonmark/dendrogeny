@@ -1,4 +1,10 @@
-import type { ClearFailure, HistoryRecord, ImportFailure, Role } from '@dendrogeny/domain'
+import type {
+  ChangeAbout,
+  ClearFailure,
+  HistoryRecord,
+  ImportFailure,
+  Role,
+} from '@dendrogeny/domain'
 import type { CopyKey, ReadCopy } from './copies.ts'
 import type { CopyStore } from './save.ts'
 
@@ -21,6 +27,8 @@ export interface StoredEditEntry extends StoredEntryBase {
   /** The tree version the edit made. */
   treeVersion: number
   records: HistoryRecord[]
+  /** The entry it undid, or whose version of a record it restored (#198). */
+  about?: ChangeAbout | undefined
 }
 
 /** How many people, families and sources an import added or a clear deleted. */

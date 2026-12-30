@@ -57,7 +57,7 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 
 - **Every changes request writes one entry in its own transaction.** It holds the caller's user ID, the time, the tree version the edit made, and the request's records (type, ID, action and version), cascades included. A deletion names the version deleted; the others, the version written. The transaction now has room for 98 records, checks and member links, besides the entry and the tree's version. A request that fails writes no entry. The answer gives the entry's ID, so the web app can offer to undo it.
 - **Each record written carries the entry's ID** as `changeId`, so the history function (below) can join copies to the entry. A write without an entry, which only tests make, takes `changeId` off what it updates, so a later write is never joined to an older entry.
-- **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now.
+- **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now. The API checks that an undo or restore names an edit in this tree's history, and that a restored record is one the edit changed; otherwise it answers 400 `invalid_request`.
 - **Other actions write one summary entry** (#209), in the same transaction as the change, so a refused change writes none. Each has a `kind`; the edits above are `edit`.
 
   | Kind             | Holds                                                        | Written when                                                      |
@@ -131,9 +131,11 @@ Display names were seen only by their owner (ADR 0012). Now the members of a tre
 Owners and editors put things back through the changes endpoint. The web app builds the changes from the copies, so they pass the same checks, references and conflict rules as any edit.
 
 - **Undo a change** reverses each of its records: a create becomes a delete, an update puts back the old copy, and a delete recreates the record with the same ID. Each change carries the version the entry left, so a record changed since gives the usual 409 `conflict`, which the page explains.
+- **Versions go on after a deletion.** A record made again carries `deletedVersion`, the version it was deleted at, and gets the next one. Starting again at 1 would let an old entry, or a form opened before the deletion, match a version that now means something else. After a clear and an import of the same file, versions do start again at 1, so an undo from before the clear could match a later version; that undo can itself be undone.
 - **Cascades are reversed with the rest**, because the entry lists them. So undoing a deletion puts the person back in their families.
-- **Restore this version** makes one copy the current record, carrying the current version. A deleted record is recreated from it.
-- **Missing references:** a restore that names people, families or sources that no longer exist is refused (400 `invalid_reference`). The page names what's missing so it can be restored first. It doesn't restore them silently.
+- **Links to a deleted person** as the tree's home person or a member's "This is me" aren't put back.
+- **Restore this version** makes one copy the current record, carrying the current version. A deleted record is recreated from it, without its family links: the page points to undoing the deletion for those. It's offered on a person's history, which ends with how they were before the first change kept, so someone imported can go back to the file's version. Families and sources have no history page, so they're put back by undoing.
+- **Missing references:** a restore that names people, families or sources that no longer exist is refused (409 `conflict`, reason `missing`). The page names what's missing, from its latest copy, and links to the change that deleted it, so it can be put back first. It doesn't restore them silently.
 - **Limits:** a restore needing more than one request's 50 changes is refused with a message.
 - **Can't be undone:**
   - summary entries: imports, merged imports, clears, downloads, member changes and renames;

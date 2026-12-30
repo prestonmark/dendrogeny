@@ -257,3 +257,47 @@ describe('changesResponseSchema', () => {
     expect(changesResponseSchema.parse(body)).toEqual(body)
   })
 })
+
+// Undo and restore (#198).
+
+describe('parseChangesRequest: undo and restore', () => {
+  const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
+
+  it('accepts a label saying which entry the changes undo, or which version they restore', () => {
+    const changes = [{ action: 'create', type: 'person', record: person() }]
+    for (const about of [
+      { kind: 'undo', entryId: ENTRY },
+      { kind: 'restore', entryId: ENTRY, type: 'person', id: newId() },
+    ]) {
+      const result = parseChangesRequest({ changes, about })
+      expect(result).toEqual({ success: true, data: { changes, about } })
+    }
+  })
+
+  it('refuses a label it does not know, or one with anything missing or added', () => {
+    const changes = [{ action: 'create', type: 'person', record: person() }]
+    for (const about of [
+      { kind: 'tidy', entryId: ENTRY },
+      { kind: 'undo' },
+      { kind: 'undo', entryId: 'not-an-id' },
+      { kind: 'undo', entryId: ENTRY, note: 'Extra' },
+      { kind: 'restore', entryId: ENTRY },
+      'undo',
+    ]) {
+      const issues = issuesOf({ changes, about })
+      expect(issues[0]?.path[0]).toBe('about')
+      expect(JSON.stringify(issues)).not.toContain('Extra')
+    }
+  })
+
+  it('accepts the version a record made again was deleted at, on creates only', () => {
+    const made = { action: 'create', type: 'person', record: person(), deletedVersion: 3 }
+    expect(parseChangesRequest({ changes: [made] })).toEqual({
+      success: true,
+      data: { changes: [made] },
+    })
+    expect(parseChangesRequest({ changes: [{ ...made, deletedVersion: 0 }] }).success).toBe(false)
+    const update = { ...made, action: 'update', version: 3 }
+    expect(parseChangesRequest({ changes: [update] }).success).toBe(false)
+  })
+})

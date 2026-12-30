@@ -379,6 +379,37 @@ describe('saveChanges', () => {
   })
 })
 
+describe('putting things back (#198)', () => {
+  const PERSON = '33333333-3333-4333-8333-333333333331'
+  const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
+  const change: Change = { action: 'delete', type: 'person', id: PERSON, version: 1 }
+
+  it('posts what the changes undo with them', async () => {
+    const fetchFn = fakeFetch(Response.json({ treeVersion: 8, entryId: ENTRY, records: [] }))
+    const about = { kind: 'undo' as const, entryId: ENTRY }
+    await createApi(fetchFn).saveChanges('token-1', TREE, [change], about)
+    expect(requestOf(fetchFn).init.body).toBe(JSON.stringify({ changes: [change], about }))
+  })
+
+  it('fails a conflict with the records that stopped it', async () => {
+    const conflicts = [{ type: 'person', id: PERSON, reason: 'changed', currentVersion: 2 }]
+    const fetchFn = fakeFetch(Response.json({ error: 'conflict', conflicts }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .saveChanges('token-1', TREE, [change])
+      .catch((caught: unknown) => caught)
+    expect((error as ApiError).code).toBe('conflict')
+    expect((error as ApiError).conflicts).toEqual(conflicts)
+  })
+
+  it("reads a source's history, for one no longer in the tree", async () => {
+    const fetchFn = fakeFetch(Response.json({ changes: [] }))
+    expect(await createApi(fetchFn).fetchSourceHistory('token-1', TREE, PERSON)).toEqual({
+      changes: [],
+    })
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/sources/${PERSON}/history`)
+  })
+})
+
 describe('tree IDs in paths', () => {
   it('are encoded, so an odd ID cannot reach another route', async () => {
     const fetchFn = fakeFetch(Response.json({ error: 'not_found' }, { status: 404 }))

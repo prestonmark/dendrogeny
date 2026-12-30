@@ -151,6 +151,11 @@ function keyText({ type, id }: RecordKey): string {
 }
 
 /** Validates a record at the version it will be stored with, and serialises it. */
+/** The version a create or update gives its record: a record made again goes on from its last. */
+function versionAfter(write: Exclude<RecordWrite, { action: 'delete' }>): number {
+  return (write.action === 'create' ? (write.deletedVersion ?? 0) : write.version) + 1
+}
+
 function encode(type: RecordType, record: { id: string }, version: number) {
   const key = { type, id: record.id }
   const parsed = SCHEMAS[type].safeParse({ ...record, version })
@@ -342,7 +347,8 @@ export function createDynamoRecordRepository({
         })
         roles.push({ kind: 'delete', key })
       } else if (write.action === 'create') {
-        const encoded = encode(write.type, write.record, 1)
+        const version = versionAfter(write)
+        const encoded = encode(write.type, write.record, version)
         bytes += encoded.bytes
         items.push({
           Put: {
@@ -351,7 +357,7 @@ export function createDynamoRecordRepository({
               ...recordKey(treeId, encoded.key),
               type: write.type,
               id: write.record.id,
-              version: 1,
+              version,
               data: encoded.data,
               createdAt: timestamp,
               updatedAt: timestamp,
@@ -411,7 +417,7 @@ export function createDynamoRecordRepository({
         : {
             type: write.type,
             id: write.record.id,
-            version: write.action === 'create' ? 1 : write.version + 1,
+            version: versionAfter(write),
           },
     )
 
@@ -422,7 +428,7 @@ export function createDynamoRecordRepository({
             type: write.type,
             id: write.record.id,
             action: write.action,
-            version: write.action === 'create' ? 1 : write.version + 1,
+            version: versionAfter(write),
           },
     )
 
@@ -686,6 +692,7 @@ export function createDynamoRecordRepository({
                 userId: by,
                 treeVersion: read + 1,
                 records: historyRecords,
+                ...(options.about && { about: options.about }),
               }
         if (items.length + linked.length + (entry ? 2 : 1) > MAX_TRANSACTION_ITEMS) {
           throw new ChangeTooLargeError(

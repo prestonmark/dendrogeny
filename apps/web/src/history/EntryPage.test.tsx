@@ -5,7 +5,7 @@ import {
   type Me,
   type Person,
 } from '@dendrogeny/domain'
-import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api } from '../api.ts'
 import {
@@ -325,5 +325,173 @@ describe('when the change cannot be shown', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Downloaded the tree' }),
     ).toBeDefined()
+  })
+})
+
+// Undoing the change (#198).
+
+describe('undoing a change', () => {
+  const EDITOR: Me = {
+    userId: 'user-1',
+    trees: [{ treeId: TREE, name: 'Larkspur Family', role: 'editor' }],
+  }
+  const UNDONE = '0190a1b2-c3d4-7e5f-8a6b-000000000002'
+  const DELETION = '0190a1b2-c3d4-7e5f-8a6b-000000000003'
+  const before = ivy({ names: [{ given: 'Ivy', surname: 'Hale' }] })
+  const EDITED = edit(
+    [{ type: 'person', id: PARENT_A, action: 'update', version: 4 }],
+    [{ type: 'person', id: PARENT_A, before, after: ivy({ version: 4 }) }],
+  )
+  const undoButton = () => screen.queryByRole('button', { name: 'Undo this change' })
+  const conflict =
+    (...conflicts: NonNullable<ApiError['conflicts']>) =>
+    () =>
+      Promise.reject(new ApiError(409, 'conflict', 'conflict', conflicts))
+
+  /** Opens the page as an editor, then the dialog, and confirms. */
+  async function undo(api: Api) {
+    const app = renderApp(PAGE, api)
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo this change' }))
+    const dialog = screen.getByRole('dialog', { name: 'Undo this change?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Undo this change' }))
+    return { ...app, dialog }
+  }
+
+  it('asks first, then puts the old copies back and opens the new change', async () => {
+    const api = entryApi(EDITED, {
+      fetchMe: inTurn(EDITOR),
+      saveChanges: () => Promise.resolve({ treeVersion: 9, entryId: UNDONE, records: [] }),
+    })
+    const { history } = await undo(api)
+    await waitFor(() => {
+      expect(history.location.pathname).toBe(`/trees/${TREE}/history/${UNDONE}`)
+    })
+    const record: Partial<Person> = { ...before }
+    delete record.version
+    expect(api.saveChanges).toHaveBeenCalledWith(
+      TOKEN,
+      TREE,
+      [{ action: 'update', type: 'person', version: 4, record }],
+      { kind: 'undo', entryId: ENTRY },
+    )
+    // The tree is read again, so names and links are right.
+    expect(api.fetchGraph.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('changes nothing when cancelled', async () => {
+    const api = entryApi(EDITED, { fetchMe: inTurn(EDITOR) })
+    renderApp(PAGE, api)
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo this change' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.saveChanges).not.toHaveBeenCalled()
+  })
+
+  it('names the records changed since, and says the change cannot be undone', async () => {
+    const api = entryApi(EDITED, {
+      fetchMe: inTurn(EDITOR),
+      saveChanges: conflict({ type: 'person', id: PARENT_A, reason: 'changed', currentVersion: 5 }),
+    })
+    const { dialog } = await undo(api)
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      "This change can't be undone, because these have changed since: Ivy Larkspur.",
+    )
+  })
+
+  it('names someone it needs who has been deleted, linking to the change that deleted them', async () => {
+    const gone: Person = { id: GONE, sex: 'male', names: [{ given: 'Bram' }], version: 2 }
+    const api = entryApi(EDITED, {
+      fetchMe: inTurn(EDITOR),
+      saveChanges: conflict(
+        { type: 'person', id: GONE, reason: 'missing' },
+        { type: 'source', id: LOST_SOURCE, reason: 'missing' },
+      ),
+      fetchPersonHistory: () =>
+        Promise.resolve({
+          changes: [
+            {
+              entry: {
+                entryId: DELETION,
+                at: AT,
+                kind: 'edit',
+                by: { kind: 'member' },
+                treeVersion: 8,
+                records: [{ type: 'person', id: GONE, action: 'delete', version: 2 }],
+              },
+              before: gone,
+            },
+          ],
+        }),
+      // Never changed since the history began, so nothing is known of it.
+      fetchSourceHistory: () => Promise.resolve({ changes: [] }),
+    })
+    const { dialog } = await undo(api)
+    const link = await within(dialog).findByRole('link', { name: 'Bram' })
+    expect(link.getAttribute('href')).toBe(`/trees/${TREE}/history/${DELETION}`)
+    expect(within(dialog).getByRole('alert').textContent).toBe(
+      'This change needs records no longer in the tree: Bram and a source no longer in the tree. Put them back first, then try again.',
+    )
+  })
+
+  it('explains when the tree is busy, and when the role was taken away', async () => {
+    for (const [error, words] of [
+      [
+        new ApiError(409, 'busy', 'import_in_progress'),
+        'The tree is busy with an import. Try again when it has finished.',
+      ],
+      [new ApiError(403, 'forbidden'), 'You can no longer change this tree.'],
+      [new ApiError(413, 'large', 'change_too_large'), 'This change is too large to undo at once.'],
+      [new ApiError(500, 'down'), "We couldn't undo this change. Please try again."],
+    ] as const) {
+      const { dialog } = await undo(
+        entryApi(EDITED, { fetchMe: inTurn(EDITOR), saveChanges: () => Promise.reject(error) }),
+      )
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(words)
+      cleanup()
+    }
+  })
+
+  it('is not offered to viewers, nor for a summary entry', async () => {
+    renderApp(PAGE, entryApi(EDITED))
+    await screen.findByRole('region', { name: 'Ivy Larkspur' })
+    expect(undoButton()).toBeNull()
+    cleanup()
+
+    renderApp(
+      PAGE,
+      entryApi(
+        { entryId: ENTRY, at: AT, kind: 'download', by: { kind: 'member' }, copies: [] },
+        { fetchMe: inTurn(EDITOR) },
+      ),
+    )
+    await screen.findByRole('heading', { level: 1, name: 'Downloaded the tree' })
+    expect(undoButton()).toBeNull()
+  })
+
+  it('says why to editors when details are missing or the change is too large', async () => {
+    const records = [
+      { type: 'person' as const, id: PARENT_A, action: 'update' as const, version: 4 },
+    ]
+    for (const [unavailable, words] of [
+      ['not_kept', "This change can't be undone, because not all its details were kept."],
+      ['too_large', "This change can't be undone, because it's too large."],
+    ] as const) {
+      renderApp(
+        PAGE,
+        entryApi(edit(records, [{ type: 'person', id: PARENT_A, unavailable }]), {
+          fetchMe: inTurn(EDITOR),
+        }),
+      )
+      expect(await screen.findByText(words)).toBeDefined()
+      expect(undoButton()).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('links a change that put something back to the change it undid', async () => {
+    const about = { kind: 'undo' as const, entryId: UNDONE }
+    renderApp(PAGE, entryApi({ ...EDITED, about } as HistoryEntryDetail))
+    const link = await screen.findByRole('link', { name: 'See the change it undid' })
+    expect(link.getAttribute('href')).toBe(`/trees/${TREE}/history/${UNDONE}`)
   })
 })

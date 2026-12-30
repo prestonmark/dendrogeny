@@ -25,10 +25,19 @@ const contents = {
   source: sourceContentSchema,
 }
 
+const createBase = {
+  action: z.literal('create'),
+  /**
+   * For a deleted record made again with its ID (#198): the version it was deleted at. The new
+   * record gets the next, so a version number never means two states of one record.
+   */
+  deletedVersion: versionSchema.optional(),
+}
+
 const createChangeSchema = z.discriminatedUnion('type', [
-  z.object({ action: z.literal('create'), type: z.literal('person'), record: contents.person }),
-  z.object({ action: z.literal('create'), type: z.literal('family'), record: contents.family }),
-  z.object({ action: z.literal('create'), type: z.literal('source'), record: contents.source }),
+  z.object({ ...createBase, type: z.literal('person'), record: contents.person }),
+  z.object({ ...createBase, type: z.literal('family'), record: contents.family }),
+  z.object({ ...createBase, type: z.literal('source'), record: contents.source }),
 ])
 
 const updateChangeSchema = z.discriminatedUnion('type', [
@@ -65,8 +74,23 @@ export const changeSchema = z.discriminatedUnion('action', [
   deleteChangeSchema,
 ])
 
+/**
+ * What the changes put back (#198): a whole entry undone, or one record restored to a version
+ * an entry holds. It labels the history entry; the changes themselves say what to write.
+ */
+export const changeAboutSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('undo'), entryId: z.uuid() }),
+  z.strictObject({
+    kind: z.literal('restore'),
+    entryId: z.uuid(),
+    type: z.enum(RECORD_TYPES),
+    id: recordIdSchema,
+  }),
+])
+
 export const changesRequestSchema = z.object({
   changes: z.array(changeSchema).min(1).max(MAX_CHANGES),
+  about: changeAboutSchema.optional(),
 })
 
 export const changesResponseSchema = z.object({
@@ -82,6 +106,7 @@ export const changesResponseSchema = z.object({
   ),
 })
 
+export type ChangeAbout = z.infer<typeof changeAboutSchema>
 export type Change = z.infer<typeof changeSchema>
 export type ChangesRequest = z.infer<typeof changesRequestSchema>
 export type ChangesResponse = z.infer<typeof changesResponseSchema>
@@ -121,7 +146,10 @@ function unknownFields(input: unknown, parsed: unknown, path: Path): ValidationI
   return issues
 }
 
-const envelopeSchema = z.object({ changes: z.array(z.unknown()).min(1).max(MAX_CHANGES) })
+const envelopeSchema = z.object({
+  changes: z.array(z.unknown()).min(1).max(MAX_CHANGES),
+  about: changeAboutSchema.optional(),
+})
 
 export type ParsedChanges =
   { success: true; data: ChangesRequest } | { success: false; issues: ValidationIssue[] }
@@ -137,7 +165,10 @@ export function parseChangesRequest(body: unknown): ParsedChanges {
   }
 
   const issues: ValidationIssue[] = []
-  if (isPlainObject(body) && Object.keys(body).some((key) => key !== 'changes')) {
+  if (
+    isPlainObject(body) &&
+    Object.keys(body).some((key) => key !== 'changes' && key !== 'about')
+  ) {
     issues.push({ path: [], code: 'unrecognized_keys' })
   }
 
@@ -164,5 +195,7 @@ export function parseChangesRequest(body: unknown): ParsedChanges {
     changes.push(change)
   })
 
-  return issues.length > 0 ? { success: false, issues } : { success: true, data: { changes } }
+  if (issues.length > 0) return { success: false, issues }
+  const { about } = envelope.data
+  return { success: true, data: { changes, ...(about && { about }) } }
 }

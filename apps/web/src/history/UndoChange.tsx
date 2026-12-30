@@ -1,0 +1,157 @@
+import {
+  undoRequest,
+  type ChangesRequest,
+  type Conflict,
+  type HistoryEntryDetail,
+  type UndoRefusal,
+} from '@dendrogeny/domain'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
+import { ApiError } from '../api.ts'
+import { isConflict, saveFailure } from '../people/failures.ts'
+import { storeLink } from '../people/links.ts'
+import { listOf } from '../people/relative-words.ts'
+import { graphKey } from '../shell/queries.ts'
+import { useServices, useSession } from '../shell/services.tsx'
+import { useTree } from '../trees/tree-context.tsx'
+import { Button } from '../ui.tsx'
+import { MissingRecords, PutBackDialog } from './PutBackDialog.tsx'
+
+const TOO_LARGE = "This change can't be undone, because it's too large."
+
+const REFUSALS: Record<Exclude<UndoRefusal, 'summary'>, string> = {
+  not_kept: "This change can't be undone, because not all its details were kept.",
+  too_large: TOO_LARGE,
+  too_many: TOO_LARGE,
+}
+
+/** What a record is called in a message, by its type and ID. */
+type NameOf = (record: Pick<Conflict, 'type' | 'id'>) => string
+
+/**
+ * Undoing a whole change (#198), for owners and editors: a button, or why it can't be. The
+ * changes are built from the entry's copies and pass the same checks as any edit (ADR 0014).
+ */
+export function UndoChange({ detail, nameOf }: { detail: HistoryEntryDetail; nameOf: NameOf }) {
+  const [open, setOpen] = useState(false)
+  const undo = undoRequest(detail)
+  if (!undo.ok) {
+    return undo.reason === 'summary' ? null : <p className="text-quiet">{REFUSALS[undo.reason]}</p>
+  }
+  return (
+    <>
+      <div className="self-start">
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setOpen(true)
+          }}
+        >
+          Undo this change
+        </Button>
+      </div>
+      {open && (
+        <UndoDialog
+          request={undo.request}
+          nameOf={nameOf}
+          onClose={() => {
+            setOpen(false)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function UndoDialog({
+  request,
+  nameOf,
+  onClose,
+}: {
+  request: ChangesRequest
+  nameOf: NameOf
+  onClose: () => void
+}) {
+  const { api } = useServices()
+  const { user } = useSession()
+  const { tree } = useTree()
+  const { treeId } = tree
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const removed = request.changes.flatMap((change) =>
+    change.action === 'delete' && change.type === 'person' ? [change.id] : [],
+  )
+  const returns = request.changes.some(
+    (change) => change.action === 'create' && change.type === 'person',
+  )
+
+  const undo = useMutation({
+    mutationFn: () => api.saveChanges(user.accessToken, treeId, request.changes, request.about),
+    onSuccess: async ({ entryId }) => {
+      // The API removed the links to anyone deleted.
+      for (const link of ['homePersonId', 'personId'] as const) {
+        const linked = tree[link]
+        if (linked != null && removed.includes(linked)) storeLink(queryClient, treeId, link, null)
+      }
+      // The tree first, so the new change's page names whoever is back.
+      await queryClient.refetchQueries({ queryKey: graphKey(treeId) })
+      if (entryId === undefined) {
+        await navigate({ to: '/trees/$treeId/history', params: { treeId } })
+      } else {
+        await navigate({ to: '/trees/$treeId/history/$entryId', params: { treeId, entryId } })
+      }
+    },
+  })
+
+  return (
+    <PutBackDialog
+      title="Undo this change?"
+      confirm="Undo this change"
+      pending="Undoing…"
+      isPending={undo.isPending}
+      failure={undo.isError ? <UndoFailure error={undo.error} nameOf={nameOf} /> : undefined}
+      onConfirm={() => {
+        undo.mutate()
+      }}
+      onClose={onClose}
+    >
+      <p>
+        Everything it changed goes back to how it was before. This is recorded in the history, so
+        you can undo it too.
+      </p>
+      {removed.length > 0 && (
+        <p>
+          {removed.length === 1 ? 'The person' : 'The people'} it added will be deleted, and will
+          leave any families they&apos;ve joined since.
+        </p>
+      )}
+      {returns && (
+        <p>
+          Anyone deleted comes back with their family links, but not as the tree&apos;s home person
+          or as &ldquo;This is me&rdquo;. Set those again if you need them.
+        </p>
+      )}
+    </PutBackDialog>
+  )
+}
+
+function UndoFailure({ error, nameOf }: { error: Error; nameOf: NameOf }) {
+  if (isConflict(error) && error instanceof ApiError) {
+    const since = error.conflicts.filter((conflict) => conflict.reason !== 'missing')
+    if (since.length > 0) {
+      return `This change can't be undone, because these have changed since: ${listOf(since.map(nameOf))}.`
+    }
+    if (error.conflicts.length > 0) {
+      return <MissingRecords what="This change" missing={error.conflicts} />
+    }
+    return 'The tree was changed just now. Please try again.'
+  }
+  if (error instanceof ApiError && error.status === 413) {
+    return 'This change is too large to undo at once.'
+  }
+  return saveFailure(error, {
+    forbidden: 'You can no longer change this tree.',
+    otherwise: "We couldn't undo this change. Please try again.",
+  })
+}

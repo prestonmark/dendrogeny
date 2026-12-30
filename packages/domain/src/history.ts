@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { changeAboutSchema } from './changes.ts'
 import { CLEAR_FAILURES } from './clear.ts'
 import { IMPORT_FAILURES } from './imports.ts'
 import {
@@ -89,6 +90,8 @@ export const historyEditEntrySchema = z.object({
   /** The tree version the edit made. */
   treeVersion: z.number().int().min(0),
   records: z.array(historyRecordSchema),
+  /** The entry it undid, or whose version of a record it restored (#198). */
+  about: changeAboutSchema.optional(),
 })
 
 export type HistoryEditEntry = z.infer<typeof historyEditEntrySchema>

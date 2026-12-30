@@ -119,3 +119,85 @@ test("a person's History lists their changes, and stays after they are deleted",
     await expectAccessible(page)
   })
 })
+
+test('an editor undoes a deletion from Recent changes, and the person is back in the tree', async ({
+  page,
+}) => {
+  await signInAs(page, 'editor')
+  const personPage = `/trees/${TREE.treeId}/people/${ids.get('Silas Quillfeather') ?? ''}`
+  await page.goto(personPage)
+  const relatives = page.getByRole('region', { name: 'Family' })
+  await expect(relatives.getByRole('link').first()).toBeVisible()
+  const linksBefore = await relatives.getByRole('link').allTextContents()
+
+  await test.step('the editor deletes him, and opens the change', async () => {
+    await (await openMore(page)).getByRole('button', { name: 'Delete', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete Silas Quillfeather?' })
+      .getByRole('button', { name: 'Delete Silas Quillfeather' })
+      .click()
+    await expect(page.getByText('Silas Quillfeather has been deleted.')).toBeVisible()
+    await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Recent changes' }).click()
+    await page
+      .getByRole('list', { name: 'Recent changes' })
+      .getByRole('listitem')
+      .first()
+      .getByRole('link')
+      .last()
+      .click()
+    await expect(heading(page, 'Deleted a person')).toBeVisible()
+  })
+
+  await test.step('undoing it opens the new change, linked to the one undone', async () => {
+    await page.getByRole('button', { name: 'Undo this change' }).click({ timeout: 10_000 })
+    const dialog = page.getByRole('dialog', { name: 'Undo this change?' })
+    await expect(dialog).toBeVisible()
+    await expectAccessible(page)
+    await dialog.getByRole('button', { name: 'Undo this change' }).click()
+    await expect(heading(page, 'Undid a change to Silas Quillfeather')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'See the change it undid' })).toBeVisible()
+    await expectAccessible(page)
+  })
+
+  await test.step('he is back, with the same relatives', async () => {
+    await page.goto(personPage)
+    await expect(heading(page, 'Silas Quillfeather')).toBeVisible()
+    await expect(relatives.getByRole('link')).toHaveText(linksBefore)
+  })
+})
+
+test("an editor restores an earlier version from a person's History", async ({ page }) => {
+  await changeBirthDate(page)
+  await (await openMore(page)).getByRole('link', { name: 'History' }).click()
+  // He was imported, so how he came is only before his first change.
+  const before = page.getByRole('region', { name: 'Before these changes' })
+  await before.getByRole('button', { name: /^Restore this version/ }).click({ timeout: 10_000 })
+  const dialog = page.getByRole('dialog', { name: 'Restore this version?' })
+  await expect(dialog).toBeVisible()
+  await expectAccessible(page)
+  await dialog.getByRole('button', { name: 'Restore this version' }).click()
+  await expect(page.getByText('The earlier version is now the current one.')).toBeVisible()
+  await expect(historyItems(page).first()).toContainText(
+    'Changed Birth: date from 12 March 1752 to March 1752',
+    { timeout: 10_000 },
+  )
+  await expect(historyItems(page).first()).toContainText(
+    'Restored an earlier version of Silas Quillfeather',
+  )
+})
+
+test('a viewer is not offered undo or restore', async ({ page, browser }) => {
+  await changeBirthDate(page)
+  await (await openMore(page)).getByRole('link', { name: 'History' }).click()
+  await expect(historyItems(page).first()).toContainText(BIRTH_LINE, { timeout: 10_000 })
+  await historyItems(page).first().getByRole('link').last().click()
+  await expect(page.getByRole('button', { name: 'Undo this change' })).toBeVisible()
+  const address = page.url()
+
+  const viewer = await (await browser.newContext()).newPage()
+  await signInAs(viewer, 'viewer')
+  await viewer.goto(address)
+  await expect(viewer.getByText(BIRTH_LINE)).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Undo this change' })).toHaveCount(0)
+  await viewer.context().close()
+})
