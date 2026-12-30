@@ -1,20 +1,72 @@
-import type { HistoryRecord } from '@dendrogeny/domain'
+import type { ClearFailure, HistoryRecord, ImportFailure, Role } from '@dendrogeny/domain'
 import type { CopyKey, ReadCopy } from './copies.ts'
 import type { CopyStore } from './save.ts'
 
 /**
- * An entry as stored (ADR 0014): the user ID of whoever made it, which the API turns into a
- * name or "A former member" when it's read. Never names or family data.
+ * What every stored entry has (ADR 0014): the user ID of whoever made it, which the API turns
+ * into a name, "A former member" or "The site admin" when it's read. Never names or family data.
  */
-export interface StoredHistoryEntry {
+interface StoredEntryBase {
   entryId: string
   /** When it was made, as an ISO 8601 time. */
   at: string
-  kind: 'edit'
   userId: string
+  /** The site admin made it, through the admin routes (ADR 0012). */
+  admin?: true
+}
+
+/** An edit through the changes endpoint, with every record it wrote. */
+export interface StoredEditEntry extends StoredEntryBase {
+  kind: 'edit'
   /** The tree version the edit made. */
   treeVersion: number
   records: HistoryRecord[]
+}
+
+/** How many people, families and sources an import added or a clear deleted. */
+export interface HistoryCounts {
+  people: number
+  families: number
+  sources: number
+}
+
+/**
+ * What a summary entry says of a change other than an edit (#209). Members are named by user
+ * ID, never by email or name.
+ */
+export type HistorySummary =
+  | { kind: 'home_person'; personId?: string }
+  | { kind: 'rename' }
+  | { kind: 'member_invited'; memberId: string; role: Role }
+  | { kind: 'member_role'; memberId: string; role: Role }
+  | { kind: 'member_removed'; memberId: string }
+  | { kind: 'member_left' }
+  | {
+      kind: 'import'
+      importId: string
+      outcome: 'done' | 'failed'
+      counts?: HistoryCounts
+      failure?: ImportFailure
+    }
+  | {
+      kind: 'clear'
+      clearId: string
+      outcome: 'done' | 'failed'
+      counts?: HistoryCounts
+      failure?: ClearFailure
+      deletesTree?: true
+    }
+  | { kind: 'download' }
+
+export type StoredSummaryEntry = StoredEntryBase & HistorySummary
+
+/** An entry as stored. */
+export type StoredHistoryEntry = StoredEditEntry | StoredSummaryEntry
+
+/** Who makes a change: a member by user ID, or the site admin. */
+export interface HistoryAuthor {
+  userId: string
+  admin?: boolean
 }
 
 export interface HistoryPageOptions {
@@ -53,6 +105,8 @@ export interface HistoryRepository extends CopyStore {
   get(treeId: string, entryId: string): Promise<StoredHistoryEntry | undefined>
   /** The tree's entries with these IDs, in no particular order; those it lacks are left out. */
   getMany(treeId: string, entryIds: string[]): Promise<StoredHistoryEntry[]>
+  /** Adds a summary entry, outside any other write: a download's (#209). */
+  add(treeId: string, entry: StoredSummaryEntry): Promise<void>
   /** One record's copies under one entry, or undefined when none were kept. */
   getCopy(treeId: string, entryId: string, key: CopyKey): Promise<ReadCopy | undefined>
   /**

@@ -84,8 +84,9 @@ export interface MembershipRepository {
   /**
    * Adds an invited member and counts their email against the tree's daily limit, together, and
    * answers with them. Throws AlreadyMemberError or InvitationLimitError, changing nothing.
+   * Records the invitation, by `invitedBy`, in the tree's history in the same write (#209).
    */
-  inviteMember(membership: NewMembership): Promise<Member>
+  inviteMember(membership: NewMembership, options?: ChangeOptions): Promise<Member>
 
   /** Counts an invitation sent again. Throws InvitationLimitError past the daily limit. */
   countInvitation(treeId: string): Promise<void>
@@ -96,7 +97,8 @@ export interface MembershipRepository {
   /**
    * Gives a member another role, and answers with them; undefined when they aren't a member.
    * Throws LastOwnerError when the tree would have no owner left, and NoLongerOwnerError when
-   * `by`, the owner asking, isn't one any more, unless the admin asks.
+   * `by`, the owner asking, isn't one any more, unless the admin asks. A new role is recorded
+   * in the tree's history in the same write (#209).
    */
   changeRole(
     treeId: string,
@@ -109,7 +111,8 @@ export interface MembershipRepository {
   /**
    * Removes a member, with their "This is me" link; false when they weren't one. Throws
    * LastOwnerError and NoLongerOwnerError as changeRole does. `by` is the owner removing
-   * them, the member themselves when they leave, or the admin.
+   * them, the member themselves when they leave, or the admin. Recorded in the tree's history
+   * as a removal or as leaving, in the same write (#209).
    */
   removeMembership(
     treeId: string,

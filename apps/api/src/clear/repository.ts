@@ -27,7 +27,10 @@ export interface ClearRepository {
   /** One job, or undefined when the tree has none with that ID. */
   get(treeId: string, clearId: string): Promise<StoredClearJob | undefined>
 
-  /** Marks a running job done with its counts, clears the mark and increases the tree version. */
+  /**
+   * Marks a running job done with its counts, clears the mark and increases the tree version,
+   * recording the clear in the tree's history (#209).
+   */
   finish(treeId: string, clearId: string, deleted: ClearCounts, finishedAt: Date): Promise<void>
 
   /**
@@ -43,7 +46,10 @@ export interface ClearRepository {
     finishedAt: Date,
   ): Promise<void>
 
-  /** Marks a running job failed, clears the mark and increases the tree version. */
+  /**
+   * Marks a running job failed, clears the mark and increases the tree version, recording the
+   * failure in the tree's history (#209): for a deletion too, as the tree is still there.
+   */
   fail(treeId: string, clearId: string, failure: ClearFailure, finishedAt: Date): Promise<void>
 }
 

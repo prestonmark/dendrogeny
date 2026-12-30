@@ -21,7 +21,7 @@ import {
   type RecordType,
 } from '@dendrogeny/domain'
 import { z } from 'zod'
-import { entryItem } from '../history/dynamodb.ts'
+import { entryPut } from '../history/dynamodb.ts'
 import { newEntryId } from '../history/ids.ts'
 import type { StoredHistoryEntry } from '../history/repository.ts'
 import {
@@ -431,13 +431,7 @@ export function createDynamoRecordRepository({
 
   /** The history entry for a write, put only if its ID is new. */
   function historyPut(treeId: string, entry: StoredHistoryEntry): TransactItem {
-    return {
-      Put: {
-        TableName: tableName,
-        Item: entryItem(treeId, entry),
-        ConditionExpression: 'attribute_not_exists(PK)',
-      },
-    }
+    return entryPut(tableName, treeId, entry)
   }
 
   /**

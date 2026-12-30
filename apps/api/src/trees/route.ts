@@ -125,7 +125,7 @@ export function treeRoutes(
     const body = await readBody(c, renameTreeRequestSchema)
     if ('response' in body) return body.response
 
-    const outcome = await trees.renameTree(treeId, body.data.name)
+    const outcome = await trees.renameTree(treeId, body.data.name, { userId: c.var.userId })
     if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
     if (outcome === 'import_running') return c.json({ error: 'import_in_progress' }, 409)
     if (outcome === 'clear_running') return c.json({ error: 'clear_in_progress' }, 409)

@@ -1,5 +1,5 @@
 import type { CopyKey, StoredCopies } from './copies.ts'
-import type { StoredHistoryEntry } from './repository.ts'
+import type { StoredEditEntry } from './repository.ts'
 import { readStreamRecord, type StreamWork } from './stream.ts'
 
 /**
@@ -18,8 +18,8 @@ export interface CopyStore {
     copies: StoredCopies,
     sequence: string,
   ): Promise<SaveOutcome>
-  /** The tree's entries made between two times, oldest first. */
-  entriesBetween(treeId: string, from: Date, to: Date): Promise<StoredHistoryEntry[]>
+  /** The tree's edit entries made between two times, oldest first: only edits delete records. */
+  entriesBetween(treeId: string, from: Date, to: Date): Promise<StoredEditEntry[]>
 }
 
 export interface SaveCounts {
@@ -62,7 +62,7 @@ export async function saveCopies(store: CopyStore, records: unknown[]): Promise<
     if (item.kind !== 'delete') continue
     deletionsByTree.set(item.treeId, [...(deletionsByTree.get(item.treeId) ?? []), item])
   }
-  const entriesByTree = new Map<string, Promise<StoredHistoryEntry[]>>()
+  const entriesByTree = new Map<string, Promise<StoredEditEntry[]>>()
   for (const [treeId, deletions] of deletionsByTree) {
     const times = deletions.map((deletion) => deletion.at.getTime())
     entriesByTree.set(

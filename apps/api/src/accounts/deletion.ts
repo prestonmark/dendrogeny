@@ -110,7 +110,8 @@ export function createAccountDeletion({
     }
     for (const treeId of plan.treesToLeave) {
       // false when they had left already; the plan has checked no tree loses its last owner.
-      await memberships.removeMembership(treeId, userId, userId)
+      // The history shows them leaving, or the admin removing them (#209).
+      await memberships.removeMembership(treeId, userId, by, { byAdmin: by !== userId })
     }
     await accounts.deleteAccount(userId)
     log('account_deleted', {

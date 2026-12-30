@@ -707,7 +707,8 @@ describe('recording edits in the history (#195), against DynamoDB Local', () => 
       record: person(),
     }))
     const { entryId } = await records.write(treeId, writes, { by: EDITOR })
-    expect((await history.get(treeId, entryId ?? ''))?.records).toHaveLength(98)
+    const entry = await history.get(treeId, entryId ?? '')
+    expect(entry?.kind === 'edit' ? entry.records : []).toHaveLength(98)
   })
 
   it('refuses 99 records with an entry, writing nothing', async () => {

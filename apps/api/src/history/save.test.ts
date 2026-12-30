@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CopyStore } from './save.ts'
 import { handleStreamEvent, saveCopies } from './save.ts'
 import type { StreamRecord } from './stream.ts'
-import type { StoredHistoryEntry } from './repository.ts'
+import type { StoredEditEntry } from './repository.ts'
 
 // What the history function does with a batch: the store is faked here, to fail on demand.
 // The integration tests run it against DynamoDB Local's own stream. Made-up records only.
@@ -48,7 +48,7 @@ function streamRecord(
   }
 }
 
-function entry(entryId: string, records: StoredHistoryEntry['records']): StoredHistoryEntry {
+function entry(entryId: string, records: StoredEditEntry['records']): StoredEditEntry {
   return {
     entryId,
     at: new Date(AT * 1000).toISOString(),

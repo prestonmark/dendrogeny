@@ -29,12 +29,16 @@ export interface ImportRepository {
    */
   start(treeId: string, importId: string, startedAt: Date): Promise<StartOutcome>
 
-  /** Marks a running job done with its report, clears the mark and increases the tree version. */
+  /**
+   * Marks a running job done with its report, clears the mark and increases the tree version,
+   * recording the import and its counts in the tree's history (#209).
+   */
   finish(treeId: string, importId: string, report: ImportJobReport, finishedAt: Date): Promise<void>
 
   /**
    * Marks a waiting or running job failed. For a running job, also clears the mark and
-   * increases the tree version, so browsers that saw part of the import load the tree again.
+   * increases the tree version, so browsers that saw part of the import load the tree again,
+   * and records the failure in the tree's history (#209).
    */
   fail(treeId: string, importId: string, failure: ImportFailure, finishedAt: Date): Promise<void>
 }

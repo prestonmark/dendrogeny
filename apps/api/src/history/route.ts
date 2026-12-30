@@ -4,8 +4,10 @@ import {
   recordIdSchema,
   type HistoryActor,
   type HistoryCopy,
+  type HistoryEditEntry,
   type HistoryEntry,
   type HistoryEntryDetail,
+  type HistoryMember,
   type HistoryPage,
   type RecordChange,
   type RecordHistoryPage,
@@ -42,7 +44,8 @@ export interface HistoryRouteDependencies {
 }
 
 /**
- * A tree's history, for any member (ADR 0014): who changed which records, and when. Names are
+ * A tree's history, for any member (ADR 0014): who changed which records, and when, and the
+ * tree's other changes (#209). Names are
  * put to user IDs as it's read, so a member's name now shows on all their entries, and anyone
  * no longer a member shows as a former member.
  */
@@ -52,22 +55,28 @@ export function historyRoutes(
 ) {
   const routes = new Hono<AuthEnv>()
 
-  /** Who made each entry, as the caller may see them. */
-  async function shown(c: Context<AuthEnv>, entries: StoredHistoryEntry[]) {
+  /** Each entry with who made it, and any member it names, as the caller may see them. */
+  async function shown(
+    c: Context<AuthEnv>,
+    entries: StoredHistoryEntry[],
+  ): Promise<HistoryEntry[]> {
     const treeId = c.req.param('treeId') ?? ''
     const caller = c.var.userId
     const isOwner = c.var.membership.role === 'owner'
     const members = new Map((await memberships.listMembers(treeId)).map((m) => [m.userId, m]))
-    const makers = [...new Set(entries.map((entry) => entry.userId))].filter((userId) =>
-      members.has(userId),
-    )
+    const mentioned = entries.flatMap((entry) => [
+      ...(entry.admin ? [] : [entry.userId]),
+      ...(hasMember(entry) ? [entry.memberId] : []),
+    ])
     const named = new Map(
       await Promise.all(
-        makers.map(async (userId) => [userId, await names.getName(userId)] as const),
+        [...new Set(mentioned)]
+          .filter((userId) => members.has(userId))
+          .map(async (userId) => [userId, await names.getName(userId)] as const),
       ),
     )
 
-    const actorOf = (userId: string): HistoryActor => {
+    const memberOf = (userId: string): HistoryMember => {
       const member = members.get(userId)
       if (!member) return { kind: 'former' }
       const name = named.get(userId)
@@ -78,7 +87,26 @@ export function historyRoutes(
         ...(userId === caller && { you: true as const }),
       }
     }
-    return entries.map(({ userId, ...entry }): HistoryEntry => ({ ...entry, by: actorOf(userId) }))
+    return entries.map((stored): HistoryEntry => {
+      const by: HistoryActor = stored.admin ? { kind: 'admin' } : memberOf(stored.userId)
+      // Never a user ID, nor whether it was the admin but as `by`.
+      const entry: Record<string, unknown> = { ...stored }
+      delete entry.userId
+      delete entry.admin
+      delete entry.memberId
+      return {
+        ...entry,
+        by,
+        ...(hasMember(stored) && { member: memberOf(stored.memberId) }),
+      } as HistoryEntry
+    })
+  }
+
+  /** Edit entries as the caller may see them, for a record's own history. */
+  async function shownEdits(c: Context<AuthEnv>, entries: StoredHistoryEntry[]) {
+    return (await shown(c, entries)).filter(
+      (entry): entry is HistoryEditEntry => entry.kind === 'edit',
+    )
   }
 
   routes.get('/trees/:treeId/history', auth.requireRole('viewer'), async (c) => {
@@ -114,6 +142,11 @@ export function historyRoutes(
     if (!entry) return c.json({ error: 'not_found' }, 404)
     const [shownEntry] = await shown(c, [entry])
     if (!shownEntry) return c.json({ error: 'not_found' }, 404)
+    // Only edits change records, so only they have copies.
+    if (entry.kind !== 'edit') {
+      const detail: HistoryEntryDetail = { ...shownEntry, copies: [] }
+      return c.json(detail)
+    }
 
     // Each record's copies in the entry's order, read a few at a time, until they'd make the
     // answer too large; those past it are left for the record's own history.
@@ -184,7 +217,7 @@ export function historyRoutes(
           treeId,
           page.copies.map((copy) => copy.entryId),
         )
-        const byId = new Map((await shown(c, entries)).map((entry) => [entry.entryId, entry]))
+        const byId = new Map((await shownEdits(c, entries)).map((entry) => [entry.entryId, entry]))
         const changes = page.copies.flatMap(({ entryId, copy }): RecordChange[] => {
           const entry = byId.get(entryId)
           if (!entry) return []
@@ -206,6 +239,13 @@ export function historyRoutes(
   }
 
   return routes
+}
+
+/** The summary entries that name a member besides whoever made them. */
+type MemberEntry = Extract<StoredHistoryEntry, { memberId: string }>
+
+function hasMember(entry: StoredHistoryEntry): entry is MemberEntry {
+  return 'memberId' in entry
 }
 
 function badCursor(c: Context) {

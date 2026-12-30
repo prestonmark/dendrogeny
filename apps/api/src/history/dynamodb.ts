@@ -1,11 +1,19 @@
-import { historyRecordSchema } from '@dendrogeny/domain'
+import {
+  CLEAR_FAILURES,
+  HISTORY_OUTCOMES,
+  IMPORT_FAILURES,
+  historyRecordSchema,
+  roleSchema,
+} from '@dendrogeny/domain'
 import {
   BatchGetCommand,
   GetCommand,
+  PutCommand,
   QueryCommand,
   TransactWriteCommand,
   type BatchGetCommandOutput,
   type GetCommandOutput,
+  type PutCommandOutput,
   type QueryCommandOutput,
   type TransactWriteCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
@@ -13,11 +21,17 @@ import { z } from 'zod'
 import { InvalidCursorError } from '../paging.ts'
 import { copyItems, copySortKey, readCopy, recordCopiesPrefix, type CopyKey } from './copies.ts'
 import { entryIdAt } from './ids.ts'
-import type { HistoryRepository, RecordCopies, StoredHistoryEntry } from './repository.ts'
+import type {
+  HistoryRepository,
+  RecordCopies,
+  StoredEditEntry,
+  StoredHistoryEntry,
+} from './repository.ts'
 import type { SaveOutcome } from './save.ts'
 
 export interface HistoryDocumentClient {
   send(command: GetCommand): Promise<GetCommandOutput>
+  send(command: PutCommand): Promise<PutCommandOutput>
   send(command: QueryCommand): Promise<QueryCommandOutput>
   send(command: BatchGetCommand): Promise<BatchGetCommandOutput>
   send(command: TransactWriteCommand): Promise<TransactWriteCommandOutput>
@@ -40,19 +54,81 @@ export function entryKey(treeId: string, entryId: string) {
   return { PK: historyKey(treeId), SK: `${ENTRY_PREFIX}${entryId}` }
 }
 
-/** An entry as a DynamoDB item, for the transaction that makes the edit. */
+/** An entry as a DynamoDB item, for the transaction that makes the change. */
 export function entryItem(treeId: string, entry: StoredHistoryEntry): Record<string, unknown> {
-  return { ...entryKey(treeId, entry.entryId), ...entry }
+  // The document client refuses undefined, which optional fields can be.
+  const defined = Object.entries(entry).filter(([, value]) => value !== undefined)
+  return { ...entryKey(treeId, entry.entryId), ...Object.fromEntries(defined) }
 }
 
-const storedEntrySchema = z.object({
+/** The transaction item that puts an entry, only if its ID is new. */
+export function entryPut(tableName: string, treeId: string, entry: StoredHistoryEntry) {
+  return {
+    Put: {
+      TableName: tableName,
+      Item: entryItem(treeId, entry),
+      ConditionExpression: 'attribute_not_exists(PK)',
+    },
+  }
+}
+
+const countsSchema = z.object({
+  people: z.number().int().min(0),
+  families: z.number().int().min(0),
+  sources: z.number().int().min(0),
+})
+
+const base = {
   entryId: z.uuid(),
   at: z.string(),
-  kind: z.literal('edit'),
   userId: z.string().min(1),
+  admin: z.literal(true).optional(),
+}
+
+const storedEditSchema = z.object({
+  ...base,
+  kind: z.literal('edit'),
   treeVersion: z.number().int().min(0),
   records: z.array(historyRecordSchema),
 })
+
+const storedEntrySchema = z.discriminatedUnion('kind', [
+  storedEditSchema,
+  z.object({ ...base, kind: z.literal('home_person'), personId: z.string().optional() }),
+  z.object({ ...base, kind: z.literal('rename') }),
+  z.object({
+    ...base,
+    kind: z.literal('member_invited'),
+    memberId: z.string().min(1),
+    role: roleSchema,
+  }),
+  z.object({
+    ...base,
+    kind: z.literal('member_role'),
+    memberId: z.string().min(1),
+    role: roleSchema,
+  }),
+  z.object({ ...base, kind: z.literal('member_removed'), memberId: z.string().min(1) }),
+  z.object({ ...base, kind: z.literal('member_left') }),
+  z.object({
+    ...base,
+    kind: z.literal('import'),
+    importId: z.string().min(1),
+    outcome: z.enum(HISTORY_OUTCOMES),
+    counts: countsSchema.optional(),
+    failure: z.enum(IMPORT_FAILURES).optional(),
+  }),
+  z.object({
+    ...base,
+    kind: z.literal('clear'),
+    clearId: z.string().min(1),
+    outcome: z.enum(HISTORY_OUTCOMES),
+    counts: countsSchema.optional(),
+    failure: z.enum(CLEAR_FAILURES).optional(),
+    deletesTree: z.literal(true).optional(),
+  }),
+  z.object({ ...base, kind: z.literal('download') }),
+])
 
 function decode(item: Record<string, unknown>): StoredHistoryEntry {
   return storedEntrySchema.parse(item)
@@ -188,8 +264,12 @@ export function createDynamoHistoryRepository({
       return entries
     },
 
+    async add(treeId, entry) {
+      await client.send(new PutCommand(entryPut(tableName, treeId, entry).Put))
+    },
+
     async entriesBetween(treeId, from, to) {
-      const entries: StoredHistoryEntry[] = []
+      const entries: StoredEditEntry[] = []
       // Entry IDs start with their time, so a range of times is a range of sort keys.
       for await (const item of queryItems({
         KeyConditionExpression: 'PK = :pk AND SK BETWEEN :from AND :to',
@@ -199,7 +279,8 @@ export function createDynamoHistoryRepository({
           ':to': `${ENTRY_PREFIX}${entryIdAt(to, ONES)}`,
         },
       })) {
-        entries.push(decode(item))
+        const entry = decode(item)
+        if (entry.kind === 'edit') entries.push(entry)
       }
       return entries
     },
