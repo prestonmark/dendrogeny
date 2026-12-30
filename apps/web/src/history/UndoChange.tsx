@@ -16,12 +16,15 @@ import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Button } from '../ui.tsx'
-import { MissingRecords, PutBackDialog } from './PutBackDialog.tsx'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { MissingRecords } from './MissingRecords.tsx'
 
 const TOO_LARGE = "This change can't be undone, because it's too large."
 
 const REFUSALS: Record<Exclude<UndoRefusal, 'summary'>, string> = {
   not_kept: "This change can't be undone, because not all its details were kept.",
+  removed:
+    "This change can't be undone, because some of its details were removed from the history.",
   too_large: TOO_LARGE,
   too_many: TOO_LARGE,
 }
@@ -105,7 +108,7 @@ function UndoDialog({
   })
 
   return (
-    <PutBackDialog
+    <ConfirmDialog
       title="Undo this change?"
       confirm="Undo this change"
       pending="Undoing…"
@@ -132,7 +135,7 @@ function UndoDialog({
           or as &ldquo;This is me&rdquo;. Set those again if you need them.
         </p>
       )}
-    </PutBackDialog>
+    </ConfirmDialog>
   )
 }
 

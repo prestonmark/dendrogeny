@@ -152,7 +152,7 @@ function apiRoutes({
   api.route('/', graphRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes({ records, history }, auth))
-  api.route('/', historyRoutes({ history, memberships, names }, auth))
+  api.route('/', historyRoutes({ records, history, memberships, names }, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
   api.route('/', exportRoutes({ records, trees, store: exportStore, history }, auth))

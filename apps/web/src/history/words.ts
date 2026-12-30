@@ -273,5 +273,12 @@ export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart
       ]
     case 'download':
       return ['Downloaded the tree']
+    case 'history_removed':
+      return [
+        'Removed the history of ',
+        entry.record.type === 'person'
+          ? personPart(graph, entry.record.id)
+          : `a ${entry.record.type}`,
+      ]
   }
 }

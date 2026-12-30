@@ -1,74 +1,11 @@
 import type { Conflict, RecordHistoryPage } from '@dendrogeny/domain'
 import { useQueries } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Fragment, useEffect, useId, useRef, type ReactNode } from 'react'
+import { Fragment } from 'react'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { Alert, Button, LINK } from '../ui.tsx'
+import { LINK } from '../ui.tsx'
 import { copiedPersonName } from './record-lookup.ts'
-
-/** Asks before undoing a change or restoring a version (#198), in a native modal dialog. */
-export function PutBackDialog({
-  title,
-  confirm,
-  pending,
-  isPending,
-  disabled = false,
-  failure,
-  onConfirm,
-  onClose,
-  children,
-}: {
-  title: string
-  confirm: string
-  /** The confirming button's words while it's under way. */
-  pending: string
-  isPending: boolean
-  disabled?: boolean
-  failure: ReactNode
-  onConfirm: () => void
-  onClose: () => void
-  children: ReactNode
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const headingId = useId()
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={headingId}
-      onClose={onClose}
-      onCancel={(event) => {
-        if (isPending) event.preventDefault()
-      }}
-      className="fixed inset-0 m-auto h-fit max-h-[calc(100%-2rem)] w-[min(34rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-ink shadow-xl backdrop:bg-page/80"
-    >
-      <div className="flex flex-col gap-4">
-        <h2 id={headingId} className="text-xl font-semibold">
-          {title}
-        </h2>
-        {children}
-        {failure !== undefined && <Alert>{failure}</Alert>}
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Button disabled={disabled || isPending} onClick={onConfirm}>
-            {isPending ? pending : confirm}
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={isPending}
-            onClick={() => {
-              dialog.current?.close()
-            }}
-          >
-            Cancel
-          </Button>
-        </div>
-      </div>
-    </dialog>
-  )
-}
 
 /**
  * Says which records a change needs that are no longer in the tree: each by its name in its
@@ -117,8 +54,9 @@ function MissingRecord({
   let name = `a ${record.type} no longer in the tree`
   if (copy && 'names' in copy) name = copiedPersonName(copy.names)
   if (copy && 'title' in copy) name = copy.title
-  // A clear deletes without a change of its own, so there may be nothing to undo.
-  if (!latest || latest.after) return name
+  // A clear deletes without a change of its own, and a deletion whose copy an owner removed
+  // can't be undone, so there may be nothing to link to.
+  if (!latest?.before || latest.after) return name
   return (
     <Link
       to="/trees/$treeId/history/$entryId"

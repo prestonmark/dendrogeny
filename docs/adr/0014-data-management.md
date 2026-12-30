@@ -60,17 +60,18 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 - **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now. The API checks that an undo or restore names an edit in this tree's history, and that a restored record is one the edit changed; otherwise it answers 400 `invalid_request`.
 - **Other actions write one summary entry** (#209), in the same transaction as the change, so a refused change writes none. Each has a `kind`; the edits above are `edit`.
 
-  | Kind             | Holds                                                        | Written when                                                      |
-  | ---------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-  | `home_person`    | the person's ID, or none when cleared                        | the home person is set or cleared                                 |
-  | `rename`         | nothing: the name is the family's own text                   | the tree is renamed, which becomes a transaction                  |
-  | `member_invited` | the member's user ID and role                                | an invitation is sent                                             |
-  | `member_role`    | the member's user ID and new role                            | a role changes; giving the same role again writes none            |
-  | `member_removed` | the member's user ID                                         | an owner or the site admin removes them, or deletes their account |
-  | `member_left`    | nothing: the one who left made it                            | a member leaves, or deletes their own account                     |
-  | `import`         | the job's ID, `done` or `failed`, counts or the failure code | a running import finishes or fails, by whoever started it         |
-  | `clear`          | as for imports, and `deletesTree` for a failed deletion      | a running clear finishes or fails, by whoever started it          |
-  | `download`       | nothing                                                      | a download, after the file is saved and before its link is given  |
+  | Kind              | Holds                                                        | Written when                                                      |
+  | ----------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
+  | `home_person`     | the person's ID, or none when cleared                        | the home person is set or cleared                                 |
+  | `rename`          | nothing: the name is the family's own text                   | the tree is renamed, which becomes a transaction                  |
+  | `member_invited`  | the member's user ID and role                                | an invitation is sent                                             |
+  | `member_role`     | the member's user ID and new role                            | a role changes; giving the same role again writes none            |
+  | `member_removed`  | the member's user ID                                         | an owner or the site admin removes them, or deletes their account |
+  | `member_left`     | nothing: the one who left made it                            | a member leaves, or deletes their own account                     |
+  | `import`          | the job's ID, `done` or `failed`, counts or the failure code | a running import finishes or fails, by whoever started it         |
+  | `clear`           | as for imports, and `deletesTree` for a failed deletion      | a running clear finishes or fails, by whoever started it          |
+  | `download`        | nothing                                                      | a download, after the file is saved and before its link is given  |
+  | `history_removed` | the record's type and ID                                     | an owner removes one record's history (#211)                      |
   - Counts are people, families and sources.
   - A job that never ran writes none: an import refused while another holds the tree, or an event delivered twice. Neither does an import or clear past its timeout, which is only reported as timed out when read.
   - A tree deletion that finishes deletes the history, so it adds nothing. One that fails is recorded, as the tree and its history are still there.
@@ -144,6 +145,19 @@ Owners and editors put things back through the changes endpoint. The web app bui
   A merged import's updated people can each be restored individually from their own history. Point-in-time recovery remains the safety net for an import or clear.
 
 - An undo or restore is itself an entry, labelled with what it undid. It can be undone in turn.
+
+#### Removing one record's history (#211)
+
+A request to remove someone's details covers the history too. `DELETE /api/trees/:treeId/{people,families,sources}/:id/history`, for owners, removes every copy kept of one record, in the tree or deleted from it.
+
+- **Entries stay**, so the history still shows who changed what and when. Each copy is replaced by an item with the same key that says `removed` and holds only IDs, so the record's own history still lists its changes, and entries say `removed` rather than `not_kept`.
+- **A mark comes first**, `REMOVED#<type>#<id>`, in one transaction with a `history_removed` entry. It holds the removal's entry ID. The history function saves a copy only if the record has no mark or the edit's entry is later than the mark, so copies still on their way are never saved; it leaves the `removed` item instead.
+- **Not atomic**, as a record can have any number of copies. If it fails partway, the owner is told, and doing it again removes the rest. Each entry's copies go in one transaction.
+- **Later edits keep copies again**, and the first holds the record as it was before that edit. So to remove someone completely, delete them first, then remove their history. The dialog says so.
+- **Changes with a removed copy can't be undone**, not even for the other records in them.
+- **Other records' copies aren't touched**, such as a note about the person on a relative.
+- **In the web app** it's on the person's History page. Families and sources have no history page, so it's in their sections of a change's page.
+- Backups keep removed copies for up to 35 days, so a restore brings them back: the restore runbook has a step to remove them again.
 
 ### Cloning a tree (#199)
 
@@ -255,6 +269,7 @@ Importing into an empty tree works as before. A tree with data takes a merged im
 | `GET /api/trees/:treeId/history`                               | viewer                 | The tree's history (#195)                                |
 | `GET /api/trees/:treeId/history/:entryId`                      | viewer                 | One entry and its copies (#195, #196)                    |
 | `GET /api/trees/:treeId/{people,families,sources}/:id/history` | viewer                 | One record's history (#196)                              |
+| `DELETE` on the same address                                   | owner                  | Removes the record's copies (#211)                       |
 | `POST /api/trees/:treeId/changes`                              | editor                 | Gains `about`, for merges, undo and restore (#198, #201) |
 | `POST /api/trees/:treeId/clones`                               | viewer who owns a tree | Starts a clone into a new tree (#199)                    |
 | `GET /api/trees/:treeId/clones/:id`                            | owner of the new tree  | A clone's state (#199)                                   |
@@ -293,7 +308,7 @@ All of this stays within the $1–3 a month estimate (ADR 0001).
   - the app records who changed what and who downloaded the tree;
   - members see each other's display names in the history;
   - history is kept until the tree is deleted, with what each record held before and after;
-  - a request to remove details covers the tree's history too: owners will be able to remove one record's copies (#211), and until then the site admin deletes them by hand;
+  - a request to remove details covers the tree's history too: owners can remove one record's copies (#211);
   - leaving a tree or deleting your account turns your entries into "A former member".
 
 ## Consequences

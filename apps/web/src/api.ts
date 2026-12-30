@@ -42,6 +42,7 @@ import {
   type HistoryEntryDetail,
   type HistoryPage,
   type RecordHistoryPage,
+  type RecordType,
   type ImportJob,
   type ImportUpload,
   type InvitationRequest,
@@ -117,6 +118,13 @@ export interface Api {
     treeId: string,
     sourceId: string,
   ): Promise<RecordHistoryPage>
+  /** Removes every copy the history keeps of one record. Owners only (#211). */
+  removeRecordHistory(
+    accessToken: string,
+    treeId: string,
+    type: RecordType,
+    id: string,
+  ): Promise<void>
   /** One full record, with notes, citations and raw GEDCOM. */
   fetchPerson(accessToken: string, treeId: string, personId: string): Promise<Person>
   fetchFamily(accessToken: string, treeId: string, familyId: string): Promise<Family>
@@ -220,6 +228,13 @@ async function errorBody(response: Response): Promise<z.infer<typeof errorBodySc
   } catch {
     return undefined
   }
+}
+
+/** The path segment for each type of record (ADR 0009). */
+const COLLECTIONS: Record<RecordType, string> = {
+  person: 'people',
+  family: 'families',
+  source: 'sources',
 }
 
 function treePath(treeId: string, rest: string) {
@@ -349,6 +364,14 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         treePath(treeId, `sources/${encodeURIComponent(sourceId)}/history`),
         accessToken,
         recordHistoryPageSchema,
+      ),
+
+    removeRecordHistory: (accessToken, treeId, type, id) =>
+      call(
+        treePath(treeId, `${COLLECTIONS[type]}/${encodeURIComponent(id)}/history`),
+        accessToken,
+        z.undefined(),
+        { method: 'DELETE' },
       ),
 
     fetchPerson: (accessToken, treeId, personId) =>

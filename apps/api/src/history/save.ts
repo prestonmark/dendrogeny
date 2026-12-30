@@ -4,9 +4,10 @@ import { readStreamRecord, type StreamWork } from './stream.ts'
 
 /**
  * What putting a copy did: saved; already there from this stream record; already there from
- * another one; or not saved because its entry doesn't exist, as once the tree is deleted.
+ * another one; not saved because its entry doesn't exist, as once the tree is deleted; or not
+ * saved because the record's history has been removed since the entry (#211).
  */
-export type SaveOutcome = 'saved' | 'already' | 'taken' | 'no_entry'
+export type SaveOutcome = 'saved' | 'already' | 'taken' | 'no_entry' | 'removed'
 
 /** Where the history function keeps copies (history/dynamodb.ts). */
 export interface CopyStore {
@@ -28,6 +29,8 @@ export interface SaveCounts {
   skipped: number
   invalid: number
   noEntry: number
+  /** Refused because the record's history was removed after the edit (#211). */
+  removed: number
   failed: number
 }
 
@@ -52,7 +55,15 @@ type Deletion = Extract<StreamWork, { kind: 'delete' }>
 
 /** Saves the copies a batch of stream records calls for (ADR 0014, #196). */
 export async function saveCopies(store: CopyStore, records: unknown[]): Promise<SaveSummary> {
-  const counts: SaveCounts = { saved: 0, already: 0, skipped: 0, invalid: 0, noEntry: 0, failed: 0 }
+  const counts: SaveCounts = {
+    saved: 0,
+    already: 0,
+    skipped: 0,
+    invalid: 0,
+    noEntry: 0,
+    removed: 0,
+    failed: 0,
+  }
   const work = records.map(readStreamRecord)
   const failedAt: number[] = []
 
@@ -88,7 +99,8 @@ export async function saveCopies(store: CopyStore, records: unknown[]): Promise<
       ),
     )
     // A record deleted, made again with its ID and deleted again soon after matches two
-    // entries: the first whose copy isn't another deletion's is this one's.
+    // entries: the first whose copy isn't another deletion's is this one's. Once refused as
+    // removed it goes no further, or removed details could be saved under a later entry.
     for (const entry of candidates) {
       const outcome = await store.saveCopy(
         item.treeId,
@@ -97,7 +109,7 @@ export async function saveCopies(store: CopyStore, records: unknown[]): Promise<
         { before: item.before },
         item.sequence,
       )
-      if (outcome === 'saved' || outcome === 'already') {
+      if (outcome === 'saved' || outcome === 'already' || outcome === 'removed') {
         counts[outcome] += 1
         return
       }

@@ -248,3 +248,17 @@ describe('an edit that put something back', () => {
     expect(parts).toContainEqual({ personId: IVY, name: 'Ivy Larkspur' })
   })
 })
+
+// Removing one record's history (#211).
+
+describe("a record's history removed", () => {
+  it.each([
+    ['person', IVY, 'Removed the history of Ivy Larkspur'],
+    ['person', GONE, 'Removed the history of someone no longer in the tree'],
+    ['family', FAMILY, 'Removed the history of a family'],
+    ['source', SOURCE, 'Removed the history of a source'],
+  ] as const)('says whose, for a %s', (type, recordId, words) => {
+    const entry = { ...base, kind: 'history_removed', record: { type, id: recordId } }
+    expect(text(entry as HistoryEntry)).toBe(words)
+  })
+})

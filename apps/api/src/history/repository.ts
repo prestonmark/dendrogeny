@@ -65,6 +65,7 @@ export type HistorySummary =
       deletesTree?: true
     }
   | { kind: 'download' }
+  | { kind: 'history_removed'; record: CopyKey }
 
 export type StoredSummaryEntry = StoredEntryBase & HistorySummary
 
@@ -88,6 +89,9 @@ export interface RecordCopies {
   entryId: string
   copy: ReadCopy
 }
+
+/** What removing a record's copies did: refused when a job holds the tree, as for other changes. */
+export type RemoveOutcome = 'removed' | 'no_tree' | 'import_running' | 'clear_running'
 
 export interface RecordCopiesOptions {
   cursor?: string
@@ -126,4 +130,11 @@ export interface HistoryRepository extends CopyStore {
     key: CopyKey,
     options: RecordCopiesOptions,
   ): Promise<{ copies: RecordCopies[]; nextCursor?: string }>
+  /**
+   * Removes every copy of one record made until now, and records it (#211). Each change is
+   * still listed, marked as removed. Copies the history function hasn't saved yet, for edits
+   * made before this, never will be. Not atomic: if it throws, some copies may remain, and
+   * doing it again removes them.
+   */
+  removeCopies(treeId: string, key: CopyKey, author: HistoryAuthor): Promise<RemoveOutcome>
 }

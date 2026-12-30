@@ -1,6 +1,7 @@
 import {
   CLEAR_FAILURES,
   HISTORY_OUTCOMES,
+  RECORD_TYPES,
   IMPORT_FAILURES,
   changeAboutSchema,
   historyRecordSchema,
@@ -20,7 +21,14 @@ import {
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
 import { InvalidCursorError } from '../paging.ts'
-import { copyItems, copySortKey, readCopy, recordCopiesPrefix, type CopyKey } from './copies.ts'
+import {
+  copyItems,
+  copySortKey,
+  readCopy,
+  recordCopiesPrefix,
+  removedCopyItem,
+  type CopyKey,
+} from './copies.ts'
 import { entryIdAt } from './ids.ts'
 import type {
   HistoryRepository,
@@ -29,6 +37,7 @@ import type {
   StoredHistoryEntry,
 } from './repository.ts'
 import type { SaveOutcome } from './save.ts'
+import { summaryEntry } from './summary.ts'
 
 export interface HistoryDocumentClient {
   send(command: GetCommand): Promise<GetCommandOutput>
@@ -41,6 +50,8 @@ export interface HistoryDocumentClient {
 export interface DynamoHistoryOptions {
   client: HistoryDocumentClient
   tableName: string
+  /** The current time; tests may fix it. */
+  now?: () => Date
 }
 
 /** The partition key of a tree's history: apart from the tree's own items (ADR 0014). */
@@ -53,6 +64,14 @@ const ENTRY_PREFIX = 'ENTRY#'
 /** The keys of one entry. */
 export function entryKey(treeId: string, entryId: string) {
   return { PK: historyKey(treeId), SK: `${ENTRY_PREFIX}${entryId}` }
+}
+
+/**
+ * The key of the mark that a record's history was removed (#211). Its `through` is the
+ * removal's entry ID: copies for entries up to it are never saved again.
+ */
+function removalKey(treeId: string, { type, id }: CopyKey) {
+  return { PK: historyKey(treeId), SK: `REMOVED#${type}#${id}` }
 }
 
 /** An entry as a DynamoDB item, for the transaction that makes the change. */
@@ -130,6 +149,11 @@ const storedEntrySchema = z.discriminatedUnion('kind', [
     deletesTree: z.literal(true).optional(),
   }),
   z.object({ ...base, kind: z.literal('download') }),
+  z.object({
+    ...base,
+    kind: z.literal('history_removed'),
+    record: z.object({ type: z.enum(RECORD_TYPES), id: z.string().min(1) }),
+  }),
 ])
 
 function decode(item: Record<string, unknown>): StoredHistoryEntry {
@@ -157,7 +181,7 @@ function decodeCursor(cursor: string): string {
 interface CancellationReason {
   Code?: string
   /** The item as it was, in DynamoDB's own JSON: the document client leaves it so. */
-  Item?: { sequence?: { S?: string } }
+  Item?: { sequence?: { S?: string }; runningJobKind?: { S?: string } }
 }
 
 function cancellationReasons(error: unknown): CancellationReason[] | undefined {
@@ -171,10 +195,18 @@ const ONES = new Uint8Array(10).fill(0xff)
 const BATCH_GET_LIMIT = 100
 /** How many copy items one query of a record's copies reads at a time. */
 const COPY_QUERY_LIMIT = 25
+/**
+ * How many entries' copies one transaction removes. Each entry's may be two items of up to
+ * MAX_COPY_ITEM_BYTES, and a transaction takes 4 MB.
+ */
+const REMOVE_ENTRIES = 5
+/** How many of those transactions run at once. */
+const REMOVE_CONCURRENCY = 5
 
 export function createDynamoHistoryRepository({
   client,
   tableName,
+  now = () => new Date(),
 }: DynamoHistoryOptions): HistoryRepository {
   /** Every item of a query, page by page as they're needed. */
   async function* queryItems(
@@ -208,6 +240,22 @@ export function createDynamoHistoryRepository({
       items.push(item)
     }
     return items
+  }
+
+  /** Leaves word that an entry's copy was removed, for one that was never saved. */
+  async function putRemoved(treeId: string, entryId: string, key: CopyKey): Promise<void> {
+    try {
+      await client.send(
+        new PutCommand({
+          TableName: tableName,
+          Item: removedCopyItem(treeId, entryId, key),
+          ConditionExpression: 'attribute_not_exists(PK)',
+        }),
+      )
+    } catch (error) {
+      // Already there, as when a batch from the stream comes again.
+      if (!(error instanceof Error && error.name === 'ConditionalCheckFailedException')) throw error
+    }
   }
 
   return {
@@ -301,6 +349,15 @@ export function createDynamoHistoryRepository({
                   ConditionExpression: 'attribute_exists(PK)',
                 },
               },
+              // Never for an edit made before the record's history was removed (#211).
+              {
+                ConditionCheck: {
+                  TableName: tableName,
+                  Key: removalKey(treeId, key),
+                  ConditionExpression: 'attribute_not_exists(PK) OR through < :entryId',
+                  ExpressionAttributeValues: { ':entryId': entryId },
+                },
+              },
               ...items.map((item) => ({
                 Put: {
                   TableName: tableName,
@@ -318,7 +375,11 @@ export function createDynamoHistoryRepository({
         if (!reasons) throw error
         const failed = (reason?: CancellationReason) => reason?.Code === 'ConditionalCheckFailed'
         if (failed(reasons[0])) return 'no_entry'
-        const existing = reasons.slice(1).find(failed)
+        if (failed(reasons[1])) {
+          await putRemoved(treeId, entryId, key)
+          return 'removed'
+        }
+        const existing = reasons.slice(2).find(failed)
         if (!existing) throw error
         // Already there: from this stream record when it came before, or from another one.
         return existing.Item?.sequence?.S === sequence ? 'already' : 'taken'
@@ -372,6 +433,90 @@ export function createDynamoHistoryRepository({
       }
       if (group && !add(group)) return more()
       return { copies }
+    },
+
+    async removeCopies(treeId, key, author) {
+      const at = now()
+      const entry = summaryEntry(author, { kind: 'history_removed', record: key }, at)
+      // The mark first: once it's there no earlier edit's copy can be saved, so every copy the
+      // query below misses never comes. The entry with it, so no removal goes unrecorded.
+      try {
+        await client.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                ConditionCheck: {
+                  TableName: tableName,
+                  Key: { PK: `TREE#${treeId}`, SK: 'META' },
+                  // As other writes do: the tree exists and no job holds it (ADR 0009).
+                  ConditionExpression:
+                    'attribute_exists(PK) AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)',
+                  ExpressionAttributeValues: { ':nowMs': at.getTime() },
+                  ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+                },
+              },
+              entryPut(tableName, treeId, entry),
+              {
+                Put: {
+                  TableName: tableName,
+                  Item: { ...removalKey(treeId, key), through: entry.entryId },
+                },
+              },
+            ],
+          }),
+        )
+      } catch (error) {
+        const [meta] = cancellationReasons(error) ?? []
+        if (meta?.Code !== 'ConditionalCheckFailed') throw error
+        if (!meta.Item) return 'no_tree'
+        return meta.Item.runningJobKind?.S === 'clear' ? 'clear_running' : 'import_running'
+      }
+
+      // Every copy kept until now, by entry, by keys alone.
+      const byEntry = new Map<string, string[]>()
+      for await (const item of queryItems({
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :record)',
+        FilterExpression: 'attribute_not_exists(removed)',
+        ProjectionExpression: 'SK, entryId',
+        ExpressionAttributeValues: {
+          ':pk': historyKey(treeId),
+          ':record': recordCopiesPrefix(key),
+        },
+      })) {
+        const entryId = String(item.entryId)
+        // An edit made since keeps its copies.
+        if (entryId > entry.entryId) continue
+        byEntry.set(entryId, [...(byEntry.get(entryId) ?? []), String(item.SK)])
+      }
+
+      // Each entry's copies go in one transaction with what's left in their place, so a copy
+      // in two items is never half removed.
+      const kept = [...byEntry]
+      let next = 0
+      const worker = async () => {
+        while (next < kept.length) {
+          const batch = kept.slice(next, next + REMOVE_ENTRIES)
+          next += REMOVE_ENTRIES
+          await client.send(
+            new TransactWriteCommand({
+              TransactItems: batch.flatMap(([entryId, sortKeys]) => {
+                const left = removedCopyItem(treeId, entryId, key)
+                return [
+                  { Put: { TableName: tableName, Item: left } },
+                  // Copies kept in two items have sort keys of their own.
+                  ...sortKeys
+                    .filter((sortKey) => sortKey !== left.SK)
+                    .map((SK) => ({
+                      Delete: { TableName: tableName, Key: { PK: historyKey(treeId), SK } },
+                    })),
+                ]
+              }),
+            }),
+          )
+        }
+      }
+      await Promise.all(Array.from({ length: REMOVE_CONCURRENCY }, worker))
+      return 'removed'
     },
   }
 }

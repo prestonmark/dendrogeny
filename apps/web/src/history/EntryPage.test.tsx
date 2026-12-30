@@ -495,3 +495,90 @@ describe('undoing a change', () => {
     expect(link.getAttribute('href')).toBe(`/trees/${TREE}/history/${UNDONE}`)
   })
 })
+
+// Removing one record's history (#211).
+
+describe("removing a record's history", () => {
+  const as = (role: 'owner' | 'editor'): Me => ({
+    userId: 'user-1',
+    trees: [{ treeId: TREE, name: 'Larkspur Family', role }],
+  })
+  const REMOVE = { name: /^Remove this history/ }
+  const family = { id: FAMILY, partners: [PARENT_A, PARENT_B], children: [] }
+  const CHANGED = edit(
+    [
+      { type: 'person', id: PARENT_A, action: 'update', version: 4 },
+      { type: 'family', id: FAMILY, action: 'create', version: 1 },
+    ],
+    [
+      { type: 'person', id: PARENT_A, before: ivy(), after: ivy({ sex: 'unknown', version: 4 }) },
+      { type: 'family', id: FAMILY, after: { ...family, version: 1 } },
+    ],
+  )
+
+  it('says when details were removed, and that the change cannot be undone', async () => {
+    renderApp(
+      PAGE,
+      entryApi(
+        edit(
+          [
+            { type: 'person', id: PARENT_A, action: 'update', version: 4 },
+            { type: 'person', id: GONE, action: 'delete', version: 2 },
+          ],
+          [
+            { type: 'person', id: PARENT_A, unavailable: 'removed' },
+            { type: 'person', id: GONE, unavailable: 'removed' },
+          ],
+        ),
+        { fetchMe: inTurn(as('editor')) },
+      ),
+    )
+    for (const name of ['Ivy Larkspur', 'A person no longer in the tree']) {
+      const section = await screen.findByRole('region', { name })
+      expect(
+        within(section).getByText('These details were removed from the history.'),
+      ).toBeDefined()
+    }
+    expect(
+      screen.getByText(
+        "This change can't be undone, because some of its details were removed from the history.",
+      ),
+    ).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Undo this change' })).toBeNull()
+  })
+
+  it('lets an owner remove the history of a family or source here, as they have no history page', async () => {
+    const api = entryApi(CHANGED, {
+      fetchMe: inTurn(as('owner')),
+      fetchHistoryEntry: inTurn<HistoryEntryDetail>(CHANGED, {
+        ...CHANGED,
+        copies: [
+          ...CHANGED.copies.slice(0, 1),
+          { type: 'family', id: FAMILY, unavailable: 'removed' },
+        ],
+      }),
+      removeRecordHistory: () => Promise.resolve(),
+    })
+    renderApp(PAGE, api)
+    const title = 'Family of Ivy Larkspur and Rowan Larkspur'
+    const section = await screen.findByRole('region', { name: title })
+    // A person's is on their own history page.
+    expect(
+      within(screen.getByRole('region', { name: 'Ivy Larkspur' })).queryByRole('button', REMOVE),
+    ).toBeNull()
+    fireEvent.click(within(section).getByRole('button', REMOVE))
+    const dialog = screen.getByRole('dialog', { name: 'Remove this history?' })
+    expect(api.removeRecordHistory).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove this history' }))
+
+    expect(await screen.findByText('These details were removed from the history.')).toBeDefined()
+    expect(api.removeRecordHistory).toHaveBeenCalledWith(TOKEN, TREE, 'family', FAMILY)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('is not offered to editors', async () => {
+    renderApp(PAGE, entryApi(CHANGED, { fetchMe: inTurn(as('editor')) }))
+    await screen.findByRole('region', { name: 'Ivy Larkspur' })
+    expect(screen.queryByRole('button', REMOVE)).toBeNull()
+  })
+})

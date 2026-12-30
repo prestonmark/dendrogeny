@@ -84,7 +84,7 @@ describe('saveCopies', () => {
       '1',
     )
     expect(summary).toEqual({
-      counts: { saved: 1, already: 0, skipped: 0, invalid: 0, noEntry: 0, failed: 0 },
+      counts: { saved: 1, already: 0, skipped: 0, invalid: 0, noEntry: 0, removed: 0, failed: 0 },
     })
   })
 
@@ -168,6 +168,21 @@ describe('saveCopies', () => {
     expect(summary.counts).toMatchObject({ saved: 0, already: 1, noEntry: 1 })
   })
 
+  it("counts copies refused because the record's history was removed, trying no other entry", async () => {
+    const deleted = [{ type: 'person' as const, id: ADA, action: 'delete' as const, version: 1 }]
+    const store = fakeStore({
+      entriesBetween: () => Promise.resolve([entry(ENTRY, deleted), entry(LATER, deleted)]),
+      saveCopy: () => Promise.resolve('removed'),
+    })
+    const summary = await saveCopies(store, [
+      streamRecord('1', 'REMOVE', item(ADA, 1)),
+      streamRecord('2', 'INSERT', item(BEA, 1, ENTRY)),
+    ])
+    expect(summary.counts).toMatchObject({ saved: 0, removed: 2, failed: 0 })
+    // Under the later entry, the removed details would be back in the history.
+    expect(store.saveCopy).toHaveBeenCalledTimes(2)
+  })
+
   it('counts records skipped and records it cannot read', async () => {
     const summary = await saveCopies(fakeStore(), [
       streamRecord('1', 'INSERT', item(ADA, 1)),
@@ -189,7 +204,7 @@ describe('saveCopies', () => {
       streamRecord('3', 'INSERT', item(BEA, 2, LATER)),
     ])
     expect(summary).toEqual({
-      counts: { saved: 1, already: 0, skipped: 0, invalid: 0, noEntry: 0, failed: 2 },
+      counts: { saved: 1, already: 0, skipped: 0, invalid: 0, noEntry: 0, removed: 0, failed: 2 },
       firstFailure: '2',
     })
   })

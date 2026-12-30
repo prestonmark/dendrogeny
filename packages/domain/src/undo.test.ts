@@ -122,7 +122,7 @@ describe('undoRequest', () => {
     })
   })
 
-  it.each(['not_kept', 'too_large'] as const)(
+  it.each(['not_kept', 'too_large', 'removed'] as const)(
     'refuses the whole change when one copy is %s',
     (unavailable) => {
       const detail = edit(

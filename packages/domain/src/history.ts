@@ -138,6 +138,12 @@ const entryOptions = [
   }),
   /** A member downloaded the tree as a GEDCOM file. */
   z.object({ ...entryBase, kind: z.literal('download') }),
+  /** An owner removed every copy kept of one record until then (#211). */
+  z.object({
+    ...entryBase,
+    kind: z.literal('history_removed'),
+    record: z.object({ type: z.enum(RECORD_TYPES), id: recordIdSchema }),
+  }),
 ] as const
 
 /** One entry: an edit, or a summary of another change to the tree. */
@@ -159,8 +165,11 @@ export type HistoryPage = z.infer<typeof historyPageSchema>
 /** How many changes one page of a record's history holds (#196). */
 export const RECORD_HISTORY_PAGE_SIZE = 20
 
-/** Why an entry gives no copies of a record: none was saved, or they'd make the answer too large. */
-export const COPY_UNAVAILABLE = ['not_kept', 'too_large'] as const
+/**
+ * Why an entry gives no copies of a record: none was saved, they'd make the answer too large, or
+ * an owner removed them (#211).
+ */
+export const COPY_UNAVAILABLE = ['not_kept', 'too_large', 'removed'] as const
 
 /** A record before and after one entry: none before a create, none after a delete. */
 const copiesOf = <T extends z.ZodType>(type: (typeof RECORD_TYPES)[number], schema: T) =>
@@ -197,11 +206,15 @@ export type HistoryEntryDetail = z.infer<typeof historyEntryDetailSchema>
 
 const anyRecordSchema = z.union([personSchema, familySchema, sourceSchema])
 
-/** One change to a record: the entry that made it, and the record before and after. */
+/**
+ * One change to a record: the entry that made it, and the record before and after, unless an
+ * owner has removed them (#211).
+ */
 export const recordChangeSchema = z.object({
   entry: historyEditEntrySchema,
   before: anyRecordSchema.optional(),
   after: anyRecordSchema.optional(),
+  removed: z.literal(true).optional(),
 })
 
 export type RecordChange = z.infer<typeof recordChangeSchema>

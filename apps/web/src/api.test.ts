@@ -410,6 +410,22 @@ describe('putting things back (#198)', () => {
   })
 })
 
+describe('removeRecordHistory', () => {
+  const ID = '33333333-3333-4333-8333-333333333331'
+
+  it.each([
+    ['person', 'people'],
+    ['family', 'families'],
+    ['source', 'sources'],
+  ] as const)("deletes a %s's history", async (type, collection) => {
+    const fetchFn = fakeFetch(new Response(null, { status: 204 }))
+    await createApi(fetchFn).removeRecordHistory('token-1', TREE, type, ID)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/${collection}/${ID}/history`)
+    expect(init.method).toBe('DELETE')
+  })
+})
+
 describe('tree IDs in paths', () => {
   it('are encoded, so an odd ID cannot reach another route', async () => {
     const fetchFn = fakeFetch(Response.json({ error: 'not_found' }, { status: 404 }))

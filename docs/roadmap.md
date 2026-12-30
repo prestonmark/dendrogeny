@@ -154,7 +154,7 @@ Done when every member can download the tree, the app records who changed what a
 - [x] History pages: recent changes and what each change did (#197)
 - [x] A person's history page (#214)
 - [x] Undo a change or restore an earlier version (#198)
-- [ ] Remove one record's history on request (#211)
+- [x] Remove one record's history on request (#211)
 - [ ] Clone a tree (#199)
 - [ ] Find likely duplicate people (#200)
 - [ ] Merge two people, and a Possible duplicates page (#201)

@@ -17,9 +17,10 @@ import { useTree } from '../trees/tree-context.tsx'
 import { Button, CARD, LINK, Status } from '../ui.tsx'
 import { copyLines, type NameLookup } from './difference-words.ts'
 import { copiedPersonName, useNameLookup } from './record-lookup.ts'
+import { REMOVED, RemoveHistory } from './RemoveHistory.tsx'
 import { RestoreDialog, type PersonVersion } from './RestoreVersion.tsx'
 import { Summary } from './Summary.tsx'
-import { actorWords, entrySummary, formatWhen, memberWords } from './words.ts'
+import { actorWords, entrySummary, formatWhen, GONE, memberWords } from './words.ts'
 
 const route = getRouteApi('/_app/trees/$treeId/people/$personId/history')
 
@@ -37,13 +38,22 @@ function versionIn(change: RecordChange | undefined): Person | undefined {
   return (change?.after ?? change?.before) as Person | undefined
 }
 
+/**
+ * What a change did to the person, as its entry has it: the version it wrote, or deleted. It's
+ * known even once an owner has removed the change's copies (#211).
+ */
+function recordIn(change: RecordChange | undefined, personId: string) {
+  return change?.entry.records.find(({ type, id }) => type === 'person' && id === personId)
+}
+
 /** Whether the person's current version is newer than the latest change listed. */
 function isBehind(
   data: InfiniteData<RecordHistoryPage> | undefined,
+  personId: string,
   version: number | undefined,
 ): boolean {
   if (data === undefined || version === undefined) return false
-  return version > (versionIn(data.pages[0]?.changes[0])?.version ?? 1)
+  return version > (recordIn(data.pages[0]?.changes[0], personId)?.version ?? 1)
 }
 
 /**
@@ -81,14 +91,14 @@ export function PersonHistoryPage() {
     staleTime: 0,
     refetchOnMount: 'always',
     refetchInterval: (query) =>
-      !gaveUp && isBehind(query.state.data, version) ? SAVING_CHECK_MS : false,
+      !gaveUp && isBehind(query.state.data, personId, version) ? SAVING_CHECK_MS : false,
   })
   const changes = useMemo(
     () => history.data?.pages.flatMap((page) => page.changes) ?? [],
     [history.data],
   )
   const latest = history.data?.pages[0]?.changes[0]
-  const behind = isBehind(history.data, version)
+  const behind = isBehind(history.data, personId, version)
   const waiting = behind && !gaveUp
 
   useEffect(() => {
@@ -117,19 +127,19 @@ export function PersonHistoryPage() {
   const lookup = useNameLookup(copies, graph)
 
   const [restoring, setRestoring] = useState<PersonVersion>()
-  const [restored, setRestored] = useState(false)
+  const [done, setDone] = useState<'restored' | 'removed'>()
   const canEdit = hasAtLeastRole(tree.role, 'editor')
   let from: RestoreFrom | undefined
   if (now) {
     if (version !== undefined) from = { version }
   } else if (latest) {
-    const last = versionIn(latest)
+    const last = recordIn(latest, personId)
     if (last) from = { deletedVersion: last.version }
   }
   const offerRestore =
     canEdit && from
       ? (restorable: PersonVersion) => {
-          setRestored(false)
+          setDone(undefined)
           setRestoring(restorable)
         }
       : undefined
@@ -152,11 +162,13 @@ export function PersonHistoryPage() {
     )
   }
 
+  // Someone deleted, by their latest copy; no one once an owner has removed them all.
+  const copied = changes.map(versionIn).find((copy) => copy !== undefined)
   let name: string | undefined
   if (now) {
     name = now.name || NO_NAME
   } else if (latest) {
-    name = `${copiedPersonName(versionIn(latest)?.names)} (deleted)`
+    name = copied ? `${copiedPersonName(copied.names)} (deleted)` : GONE
   }
 
   return (
@@ -184,7 +196,8 @@ export function PersonHistoryPage() {
         </>
       ) : (
         <>
-          {restored && <Status>The earlier version is now the current one.</Status>}
+          {done === 'restored' && <Status>The earlier version is now the current one.</Status>}
+          {done === 'removed' && <Status>The history has been removed.</Status>}
           {waiting && <Loading>The latest change is still being saved…</Loading>}
           {behind && gaveUp && (
             <p className="text-quiet">
@@ -246,15 +259,31 @@ export function PersonHistoryPage() {
           )}
         </>
       )}
+      {/* Copies are removed all at once, so while the latest is there, there's some to remove. */}
+      {tree.role === 'owner' && latest && !latest.removed && (
+        <RemoveHistory
+          type="person"
+          id={personId}
+          name={now ? now.name || NO_NAME : copiedPersonName(copied?.names)}
+          inTree={now !== undefined}
+          onRemoved={() => {
+            setDone('removed')
+          }}
+        />
+      )}
       {restoring && (
         <RestoreDialog
           version={restoring}
-          name={now ? now.name || NO_NAME : copiedPersonName(versionIn(latest)?.names)}
+          name={now ? now.name || NO_NAME : copiedPersonName(copied?.names)}
           from={from}
-          deletedBy={latest && !latest.after ? latest.entry.entryId : undefined}
+          deletedBy={
+            latest?.before && recordIn(latest, personId)?.action === 'delete'
+              ? latest.entry.entryId
+              : undefined
+          }
           onRestored={() => {
             setRestoring(undefined)
-            setRestored(true)
+            setDone('restored')
             setGaveUp(false)
           }}
           onClose={() => {
@@ -306,7 +335,9 @@ function Change({
       <p className="text-ink">
         <Summary treeId={tree.treeId} parts={entrySummary(entry, graph)} />
       </p>
-      {lines.length === 0 ? (
+      {change.removed ? (
+        <p className="text-quiet">{REMOVED}</p>
+      ) : lines.length === 0 ? (
         <p className="text-quiet">Nothing shown here changed.</p>
       ) : (
         <ul className="flex list-disc flex-col gap-1 pl-5 text-ink">

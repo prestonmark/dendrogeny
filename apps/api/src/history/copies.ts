@@ -68,7 +68,28 @@ const storedCopiesSchema = z.object({
 export interface ReadCopy {
   before?: Record<string, unknown>
   after?: Record<string, unknown>
+  /** An owner removed them, so there's neither (#211). */
+  removed?: true
   bytes: number
+}
+
+/**
+ * The item left in place of a record's copies once they're removed (#211): that the entry
+ * changed the record, and nothing of what it held.
+ */
+export function removedCopyItem(
+  treeId: string,
+  entryId: string,
+  key: CopyKey,
+): Record<string, unknown> {
+  return {
+    PK: `HIST#${treeId}`,
+    SK: copySortKey(key, entryId),
+    entryId,
+    type: key.type,
+    id: key.id,
+    removed: true,
+  }
 }
 
 function recordFrom(key: CopyKey, copy: StoredCopy): Record<string, unknown> {
@@ -82,6 +103,7 @@ function recordFrom(key: CopyKey, copy: StoredCopy): Record<string, unknown> {
 /** Reads a record's copy items under one entry, in any order; undefined for none. */
 export function readCopy(key: CopyKey, items: Record<string, unknown>[]): ReadCopy | undefined {
   if (items.length === 0) return undefined
+  if (items.some((item) => item.removed === true)) return { removed: true, bytes: 0 }
   const copies: StoredCopies = {}
   for (const item of items) {
     const bytes = item.copy
