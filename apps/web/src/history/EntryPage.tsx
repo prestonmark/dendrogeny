@@ -17,6 +17,7 @@ import { useTree } from '../trees/tree-context.tsx'
 import { CARD, LINK } from '../ui.tsx'
 import { copyLines, type NameLookup } from './difference-words.ts'
 import { copiedPersonName, useNameLookup } from './record-lookup.ts'
+import { REMOVED, RemoveHistory } from './RemoveHistory.tsx'
 import { UndoChange } from './UndoChange.tsx'
 import { actorWords, entrySummary, formatWhen, summaryText } from './words.ts'
 
@@ -232,6 +233,8 @@ function RecordChanges({
             </>
           )}
         </p>
+      ) : copy.unavailable === 'removed' ? (
+        <p className="text-quiet">{REMOVED}</p>
       ) : saving ? (
         <Loading>Details are still being saved…</Loading>
       ) : (
@@ -270,6 +273,20 @@ function RecordChanges({
         )}
       </h2>
       {body}
+      {/* A person's is on their history page; families and sources have none (#211). */}
+      {tree.role === 'owner' && copy.type !== 'person' && !('unavailable' in copy) && (
+        <RemoveHistory
+          type={copy.type}
+          id={copy.id}
+          name={`this ${copy.type}`}
+          label={`Remove this history: ${title.text}`}
+          inTree={
+            copy.type === 'family'
+              ? graph.families.some((family) => family.id === copy.id)
+              : !deleted
+          }
+        />
+      )}
     </section>
   )
 }

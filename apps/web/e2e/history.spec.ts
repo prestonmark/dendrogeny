@@ -201,3 +201,37 @@ test('a viewer is not offered undo or restore', async ({ page, browser }) => {
   await expect(viewer.getByRole('button', { name: 'Undo this change' })).toHaveCount(0)
   await viewer.context().close()
 })
+
+test("an owner removes a person's history, and its details are gone for everyone", async ({
+  page,
+  browser,
+}) => {
+  await changeBirthDate(page)
+  await (await openMore(page)).getByRole('link', { name: 'History' }).click()
+  await expect(historyItems(page).first()).toContainText(BIRTH_LINE, { timeout: 10_000 })
+  await expect(page.getByRole('button', { name: 'Remove this history' })).toHaveCount(0)
+
+  const owner = await (await browser.newContext()).newPage()
+  await signInAs(owner, 'owner')
+  await owner.goto(page.url())
+  await owner.getByRole('button', { name: 'Remove this history' }).click()
+  const dialog = owner.getByRole('dialog', { name: 'Remove this history?' })
+  await expect(dialog).toBeVisible()
+  await expectAccessible(owner)
+  await dialog.getByRole('button', { name: 'Remove this history' }).click()
+  await expect(owner.getByText('The history has been removed.')).toBeVisible()
+  await expect(historyItems(owner)).toHaveCount(1)
+  await expect(historyItems(owner)).toContainText('These details were removed from the history.')
+  await expectAccessible(owner)
+  await owner.context().close()
+
+  await test.step('the editor sees the change without its details, and who removed them', async () => {
+    await page.reload()
+    await expect(historyItems(page).first()).toContainText('These details were removed')
+    await expect(page.getByText(BIRTH_LINE)).toHaveCount(0)
+    await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Recent changes' }).click()
+    await expect(
+      page.getByRole('list', { name: 'Recent changes' }).getByRole('listitem').first(),
+    ).toContainText('Removed the history of Silas Quillfeather')
+  })
+})

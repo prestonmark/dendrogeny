@@ -61,6 +61,15 @@ In the commands below, `ENV` is `dev` or `prod`, and `TIME` is a moment just bef
 
    Note the `BackupArn`. Wait until `aws dynamodb describe-backup --backup-arn <arn> --region us-east-2` shows `AVAILABLE`.
 
+   Also list the history owners have removed, and when (ADR 0014), while the damaged table is still there. Keep those after `TIME`. It gives IDs only:
+
+   ```sh
+   aws dynamodb scan --table-name dendrogeny-$ENV-main --region us-east-2 \
+     --filter-expression '#kind = :removed' --projection-expression 'PK, #at, #record' \
+     --expression-attribute-names '{"#kind": "kind", "#at": "at", "#record": "record"}' \
+     --expression-attribute-values '{":removed": {"S": "history_removed"}}'
+   ```
+
 4. **Delete the damaged table.** In prod, turn its deletion protection off first. Its own point-in-time history is kept for 35 days as a system backup, if this goes wrong.
 
    ```sh
@@ -106,6 +115,8 @@ In the commands below, `ENV` is `dev` or `prod`, and `TIME` is a moment just bef
    ```
 
 Anything members changed between `TIME` and step 1 is lost. Tell them what to add again.
+
+History an owner removed after `TIME` is back too. Ask an owner of each tree listed in step 3 to remove it again.
 
 ### Pointing the stack at the copy instead
 

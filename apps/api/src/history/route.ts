@@ -19,6 +19,7 @@ import type { AuthEnv, createAuth } from '../auth/middleware.ts'
 import type { MembershipRepository } from '../members/repository.ts'
 import type { NameRepository } from '../names/repository.ts'
 import { InvalidCursorError } from '../paging.ts'
+import type { RecordRepository } from '../records/repository.ts'
 import type { HistoryRepository, StoredHistoryEntry } from './repository.ts'
 
 /**
@@ -38,6 +39,8 @@ const COLLECTIONS: Record<RecordType, string> = {
 }
 
 export interface HistoryRouteDependencies {
+  /** Read only to tell whether a record is this tree's. */
+  records: Pick<RecordRepository, 'get'>
   history: HistoryRepository
   memberships: MembershipRepository
   names: NameRepository
@@ -50,7 +53,7 @@ export interface HistoryRouteDependencies {
  * no longer a member shows as a former member.
  */
 export function historyRoutes(
-  { history, memberships, names }: HistoryRouteDependencies,
+  { records, history, memberships, names }: HistoryRouteDependencies,
   auth: ReturnType<typeof createAuth>,
 ) {
   const routes = new Hono<AuthEnv>()
@@ -168,6 +171,8 @@ export function historyRoutes(
           copies.push({ type, id, unavailable: 'too_large' })
         } else if (!copy) {
           copies.push({ type, id, unavailable: 'not_kept' })
+        } else if (copy.removed) {
+          copies.push({ type, id, unavailable: 'removed' })
         } else {
           bytes += copy.bytes
           copies.push({
@@ -221,6 +226,7 @@ export function historyRoutes(
         const changes = page.copies.flatMap(({ entryId, copy }): RecordChange[] => {
           const entry = byId.get(entryId)
           if (!entry) return []
+          if (copy.removed) return [{ entry, removed: true }]
           return [
             {
               entry,
@@ -234,6 +240,35 @@ export function historyRoutes(
           ...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
         }
         return c.json(body)
+      },
+    )
+
+    // Removes what the history kept of one record, for a request to remove someone's details
+    // (#211). The record itself, if it's still in the tree, doesn't change.
+    routes.delete(
+      `/trees/:treeId/${collection}/:id/history`,
+      auth.requireRole('owner'),
+      async (c) => {
+        const id = c.req.param('id')
+        if (!recordIdSchema.safeParse(id).success) {
+          return c.json(
+            { error: 'invalid_request', issues: [{ path: ['id'], code: 'invalid_format' }] },
+            400,
+          )
+        }
+        const treeId = c.req.param('treeId')
+        const key = { type, id }
+        // In the tree now, or in its history: another tree's record is neither.
+        const known =
+          (await records.get(treeId, type, id)) !== undefined ||
+          (await history.listCopies(treeId, key, { limit: 1, maxBytes: 0 })).copies.length > 0
+        if (!known) return c.json({ error: 'not_found' }, 404)
+
+        const outcome = await history.removeCopies(treeId, key, { userId: c.var.userId })
+        if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
+        if (outcome === 'import_running') return c.json({ error: 'import_in_progress' }, 409)
+        if (outcome === 'clear_running') return c.json({ error: 'clear_in_progress' }, 409)
+        return c.body(null, 204)
       },
     )
   }

@@ -7,7 +7,8 @@ import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { LINK } from '../ui.tsx'
-import { MissingRecords, PutBackDialog } from './PutBackDialog.tsx'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { MissingRecords } from './MissingRecords.tsx'
 
 /** A version of a person to restore, and the entry that holds it. */
 export interface PersonVersion {
@@ -61,7 +62,7 @@ export function RestoreDialog({
   })
 
   return (
-    <PutBackDialog
+    <ConfirmDialog
       title="Restore this version?"
       confirm="Restore this version"
       pending="Restoring…"
@@ -99,7 +100,7 @@ export function RestoreDialog({
         </p>
       )}
       <p>This is recorded in the history, so you can undo it.</p>
-    </PutBackDialog>
+    </ConfirmDialog>
   )
 }
 

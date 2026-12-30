@@ -148,6 +148,13 @@ export function HelpPage() {
           Everyone in the tree can see its history, including the name you chose for yourself.
           It&apos;s kept for as long as the tree is, even after the tree is cleared.
         </p>
+        <p>
+          If someone asks for their details to be removed, an owner can also remove them from the
+          history: open the person&apos;s History and choose Remove this history. Delete the person
+          first, or the deletion will keep a copy of them. Families and sources have the same button
+          on the page of a change to them. The history still shows who made each change, and when,
+          but those changes can no longer be undone.
+        </p>
       </Section>
 
       <Section title="Downloading a copy">

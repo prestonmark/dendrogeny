@@ -48,7 +48,7 @@ export function PrivacyPolicy({
           <li>
             A history of each tree: who changed which records, when, and what they held before and
             after. It&apos;s kept as long as the tree is, even if it&apos;s cleared, and deleted
-            with it.
+            with it. An owner can remove what it holds about a person, family or source.
           </li>
         </ul>
       </Section>

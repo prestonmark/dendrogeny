@@ -201,3 +201,26 @@ describe('an edit that put something back', () => {
     }
   })
 })
+
+// Removing one record's history (#211).
+
+describe("a record's history removed", () => {
+  it('reads the entry recording it, with the record type and ID only', () => {
+    const entry = {
+      entryId: ENTRY,
+      at: '2026-12-30T10:00:00.000Z',
+      by: { kind: 'member' },
+      kind: 'history_removed',
+      record: { type: 'person', id: PERSON },
+    }
+    expect(historyEntrySchema.parse(entry)).toEqual(entry)
+    expect(historyEntrySchema.safeParse({ ...entry, record: { id: PERSON } }).success).toBe(false)
+  })
+
+  it('says a copy was removed, in its entry and in the record’s own history', () => {
+    const copy = { type: 'person', id: PERSON, unavailable: 'removed' }
+    expect(historyEntryDetailSchema.parse({ ...edit(), copies: [copy] }).copies).toEqual([copy])
+    const page = { changes: [{ entry: edit(), removed: true }] }
+    expect(recordHistoryPageSchema.parse(page)).toEqual(page)
+  })
+})

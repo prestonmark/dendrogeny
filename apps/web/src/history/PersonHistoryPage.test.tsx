@@ -449,3 +449,127 @@ describe('restoring a version', () => {
     expect(screen.queryByText('The latest change is still being saved…')).toBeNull()
   })
 })
+
+// Removing a person's history (#211).
+
+describe('removing the history', () => {
+  const as = (role: 'owner' | 'editor'): Partial<Api> => ({
+    fetchMe: inTurn<Me>({
+      userId: 'user-1',
+      trees: [{ treeId: TREE, name: 'Larkspur Family', role }],
+    }),
+  })
+  const REMOVE = { name: 'Remove this history' }
+  const removed = (change: RecordChange): RecordChange => ({ entry: change.entry, removed: true })
+  const DELETED: RecordChange = {
+    entry: entry(4, AT_2, [{ type: 'person', id: GONE, action: 'delete', version: 2 }]),
+    before: bram(),
+  }
+
+  function confirm() {
+    const dialog = screen.getByRole('dialog', { name: 'Remove this history?' })
+    fireEvent.click(within(dialog).getByRole('button', REMOVE))
+    return dialog
+  }
+
+  it('asks an owner first, saying what goes and what stays, then shows each change without details', async () => {
+    const api = historyApi([], {
+      ...as('owner'),
+      fetchPersonHistory: inTurn<RecordHistoryPage>(
+        { changes: [EDITED, ADDED] },
+        { changes: [removed(EDITED), removed(ADDED)] },
+      ),
+      removeRecordHistory: () => Promise.resolve(),
+    })
+    renderApp(pageOf(PARENT_A), api)
+    fireEvent.click(await screen.findByRole('button', REMOVE))
+    expect(api.removeRecordHistory).not.toHaveBeenCalled()
+    const dialog = confirm()
+    expect(dialog.textContent).toContain("This can't be undone.")
+    expect(dialog.textContent).toContain('Their details in the tree stay as they are.')
+
+    expect(await screen.findByText('The history has been removed.')).toBeDefined()
+    expect(api.removeRecordHistory).toHaveBeenCalledWith(TOKEN, TREE, 'person', PARENT_A)
+    const items = await listed()
+    expect(items).toHaveLength(2)
+    for (const item of items) {
+      expect(item.textContent).toContain('These details were removed from the history.')
+      expect(within(item).queryByRole('button', { name: /^Restore/ })).toBeNull()
+    }
+    expect(items[0]?.textContent).toContain('Fern L.')
+    // Nothing is left to remove, and no copy is still on its way.
+    expect(screen.queryByRole('button', REMOVE)).toBeNull()
+    expect(screen.queryByText('The latest change is still being saved…')).toBeNull()
+  })
+
+  it('is not offered to editors, nor changed by cancelling', async () => {
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [EDITED, ADDED] }], as('editor')))
+    await listed()
+    expect(screen.queryByRole('button', REMOVE)).toBeNull()
+    cleanup()
+
+    const api = historyApi([{ changes: [EDITED, ADDED] }], as('owner'))
+    renderApp(pageOf(PARENT_A), api)
+    fireEvent.click(await screen.findByRole('button', REMOVE))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.removeRecordHistory).not.toHaveBeenCalled()
+  })
+
+  it('no longer names someone deleted once their history is removed', async () => {
+    const api = historyApi([], {
+      ...as('owner'),
+      fetchPersonHistory: inTurn<RecordHistoryPage>(
+        { changes: [DELETED] },
+        { changes: [removed(DELETED)] },
+      ),
+      removeRecordHistory: () => Promise.resolve(),
+    })
+    renderApp(pageOf(GONE), api)
+    await screen.findByRole('heading', { level: 1, name: 'History of Bram Larkspur (deleted)' })
+    fireEvent.click(await screen.findByRole('button', REMOVE))
+    // There are no details left in the tree to mention.
+    expect(confirm().textContent).not.toContain('in the tree stay')
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'History of someone no longer in the tree',
+      }),
+    ).toBeDefined()
+    expect(screen.queryByText(/Bram/)).toBeNull()
+  })
+
+  it('offers it again, and restoring, for changes made after a removal', async () => {
+    renderApp(
+      pageOf(PARENT_A),
+      historyApi([{ changes: [EDITED, removed(ADDED)] }], as('owner'), ivy({ version: 3 })),
+    )
+    expect(await screen.findByRole('button', REMOVE)).toBeDefined()
+    const [edited, added] = await listed()
+    if (!edited || !added) throw new Error('expected two changes')
+    expect(within(edited).getByRole('button', { name: /^Restore/ })).toBeDefined()
+    expect(within(added).queryByRole('button', { name: /^Restore/ })).toBeNull()
+  })
+
+  it('explains when it could not be removed', async () => {
+    for (const [error, words] of [
+      [
+        new ApiError(409, 'busy', 'clear_in_progress'),
+        'The tree is being cleared. Try again when it has finished.',
+      ],
+      [new ApiError(403, 'forbidden'), 'Only an owner can remove history from this tree.'],
+      [new ApiError(500, 'down'), "We couldn't remove all of this history. Please try again."],
+    ] as const) {
+      renderApp(
+        pageOf(PARENT_A),
+        historyApi([{ changes: [EDITED, ADDED] }], {
+          ...as('owner'),
+          removeRecordHistory: () => Promise.reject(error),
+        }),
+      )
+      fireEvent.click(await screen.findByRole('button', REMOVE))
+      expect((await within(confirm()).findByRole('alert')).textContent).toBe(words)
+      cleanup()
+    }
+  })
+})

@@ -12,9 +12,9 @@ type AnyRecord = Person | Family | Source
 
 /**
  * Why a change can't be undone: it changed no records, the history lacks some of its copies,
- * they're too large to read together, or it needs more changes than one request holds.
+ * some were removed, they're too large to read together, or it needs more changes than one request holds.
  */
-export type UndoRefusal = 'summary' | 'not_kept' | 'too_large' | 'too_many'
+export type UndoRefusal = 'summary' | 'not_kept' | 'removed' | 'too_large' | 'too_many'
 
 export type Undo = { ok: true; request: ChangesRequest } | { ok: false; reason: UndoRefusal }
 
