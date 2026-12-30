@@ -138,7 +138,7 @@ Done when the person page is easier to read and use, the header's menus are sort
 - [x] Display name on your account (#171)
 - [x] Header: profile, Tree and Admin menus (#172)
 - [x] Public About page (#179)
-- [ ] Style the Cognito sign-in pages to match the app (#180)
+- [x] Style the Cognito sign-in pages to match the app (#180)
 - [ ] Illustrations for sign-in, empty pages, Page not found and help (#181)
 
 **Likely next:** photos and documents, then change history and suggested edits from relatives.

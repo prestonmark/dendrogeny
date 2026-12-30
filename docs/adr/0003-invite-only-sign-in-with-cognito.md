@@ -39,3 +39,13 @@ Sign-in was checked by hand on a phone and a computer, in dev and prod: emailed 
 ## Updated for Milestone 5 (2026-12-27)
 
 ADR 0012 moves invitations into the API as planned here: the API creates the Cognito user and the membership, and sends its own email through SES. It adds a site-wide admin role, a Cognito group that only a script can grant, which never opens a tree's family data. Removing someone from their last tree, or someone deleting their own account, deletes their Cognito user.
+
+## Sign-in page branding (2026-12-30, #180)
+
+Managed login's branding (`aws_cognito_managed_login_branding` in `infra/modules/auth`) now gives the sign-in pages the app's look, from `infra/modules/auth/branding/`: a settings file and the oak as the form logo and favicon.
+
+- **What branding can change:** colours for every part in light and dark mode, following the device as the app does; logos, favicons and background pictures; corner rounding; where the form sits; and whether the header, footer, Cognito's pictures and the language selector show. Colours are `RRGGBBAA`, so the app's half-tones, such as the main button's hover at 90%, carry over.
+- **What it can't change:** fonts, so Cognito's own font stays; the wording on the pages; links, so the pages can't point to Help or Privacy; and the address, which stays `auth.<domain>`. Anything more would mean a self-built sign-in page, which this ADR rules out.
+- **Kept in step by a test.** `branding.test.ts` fails on any colour outside the app's palette for its mode, so a change to `apps/web/src/index.css` or a leftover Cognito colour is caught. It also checks that the logo and favicons are the app's oak drawings. Cognito's email and passkey pictures are switched off, since they're drawn in its own blue.
+- The settings started from Cognito's full defaults, read from dev, so every setting is written out rather than left to Cognito.
+- **Changing a picture replaces the style.** The AWS provider can't update assets in place, so Terraform deletes the style and creates it again, and the sign-in pages are unstyled for a moment. Prod's deploy refuses replacements, so a change to a picture needs the deploy started by hand with **allow-destroy**. Colour changes update in place. Corner sizes are whole numbers, as Cognito stores them; `22.0` would show as a change in every plan.
