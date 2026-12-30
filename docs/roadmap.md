@@ -10,7 +10,7 @@ Each milestone ends with something working and is delivered as small pull reques
 - One tree, with every record and permission tied to a tree ID so more trees can be added later.
 - Signed-in relatives see everything in the tree. Nothing is visible without signing in.
 
-**Not in the first release:** photo and document uploads, merging an import into existing data, duplicate detection, sign-up for new trees, change history, maps, DNA.
+**Not in the first release:** photo and document uploads, merging an import into existing data, duplicate detection, sign-up for new trees, change history, maps, DNA. Milestone 8 adds merging, duplicates and history.
 
 ## Milestones
 
@@ -141,4 +141,28 @@ Done when the person page is easier to read and use, the header's menus are sort
 - [x] Style the Cognito sign-in pages to match the app (#180)
 - [x] Illustrations for sign-in, empty pages, Page not found and help (#181)
 
-**Likely next:** photos and documents, then change history and suggested edits from relatives.
+### 8. Data management
+
+Done when every member can download the tree, the app records who changed what and can put it back, members can clone a tree, duplicate people can be found and merged, and a GEDCOM file can be imported into a tree that already has people, merging the records that match after the owner has reviewed them. The design is in ADR 0014.
+
+- [x] Data management, ADR 0014 (#192)
+- [ ] Download the tree for every member (#193)
+- [ ] Permanent record IDs in GEDCOM files (#194)
+- [ ] Record who changed what, and when (#195)
+- [ ] Keep the old and new copy of each changed record (#196)
+- [ ] History pages: recent changes and a person's history (#197)
+- [ ] Undo a change or restore an earlier version (#198)
+- [ ] Clone a tree (#199)
+- [ ] Find likely duplicate people (#200)
+- [ ] Merge two people, and a Possible duplicates page (#201)
+- [ ] Import into a tree with data: matching and merging (#202)
+- [ ] Review a merged import before applying it (#203)
+
+**Likely next:**
+
+- editing sources and citations;
+- a data check for impossible facts, such as a birth after a death;
+- download options: leave out living people, or download one branch;
+- a places list that renames a place everywhere;
+- photos and documents;
+- suggested edits from relatives.
