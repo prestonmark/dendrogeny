@@ -1,6 +1,8 @@
 import type { Me, Role } from '@dendrogeny/domain'
 import { Link, Navigate, useLocation } from '@tanstack/react-router'
-import { LINK, Status } from '../ui.tsx'
+import { Loading } from '../brand/Loading.tsx'
+import { AcornMark } from '../brand/Marks.tsx'
+import { LINK } from '../ui.tsx'
 import { SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useMe } from '../shell/queries.ts'
@@ -46,13 +48,14 @@ export function TreeListPage() {
           You&apos;ve left {left}.
         </p>
       )}
-      {me.isPending && <Status>Loading your trees…</Status>}
+      {me.isPending && <Loading>Loading your trees…</Loading>}
       {me.isError && (
         <LoadError error={me.error} what="your trees" onRetry={() => void me.refetch()} />
       )}
       {me.data && <TreeList me={me.data} />}
       {ownsATree && (
-        <Link to="/trees/new" className={`self-start ${LINK}`}>
+        <Link to="/trees/new" className={`inline-flex items-center gap-2 self-start ${LINK}`}>
+          <AcornMark size={20} className="shrink-0" />
           Create a tree
         </Link>
       )}

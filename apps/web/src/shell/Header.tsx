@@ -1,6 +1,7 @@
 import type { TreeSummary } from '@dendrogeny/domain'
 import { Link } from '@tanstack/react-router'
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { AcornMark, OakMark } from '../brand/Marks.tsx'
 import { LeaveDialog } from '../members/LeaveTree.tsx'
 import { Footer } from './SignInGate.tsx'
 import { useMe } from './queries.ts'
@@ -8,6 +9,20 @@ import { useServices, useSession } from './services.tsx'
 
 const menuItem =
   'block min-h-11 w-full rounded-xl px-4 py-3 text-left font-medium text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-focus'
+
+/** The classes for the link at the start of the header, which holds the oak and a name. */
+export const BRAND_LINK =
+  'inline-flex max-w-full items-center gap-2 rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header'
+
+/** The oak, then the tree's or the site's name, inside the header's home link (#178). */
+export function BrandName({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <OakMark size={28} className="shrink-0 text-mark-on-header" />
+      <span className="truncate">{children}</span>
+    </>
+  )
+}
 
 /** The bar along the top: what you're looking at, a place for search, and the menu. */
 export function Header({
@@ -25,7 +40,7 @@ export function Header({
   return (
     <header className="sticky top-0 z-10 bg-header text-on-header">
       <div className="flex items-center gap-2 px-4 py-2 sm:px-6">
-        <div className="min-w-0 flex-1 truncate text-lg font-semibold">{brand}</div>
+        <div className="min-w-0 flex-1 text-lg font-semibold">{brand}</div>
         {children}
         <Menu tree={tree} />
       </div>
@@ -111,7 +126,12 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
             )}
             {ownsATree && (
               <li>
-                <Link to="/trees/new" onClick={close} className={menuItem}>
+                <Link
+                  to="/trees/new"
+                  onClick={close}
+                  className={`flex items-center gap-2 ${menuItem}`}
+                >
+                  <AcornMark size={18} className="shrink-0 text-accent" />
                   Create a tree
                 </Link>
               </li>
@@ -200,11 +220,8 @@ export function SitePage({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col">
       <Header
         brand={
-          <Link
-            to="/"
-            className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header"
-          >
-            {siteName}
+          <Link to="/" className={BRAND_LINK}>
+            <BrandName>{siteName}</BrandName>
           </Link>
         }
       />

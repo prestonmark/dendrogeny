@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api.ts'
+import { AcornMark } from '../brand/Marks.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Alert, PILL, SESSION_ENDED } from '../ui.tsx'
@@ -211,8 +212,9 @@ export function PersonActions({ personId }: { personId: string }) {
               to="/trees/$treeId/people/new"
               params={{ treeId }}
               search={{ of: personId, as: kind }}
-              className={PILL}
+              className={`gap-2 ${PILL}`}
             >
+              <AcornMark size={18} className="shrink-0 text-accent" />
               {ADD_LABELS[kind]}
             </Link>
           ))}

@@ -2,11 +2,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { Me } from '@dendrogeny/domain'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
+import { Loading } from '../brand/Loading.tsx'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { graphKey, meKey, useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { Status } from '../ui.tsx'
 
 // Only owners use it, so other members never download it (ADR 0010).
 const ManageTree = lazy(() => import('./ManageTree.tsx'))
@@ -40,7 +40,7 @@ export function ManagePage() {
     )
   }
   return (
-    <Suspense fallback={<Status>Loading…</Status>}>
+    <Suspense fallback={<Loading>Loading…</Loading>}>
       <ManageTree
         api={api}
         accessToken={user.accessToken}

@@ -1,8 +1,8 @@
 import { Outlet } from '@tanstack/react-router'
+import { Loading } from '../brand/Loading.tsx'
 import { SitePage } from '../shell/Header.tsx'
 import { NotFound } from '../shell/NotFound.tsx'
 import { useMe } from '../shell/queries.ts'
-import { Status } from '../ui.tsx'
 
 /**
  * Lets only the site's admin into the admin pages (#125). Anyone else sees "Page not found",
@@ -15,7 +15,7 @@ export function AdminGate() {
   if (me.isPending) {
     return (
       <SitePage>
-        <Status>Loading…</Status>
+        <Loading>Loading…</Loading>
       </SitePage>
     )
   }

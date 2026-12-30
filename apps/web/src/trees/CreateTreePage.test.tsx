@@ -98,6 +98,17 @@ describe('where it is offered', () => {
     )
   })
 
+  it('has an acorn beside the words, hidden from screen readers (#178)', async () => {
+    renderAt('/', treesApi([OWNED, VIEWED]))
+    await screen.findByRole('heading', { level: 1, name: 'Your family trees' })
+    const onPage = await screen.findByRole('link', { name: 'Create a tree' })
+    const inMenu = within(await openMenu()).getByRole('link', { name: 'Create a tree' })
+    for (const link of [onPage, inMenu]) {
+      expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+      expect(link.textContent).toBe('Create a tree')
+    }
+  })
+
   it('is offered to no one who owns no tree', async () => {
     renderAt('/', treesApi([VIEWED, { ...VIEWED, treeId: 'tree-c', role: 'editor' }]))
     await screen.findByRole('heading', { level: 1, name: 'Your family trees' })

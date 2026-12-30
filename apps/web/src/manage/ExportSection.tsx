@@ -1,7 +1,8 @@
 import type { ExportResponse } from '@dendrogeny/domain'
 import { useState } from 'react'
 import { ApiError, type Api } from '../api.ts'
-import { Alert, Button, SESSION_ENDED, Status } from '../ui.tsx'
+import { LongWait } from '../brand/Loading.tsx'
+import { Alert, Button, SESSION_ENDED } from '../ui.tsx'
 import { useAlive } from './useAlive.ts'
 
 type State =
@@ -55,7 +56,7 @@ export function ExportSection({
         A GEDCOM 5.5.1 file with everyone in the tree, for other genealogy programs or as a backup.
       </p>
       {state.kind === 'preparing' ? (
-        <Status>Preparing the file…</Status>
+        <LongWait>Preparing the file…</LongWait>
       ) : (
         <Button onClick={() => void prepare()}>Download GEDCOM</Button>
       )}

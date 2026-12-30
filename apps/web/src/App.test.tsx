@@ -338,6 +338,14 @@ describe('the list of trees', () => {
     expect(document.title).toBe(`Your trees · ${SITE}`)
   })
 
+  it('shows the oak beside the site name in the header, linking home (#178)', async () => {
+    renderApp()
+    await pageHeading('Your family trees')
+    const link = within(screen.getByRole('banner')).getByRole('link', { name: SITE })
+    expect(link.getAttribute('href')).toBe('/')
+    expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
   it('goes straight to the tree when there is only one, replacing the address', async () => {
     const { api, history } = renderApp({ api: treeApi({ me: [ONE_TREE] }) })
     await pageHeading('Family tree')
@@ -379,6 +387,15 @@ describe("a tree's header and menu", () => {
     expect(within(banner).getByRole('link', { name: 'Ash Family' }).getAttribute('href')).toBe(
       '/trees/tree-a',
     )
+  })
+
+  it('shows the oak beside the name, inside the same link, hidden from screen readers (#178)', async () => {
+    renderApp({ path: `/trees/tree-a/people/${CHILD}` })
+    await pageHeading('Wren Larkspur')
+    const link = within(screen.getByRole('banner')).getByRole('link', { name: 'Ash Family' })
+    const oak = link.querySelector('svg')
+    expect(oak?.getAttribute('aria-hidden')).toBe('true')
+    expect(link.textContent).toBe('Ash Family')
   })
 
   it('offers an owner their trees, Manage, a passkey and signing out', async () => {
@@ -437,7 +454,10 @@ describe("a tree's header and menu", () => {
 describe("loading a tree's graph", () => {
   it('says the tree is loading', async () => {
     renderApp({ path: '/trees/tree-a', api: treeApi({ fetchGraph: () => pending() }) })
-    expect((await screen.findByText('Loading the tree…')).getAttribute('role')).toBe('status')
+    const status = await screen.findByText('Loading the tree…')
+    expect(status.getAttribute('role')).toBe('status')
+    // The rocking acorn (#178).
+    expect(status.querySelector('svg')?.getAttribute('data-wait')).toBe('short')
   })
 
   it('loads it once and shares it between pages', async () => {

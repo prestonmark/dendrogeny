@@ -192,6 +192,16 @@ describe('on the person page', () => {
     ])
   })
 
+  it('puts an acorn beside each, hidden from screen readers (#178)', async () => {
+    renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi('editor'))
+    const group = await screen.findByRole('group', { name: 'Add a relative' })
+    const links = within(group).getAllByRole('link')
+    expect(links).toHaveLength(4)
+    for (const link of links) {
+      expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    }
+  })
+
   it('offers a viewer none', async () => {
     renderAt(`/trees/${TREE}/people/${HAZEL}`, relativeApi('viewer'))
     await screen.findByRole('link', { name: 'Show in tree' })

@@ -8,6 +8,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react'
+import { Loading } from '../brand/Loading.tsx'
 import { meKey, useMe } from '../shell/queries.ts'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
@@ -85,7 +86,7 @@ function Members({ tree }: { tree: TreeSummary }) {
         members={members.data}
         waiting={
           members.isPending ? (
-            <Status>Loading the members…</Status>
+            <Loading>Loading the members…</Loading>
           ) : (
             <LoadError
               error={members.error}
