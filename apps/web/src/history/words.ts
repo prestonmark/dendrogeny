@@ -43,8 +43,12 @@ export function actorWords(by: HistoryActor): string {
   return by.name ?? by.email ?? 'A member'
 }
 
-/** A member an entry names, within a sentence: "you", their name, or "a former member". */
-export function memberWords(member: HistoryMember): string {
+/**
+ * A member an entry names, or who made it, within a sentence: "you", their name, "a former
+ * member" or "the site admin".
+ */
+export function memberWords(member: HistoryMember | HistoryActor): string {
+  if (member.kind === 'admin') return 'the site admin'
   if (member.kind === 'former') return 'a former member'
   if (member.you) return 'you'
   return member.name ?? member.email ?? 'a member'

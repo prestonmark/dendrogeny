@@ -22,6 +22,7 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     fetchClear: vi.fn<Api['fetchClear']>(overrides.fetchClear ?? unused),
     fetchHistory: vi.fn<Api['fetchHistory']>(overrides.fetchHistory ?? unused),
     fetchHistoryEntry: vi.fn<Api['fetchHistoryEntry']>(overrides.fetchHistoryEntry ?? unused),
+    fetchPersonHistory: vi.fn<Api['fetchPersonHistory']>(overrides.fetchPersonHistory ?? unused),
     fetchPerson: vi.fn<Api['fetchPerson']>(overrides.fetchPerson ?? unused),
     fetchFamily: vi.fn<Api['fetchFamily']>(overrides.fetchFamily ?? unused),
     fetchSource: vi.fn<Api['fetchSource']>(overrides.fetchSource ?? unused),

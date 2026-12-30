@@ -1,15 +1,22 @@
 import {
+  familyDifferences,
   formatDate,
+  personDifferences,
+  sourceDifferences,
   type Attribute,
   type Citation,
+  type Family,
   type FamilyDifference,
   type FamilyEvent,
   type GenealogicalDate,
+  type HistoryCopy,
   type ItemDifference,
   type Name,
+  type Person,
   type PersonDifference,
   type PersonEvent,
   type Place,
+  type Source,
   type SourceDifference,
   type SourceRepository,
 } from '@dendrogeny/domain'
@@ -18,7 +25,7 @@ import { NO_NAME } from '../people/relative-words.ts'
 import { GONE } from './words.ts'
 
 /**
- * The entry page's words for each difference between two copies of a record (#197), one
+ * The history's words for each difference between two copies of a record (#197, #214), one
  * line each. Notes are quoted, cut short when long; raw GEDCOM is never shown.
  */
 
@@ -314,4 +321,26 @@ export function sourceDifferenceLines(differences: readonly SourceDifference[]):
         return [valueLine(difference.field, difference.before, difference.after)]
     }
   })
+}
+
+/** The lines for one record's copies: none when they weren't kept or are too large. */
+export function copyLines(copy: HistoryCopy, lookup: NameLookup): string[] {
+  if ('unavailable' in copy) return []
+  // The schema pairs each type with its record; TypeScript can't narrow the union by it.
+  switch (copy.type) {
+    case 'person':
+      return personDifferenceLines(
+        personDifferences(copy.before as Person | undefined, copy.after as Person | undefined),
+        lookup,
+      )
+    case 'family':
+      return familyDifferenceLines(
+        familyDifferences(copy.before as Family | undefined, copy.after as Family | undefined),
+        lookup,
+      )
+    case 'source':
+      return sourceDifferenceLines(
+        sourceDifferences(copy.before as Source | undefined, copy.after as Source | undefined),
+      )
+  }
 }

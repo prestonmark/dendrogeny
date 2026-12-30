@@ -1,32 +1,16 @@
-import {
-  familyDifferences,
-  personDifferences,
-  sourceDifferences,
-  type Family,
-  type HistoryCopy,
-  type HistoryEntryDetail,
-  type Person,
-  type RecordType,
-  type Source,
-  type TreeGraph,
-} from '@dendrogeny/domain'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import type { HistoryCopy, HistoryEntryDetail, RecordType, TreeGraph } from '@dendrogeny/domain'
+import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
-import { useId, useMemo, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { ApiError } from '../api.ts'
-import { fullName } from '../people/person-details.ts'
 import { listOf, NO_NAME } from '../people/relative-words.ts'
 import { Loading } from '../brand/Loading.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { CARD, LINK } from '../ui.tsx'
-import {
-  familyDifferenceLines,
-  personDifferenceLines,
-  sourceDifferenceLines,
-  type NameLookup,
-} from './difference-words.ts'
+import { copyLines, type NameLookup } from './difference-words.ts'
+import { copiedPersonName, useNameLookup } from './record-lookup.ts'
 import { actorWords, entrySummary, formatWhen, summaryText } from './words.ts'
 
 const route = getRouteApi('/_app/trees/$treeId/history/$entryId')
@@ -105,12 +89,6 @@ function BackToChanges({ treeId }: { treeId: string }) {
   )
 }
 
-/** A person's name as a copy has it. */
-function copiedPersonName(names: readonly { given?: string; surname?: string }[] | undefined) {
-  const first = names?.[0]
-  return first ? fullName(first) || NO_NAME : NO_NAME
-}
-
 /** Each record the edit changed, with its differences. */
 function EditDetails({
   detail,
@@ -121,7 +99,7 @@ function EditDetails({
   graph: TreeGraph
   saving: boolean
 }) {
-  const lookup = useLookup(detail, graph)
+  const lookup = useNameLookup(detail.copies, graph)
   const deleted = new Set(
     detail.records.filter((record) => record.action === 'delete').map((record) => record.id),
   )
@@ -141,79 +119,6 @@ function EditDetails({
   )
 }
 
-/**
- * Names of people and titles of sources: people from the tree now, or from the entry's own
- * copies when they've gone; sources from the copies, or read from the tree.
- */
-function useLookup(
-  detail: Extract<HistoryEntryDetail, { kind: 'edit' }>,
-  graph: TreeGraph,
-): NameLookup {
-  const { api } = useServices()
-  const { user } = useSession()
-  const { tree } = useTree()
-  const copied = useMemo(() => {
-    const people = new Map<string, string>()
-    const sources = new Map<string, string>()
-    for (const copy of detail.copies) {
-      if ('unavailable' in copy) continue
-      const record = copy.after ?? copy.before
-      if (copy.type === 'person' && record && 'names' in record) {
-        people.set(copy.id, copiedPersonName(record.names))
-      }
-      if (copy.type === 'source' && record && 'title' in record) sources.set(copy.id, record.title)
-    }
-    return { people, sources }
-  }, [detail])
-  const cited = useMemo(() => {
-    const ids = new Set<string>()
-    for (const copy of detail.copies) {
-      if ('unavailable' in copy) continue
-      for (const record of [copy.before, copy.after]) {
-        if (record) for (const sourceId of citedSources(record)) ids.add(sourceId)
-      }
-    }
-    return [...ids].filter((sourceId) => !copied.sources.has(sourceId))
-  }, [detail, copied])
-  const sources = useQueries({
-    queries: cited.map((sourceId) => ({
-      queryKey: ['source', tree.treeId, sourceId, graph.treeVersion],
-      queryFn: () => api.fetchSource(user.accessToken, tree.treeId, sourceId),
-    })),
-  })
-  const titles = new Map(
-    cited.flatMap((sourceId, index) => {
-      const title = sources[index]?.data?.title
-      return title === undefined ? [] : [[sourceId, title] as const]
-    }),
-  )
-  const names = new Map(graph.people.map((person) => [person.id, person.name]))
-  return {
-    person: (personId) => names.get(personId) ?? copied.people.get(personId),
-    source: (sourceId) => copied.sources.get(sourceId) ?? titles.get(sourceId),
-  }
-}
-
-/** Every source a record cites, on itself or on its names and events. */
-function citedSources(record: object): string[] {
-  const found: string[] = []
-  const visit = (value: unknown) => {
-    if (Array.isArray(value)) {
-      value.forEach(visit)
-    } else if (typeof value === 'object' && value !== null) {
-      const fields = value as Record<string, unknown>
-      if (Array.isArray(fields.citations)) {
-        for (const citation of fields.citations as { sourceId?: unknown }[]) {
-          if (typeof citation.sourceId === 'string') found.push(citation.sourceId)
-        }
-      }
-      for (const key of ['names', 'events', 'attributes']) visit(fields[key])
-    }
-  }
-  visit(record)
-  return found
-}
-
 const GONE_RECORD: Record<RecordType, string> = {
   person: 'A person no longer in the tree',
   family: 'A family no longer in the tree',
@@ -226,14 +131,16 @@ function recordTitle(
   graph: TreeGraph,
   lookup: NameLookup,
   deleted: boolean,
-): { text: string; personLink?: string } {
+): { text: string; link?: 'person' | 'history' } {
   const mark = (text: string) => (deleted ? `${text} (deleted)` : text)
   const record = 'unavailable' in copy ? undefined : (copy.after ?? copy.before)
   switch (copy.type) {
     case 'person': {
       const now = graph.people.find((person) => person.id === copy.id)
-      if (now && !deleted) return { text: now.name || NO_NAME, personLink: copy.id }
-      if (record && 'names' in record) return { text: mark(copiedPersonName(record.names)) }
+      if (now && !deleted) return { text: now.name || NO_NAME, link: 'person' }
+      if (record && 'names' in record) {
+        return { text: mark(copiedPersonName(record.names)), link: 'history' }
+      }
       return { text: GONE_RECORD.person }
     }
     case 'family': {
@@ -253,28 +160,6 @@ function recordTitle(
       const title = record && 'title' in record ? record.title : lookup.source(copy.id)
       return { text: title === undefined ? GONE_RECORD.source : mark(title) }
     }
-  }
-}
-
-/** The lines for one record's copies. */
-function linesOf(copy: HistoryCopy, lookup: NameLookup): string[] {
-  if ('unavailable' in copy) return []
-  // The schema pairs each type with its record; TypeScript can't narrow the union by it.
-  switch (copy.type) {
-    case 'person':
-      return personDifferenceLines(
-        personDifferences(copy.before as Person | undefined, copy.after as Person | undefined),
-        lookup,
-      )
-    case 'family':
-      return familyDifferenceLines(
-        familyDifferences(copy.before as Family | undefined, copy.after as Family | undefined),
-        lookup,
-      )
-    case 'source':
-      return sourceDifferenceLines(
-        sourceDifferences(copy.before as Source | undefined, copy.after as Source | undefined),
-      )
   }
 }
 
@@ -298,14 +183,30 @@ function RecordChanges({
   if ('unavailable' in copy) {
     body =
       copy.unavailable === 'too_large' ? (
-        <p className="text-quiet">This change is too large to show here.</p>
+        <p className="text-quiet">
+          This change is too large to show here.
+          {copy.type === 'person' && (
+            <>
+              {' '}
+              It&apos;s in{' '}
+              <Link
+                to="/trees/$treeId/people/$personId/history"
+                params={{ treeId: tree.treeId, personId: copy.id }}
+                className={LINK}
+              >
+                their history
+              </Link>
+              .
+            </>
+          )}
+        </p>
       ) : saving ? (
         <Loading>Details are still being saved…</Loading>
       ) : (
         <p className="text-quiet">No details of this change were kept.</p>
       )
   } else {
-    const lines = linesOf(copy, lookup)
+    const lines = copyLines(copy, lookup)
     body =
       lines.length === 0 ? (
         <p className="text-quiet">Nothing shown here changed.</p>
@@ -320,12 +221,16 @@ function RecordChanges({
   return (
     <section aria-labelledby={headingId} className={CARD}>
       <h2 id={headingId} className="text-lg font-semibold text-ink">
-        {title.personLink === undefined ? (
+        {title.link === undefined ? (
           title.text
         ) : (
           <Link
-            to="/trees/$treeId/people/$personId"
-            params={{ treeId: tree.treeId, personId: title.personLink }}
+            to={
+              title.link === 'person'
+                ? '/trees/$treeId/people/$personId'
+                : '/trees/$treeId/people/$personId/history'
+            }
+            params={{ treeId: tree.treeId, personId: copy.id }}
             className={LINK}
           >
             {title.text}

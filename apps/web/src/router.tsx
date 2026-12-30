@@ -207,6 +207,16 @@ const familyLinksRoute = createRoute({
   component: lazyRouteComponent(() => import('./people/FamilyLinksPage.tsx'), 'FamilyLinksPage'),
 })
 
+const personHistoryRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/$personId/history',
+  // Loads only when opened (ADR 0010).
+  component: lazyRouteComponent(
+    () => import('./history/PersonHistoryPage.tsx'),
+    'PersonHistoryPage',
+  ),
+})
+
 const relationshipRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'relationship',
@@ -280,6 +290,7 @@ const routeTree = rootRoute.addChildren([
       downloadRoute,
       historyRoute,
       historyEntryRoute,
+      personHistoryRoute,
     ]),
   ]),
 ])

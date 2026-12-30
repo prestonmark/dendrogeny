@@ -1,0 +1,310 @@
+import {
+  parseDate,
+  type GenealogicalDate,
+  type HistoryEditEntry,
+  type Me,
+  type Person,
+  type RecordChange,
+  type RecordHistoryPage,
+} from '@dendrogeny/domain'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, type Api } from '../api.ts'
+import {
+  fakeApi,
+  GRAPH,
+  inTurn,
+  PARENT_A,
+  PARENT_B,
+  pending,
+  TOKEN,
+  TREE,
+} from '../testing/fake-api.ts'
+import { renderApp, stubBrowser } from '../testing/render-app.tsx'
+import { formatWhen } from './words.ts'
+
+// A person's history page (#214): each change to them, newest first, with what changed in their
+// fields. Made-up people only.
+
+beforeEach(stubBrowser)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const GONE = '33333333-3333-4333-8333-333333333399'
+const REGISTER = '88888888-8888-4888-8888-888888888881'
+const pageOf = (personId: string) => `/trees/${TREE}/people/${personId}/history`
+const entryId = (n: number) => `0190a1b2-c3d4-7e5f-8a6b-${String(n).padStart(12, '0')}`
+const AT_1 = '2026-12-28T09:00:00.000Z'
+const AT_2 = '2026-12-30T10:05:00.000Z'
+
+const ME: Me = {
+  userId: 'user-1',
+  trees: [{ treeId: TREE, name: 'Larkspur Family', role: 'viewer' }],
+}
+
+function date(text: string): GenealogicalDate {
+  const parsed = parseDate(text)
+  if (parsed.warning) throw new Error(`"${text}" gave ${parsed.warning}`)
+  return parsed.date
+}
+
+const ivy = (overrides: Partial<Person> = {}): Person => ({
+  id: PARENT_A,
+  sex: 'female',
+  names: [{ given: 'Ivy', surname: 'Larkspur' }],
+  events: [{ type: 'birth', date: date('1850') }],
+  version: 2,
+  ...overrides,
+})
+
+const bram = (overrides: Partial<Person> = {}): Person => ({
+  id: GONE,
+  sex: 'male',
+  names: [{ given: 'Bram', surname: 'Larkspur' }],
+  version: 2,
+  ...overrides,
+})
+
+function entry(
+  n: number,
+  at: string,
+  records: HistoryEditEntry['records'],
+  by: HistoryEditEntry['by'] = { kind: 'member', you: true },
+): HistoryEditEntry {
+  return { entryId: entryId(n), at, kind: 'edit', by, treeVersion: n, records }
+}
+
+/** Ivy added by you, then her birth date and a citation changed by Fern with Rowan's. */
+const ADDED: RecordChange = {
+  entry: entry(1, AT_1, [{ type: 'person', id: PARENT_A, action: 'create', version: 1 }]),
+  after: ivy({ version: 1 }),
+}
+const EDITED: RecordChange = {
+  entry: entry(
+    2,
+    AT_2,
+    [
+      { type: 'person', id: PARENT_A, action: 'update', version: 2 },
+      { type: 'person', id: PARENT_B, action: 'update', version: 5 },
+    ],
+    { kind: 'member', name: 'Fern L.' },
+  ),
+  before: ivy({ version: 1 }),
+  after: ivy({
+    events: [{ type: 'birth', date: date('ABT 1850') }],
+    citations: [{ sourceId: REGISTER, page: 'Folio 3' }],
+  }),
+}
+
+function historyApi(
+  pages: RecordHistoryPage[],
+  overrides: Partial<Api> = {},
+  person: Person = ivy(),
+) {
+  return fakeApi({
+    fetchMe: inTurn(ME),
+    fetchGraph: inTurn(GRAPH),
+    fetchPerson: () => Promise.resolve(person),
+    fetchPersonHistory: (_token, _tree, _person, cursor) =>
+      Promise.resolve(pages[cursor === undefined ? 0 : Number(cursor)] ?? { changes: [] }),
+    fetchSource: (_token, _tree, sourceId) =>
+      sourceId === REGISTER
+        ? Promise.resolve({ id: REGISTER, title: 'Fernsby parish register', version: 1 })
+        : Promise.reject(new ApiError(404, 'not found')),
+    ...overrides,
+  })
+}
+
+async function changeList() {
+  return screen.findByRole('list', { name: 'Changes' })
+}
+
+/** Each change listed, as the list item. */
+async function listed() {
+  return within(await changeList())
+    .getAllByRole('listitem')
+    .filter((item) => item.parentElement?.getAttribute('aria-label') === 'Changes')
+}
+
+describe("a person's history", () => {
+  it('heads the page with their name, and who made the last change and when', async () => {
+    const api = historyApi([{ changes: [EDITED, ADDED] }])
+    renderApp(pageOf(PARENT_A), api)
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'History of Ivy Larkspur' }),
+    ).toBeDefined()
+    expect(await screen.findByText(`Last changed by Fern L. on ${formatWhen(AT_2)}`)).toBeDefined()
+    expect(api.fetchPersonHistory).toHaveBeenCalledWith(TOKEN, TREE, PARENT_A, undefined)
+    expect(document.title).toBe('History · Example Family Tree')
+  })
+
+  it("lists each change newest first, with who, the change's summary, what changed in their fields and a link to the change", async () => {
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [EDITED, ADDED] }]))
+    const [edited, added] = await listed()
+    if (!edited || !added) throw new Error('expected two changes')
+
+    expect(within(edited).getByText('Fern L.')).toBeDefined()
+    expect(edited.textContent).toContain('Edited Ivy Larkspur and Rowan Larkspur')
+    expect(await within(edited).findByText(/Fernsby parish register/)).toBeDefined()
+    expect(
+      within(within(edited).getByRole('list'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Changed Birth: date from 1850 to about 1850',
+      'Added a citation of Fernsby parish register, Folio 3',
+    ])
+    expect(
+      within(edited)
+        .getByRole('link', { name: formatWhen(AT_2) })
+        .getAttribute('href'),
+    ).toBe(`/trees/${TREE}/history/${entryId(2)}`)
+
+    expect(within(added).getByText('You')).toBeDefined()
+    expect(added.textContent).toContain('Added Ivy Larkspur')
+    expect(
+      within(within(added).getByRole('list'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Set sex to female', 'Added the name Ivy Larkspur', 'Added Birth: 1850'])
+  })
+
+  it('links back to their page', async () => {
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [EDITED] }]))
+    await changeList()
+    expect(screen.getByRole('link', { name: 'Back to Ivy Larkspur' }).getAttribute('href')).toBe(
+      `/trees/${TREE}/people/${PARENT_A}`,
+    )
+  })
+
+  it('loads more with Show more, until there are no more', async () => {
+    const api = historyApi([{ changes: [EDITED], nextCursor: '1' }, { changes: [ADDED] }])
+    renderApp(pageOf(PARENT_A), api)
+    expect(await listed()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(async () => {
+      expect(await listed()).toHaveLength(2)
+    })
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(api.fetchPersonHistory.mock.calls.map(([, , , cursor]) => cursor)).toEqual([
+      undefined,
+      '1',
+    ])
+  })
+
+  it('says so while loading, and when no change to them has been recorded', async () => {
+    renderApp(pageOf(PARENT_A), historyApi([], { fetchPersonHistory: () => pending() }))
+    expect(await screen.findByText('Loading the history…')).toBeDefined()
+    cleanup()
+
+    // Imported and never edited: version 1, with nothing to wait for.
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [] }], {}, ivy({ version: 1 })))
+    expect(
+      await screen.findByText('No changes to this person have been recorded yet.'),
+    ).toBeDefined()
+    expect(screen.queryByRole('list', { name: 'Changes' })).toBeNull()
+    expect(screen.queryByText('The latest change is still being saved…')).toBeNull()
+  })
+
+  it('says when the history could not be read, and tries again when asked', async () => {
+    const api = historyApi([], {
+      fetchPersonHistory: inTurn<RecordHistoryPage>(new ApiError(500, 'down'), {
+        changes: [EDITED],
+      }),
+    })
+    renderApp(pageOf(PARENT_A), api)
+    expect(await screen.findByText("We couldn't load the history.")).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await listed()).toHaveLength(1)
+  })
+})
+
+describe('a change made moments ago', () => {
+  it('waits while their latest version is still being saved, then shows it', async () => {
+    // Ivy is at version 3, but the history so far ends at version 2.
+    const latest: RecordChange = {
+      entry: entry(3, new Date().toISOString(), [
+        { type: 'person', id: PARENT_A, action: 'update', version: 3 },
+      ]),
+      before: ivy(),
+      after: ivy({ sex: 'unknown', version: 3 }),
+    }
+    const api = historyApi(
+      [],
+      {
+        fetchPersonHistory: inTurn<RecordHistoryPage>(
+          { changes: [EDITED, ADDED] },
+          { changes: [latest, EDITED, ADDED] },
+        ),
+      },
+      ivy({ version: 3 }),
+    )
+    renderApp(pageOf(PARENT_A), api)
+    expect(await screen.findByText('The latest change is still being saved…')).toBeDefined()
+    expect(
+      await screen.findByText('Changed sex from female to unknown', {}, { timeout: 5000 }),
+    ).toBeDefined()
+    expect(screen.queryByText('The latest change is still being saved…')).toBeNull()
+  })
+
+  it('stops waiting after two minutes, and says the latest change is not in the history yet', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = historyApi([{ changes: [EDITED, ADDED] }], {}, ivy({ version: 3 }))
+    renderApp(pageOf(PARENT_A), api)
+    expect(await screen.findByText('The latest change is still being saved…')).toBeDefined()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000 + 1000)
+    })
+    expect(
+      await screen.findByText("The latest change to this person isn't in the history yet."),
+    ).toBeDefined()
+    expect(screen.queryByText('The latest change is still being saved…')).toBeNull()
+    const calls = api.fetchPersonHistory.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(api.fetchPersonHistory.mock.calls.length).toBe(calls)
+  })
+})
+
+describe('a person since deleted', () => {
+  const DELETED: RecordChange = {
+    entry: entry(4, AT_2, [{ type: 'person', id: GONE, action: 'delete', version: 2 }]),
+    before: bram(),
+  }
+  const RENAMED: RecordChange = {
+    entry: entry(3, AT_1, [{ type: 'person', id: GONE, action: 'update', version: 2 }]),
+    before: bram({ names: [{ given: 'Bran', surname: 'Larkspur' }], version: 1 }),
+    after: bram(),
+  }
+
+  it('shows them by their name at the time, marked as deleted, with every change', async () => {
+    const api = historyApi([{ changes: [DELETED, RENAMED] }])
+    renderApp(pageOf(GONE), api)
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'History of Bram Larkspur (deleted)',
+      }),
+    ).toBeDefined()
+    const [deleted, renamed] = await listed()
+    expect(deleted?.textContent).toContain('Deleted a person')
+    expect(renamed?.textContent).toContain('Changed the name Bran Larkspur to Bram Larkspur')
+    expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Recent changes' }).getAttribute('href')).toBe(
+      `/trees/${TREE}/history`,
+    )
+    // There's no person to read now, so nothing to wait for.
+    expect(api.fetchPerson).not.toHaveBeenCalled()
+  })
+
+  it('says someone neither in the tree nor in its history was not found', async () => {
+    renderApp(pageOf(GONE), historyApi([{ changes: [] }]))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Person not found' })).toBeDefined()
+    expect(screen.getByText('No one in this tree has this address.')).toBeDefined()
+    expect(document.title).toBe('Person not found · Example Family Tree')
+  })
+})
