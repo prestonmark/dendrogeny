@@ -109,9 +109,17 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 ### Turning sign-in off
 
 - Turning sign-in off **disables the Cognito user and signs them out everywhere**, which revokes their refresh tokens. Cognito doesn't revoke access tokens already issued, and API Gateway's JWT authorizer only checks a token's signature and expiry, so on its own that would leave up to 60 minutes of access.
-- **The API also refuses them at once.** Turning sign-in off writes an item, `USER#<userId>` / `ACCOUNT`, with `signInOff: true`; turning it on removes it. The middleware reads that item on every request, alongside the membership it already reads, and answers 403 `sign_in_off` when it's set.
+- **The API also refuses them at once.** Turning sign-in off sets `signInOff: true` on the account's own item, `USER#<userId>` / `ACCOUNT`; turning it on removes it, and the item with it unless it holds a display name (see Display names). The middleware reads that item on every request, alongside the membership it already reads, and answers 403 `sign_in_off` when it's set.
 - The check costs one small DynamoDB read per request, a fraction of a cent a month at this site's traffic, and a few milliseconds.
 - **Not chosen:** a 5-minute access token, Cognito's shortest, which would still leave minutes of access and make every open page refresh its tokens twelve times an hour; and a pre-token-generation trigger, which only affects tokens issued after the change.
+
+### Display names
+
+- **Each person can set the name the site shows for them** (#171), on Your account, so the header can show their initials (#172). Only they see it for now. `PUT /api/me/name` takes `{ "name": "…" }` for the signed-in person only; the domain's schema trims it, allows up to 80 characters and no control characters, and treats an empty name as clearing it. `GET /api/me` includes `name` when one is set. Like everything else, the route refuses someone whose sign-in is off.
+- **It's stored in DynamoDB**, as `displayName` on the account's own item, `USER#<userId>` / `ACCOUNT`, which also holds the sign-in mark. Each changes only its own attributes, and the item is deleted once it holds neither, under a condition that keeps whatever was written in the meantime. `GET /api/me` reads it strongly consistently, one more small read.
+- **Not Cognito's `name` attribute.** Google sign-in maps Google's `name` onto it, and Cognito applies that mapping at every Google sign-in, so a name set on the site would quietly turn back into the Google one. It would also have meant a Cognito call on every page load and a new `AdminUpdateUserAttributes` permission, and the local server and end-to-end tests have no Cognito.
+- **Deleting the account deletes the name**, however it happens: the person themselves, the admin, an owner removing them from their last tree, or leaving their last tree. The app wraps the account directory so that deleting an account removes the name first, then the Cognito user; if that second step fails, the name has still gone.
+- **It's never logged**, not even its length: setting and clearing it log only the user ID. The privacy page says it's kept.
 
 ### Permissions
 

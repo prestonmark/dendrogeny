@@ -488,6 +488,24 @@ describe('renameTree (#120)', () => {
   })
 })
 
+describe('setDisplayName (#171)', () => {
+  it('puts the name as typed and returns it as stored', async () => {
+    const fetchFn = fakeFetch(Response.json({ name: 'Hazel Brightwater' }))
+    expect(await createApi(fetchFn).setDisplayName('token-1', ' Hazel Brightwater ')).toEqual({
+      name: 'Hazel Brightwater',
+    })
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe('/api/me/name')
+    expect(init.method).toBe('PUT')
+    expect(init.body).toBe('{"name":" Hazel Brightwater "}')
+  })
+
+  it('returns null once an empty name clears it', async () => {
+    const fetchFn = fakeFetch(Response.json({ name: null }))
+    expect(await createApi(fetchFn).setDisplayName('token-1', '')).toEqual({ name: null })
+  })
+})
+
 describe('deleting your own account (#121)', () => {
   it('fetches what deleting the account would do', async () => {
     const plan = { treesToLeave: ['t1'], treesToDelete: ['t2'], lastOwnerOf: [] }

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { LINK } from './ui.tsx'
 
 /** When the policy text below last changed. Update it with every change to the text. */
-export const PRIVACY_POLICY_UPDATED = '27 December 2026'
+export const PRIVACY_POLICY_UPDATED = '30 December 2026'
 
 /**
  * The privacy policy, public so Google's consent screen can link to it (#17). Keep it true
@@ -40,9 +40,10 @@ export function PrivacyPolicy({
             add or import.
           </li>
           <li>
-            For each member: your email address, your name if you sign in with Google, your role
-            (owner, editor or viewer), and when you were invited and first signed in. If you add a
-            passkey, the sign-in service keeps its public key.
+            For each member: your email address, your name if you sign in with Google, the name you
+            choose on Your account if you set one, your role (owner, editor or viewer), and when you
+            were invited and first signed in. If you add a passkey, the sign-in service keeps its
+            public key.
           </li>
         </ul>
       </Section>
@@ -82,6 +83,9 @@ export function PrivacyPolicy({
         <p>
           To stop being a member of a tree, choose Leave this tree from the tree&apos;s menu. If you
           leave your only tree, your account is deleted too.
+        </p>
+        <p>
+          To change or clear the name the site shows for you, choose Your account from the menu.
         </p>
         <p>
           To delete your account, choose Your account from the menu. You leave every tree, and any

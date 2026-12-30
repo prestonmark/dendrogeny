@@ -53,10 +53,16 @@ const PLAN: AccountDeletionPlan = {
 function accountApi({
   trees = [ASH, HAZEL, ROWAN],
   plans = [PLAN],
+  name,
   ...overrides
-}: { trees?: TreeSummary[]; plans?: (AccountDeletionPlan | Error)[] } & Partial<Api> = {}) {
+}: {
+  trees?: TreeSummary[]
+  plans?: (AccountDeletionPlan | Error)[]
+  name?: string
+} & Partial<Api> = {}) {
   return fakeApi({
-    fetchMe: () => Promise.resolve<Me>({ userId: 'user-1', trees }),
+    fetchMe: () =>
+      Promise.resolve<Me>({ userId: 'user-1', trees, ...(name !== undefined && { name }) }),
     fetchGraph: () => Promise.resolve(GRAPH),
     fetchAccountDeletion: inTurn(...plans),
     deleteAccount: () => Promise.resolve(),
@@ -179,6 +185,105 @@ describe('the account page', () => {
     await waitFor(() => {
       expect(history.location.pathname).toBe(`/trees/${BIRCH.treeId}/members`)
     })
+  })
+})
+
+describe('your name (#171)', () => {
+  const nameField = () => screen.findByRole<HTMLInputElement>('textbox', { name: 'Your name' })
+  const save = () => screen.getByRole('button', { name: 'Save your name' })
+
+  function type(field: HTMLInputElement, value: string) {
+    fireEvent.change(field, { target: { value } })
+  }
+
+  it('has a field holding the name already set, with Save off until it changes', async () => {
+    renderAt(ACCOUNT_PAGE, accountApi({ name: 'Hazel Brightwater' }))
+    const field = await nameField()
+    expect(screen.getByRole('heading', { level: 2, name: 'Your name' })).toBeDefined()
+    expect(field.value).toBe('Hazel Brightwater')
+    expect(field.getAttribute('autocomplete')).toBe('name')
+    expect(save().hasAttribute('disabled')).toBe(true)
+    type(field, 'Hazel B.')
+    expect(save().hasAttribute('disabled')).toBe(false)
+  })
+
+  it('is empty when no name is set, and says what the name is for', async () => {
+    renderAt(ACCOUNT_PAGE, accountApi())
+    const field = await nameField()
+    expect(field.value).toBe('')
+    const hint = document.getElementById(field.getAttribute('aria-describedby') ?? '')
+    expect(hint?.textContent).toBe(
+      'The name the site shows for you. Only you see it for now. Leave it empty to have none.',
+    )
+  })
+
+  it('saves the name, then shows it as stored and says so', async () => {
+    const api = accountApi({
+      setDisplayName: () => Promise.resolve({ name: 'Hazel Brightwater' }),
+    })
+    renderAt(ACCOUNT_PAGE, api)
+    const field = await nameField()
+    type(field, '  Hazel Brightwater ')
+    fireEvent.click(save())
+    await waitFor(() => {
+      expect(api.setDisplayName).toHaveBeenCalledWith(TOKEN, '  Hazel Brightwater ')
+    })
+    expect(
+      (await screen.findByText('Your name is saved.')).closest('[role="status"]'),
+    ).not.toBeNull()
+    expect(field.value).toBe('Hazel Brightwater')
+    expect(save().hasAttribute('disabled')).toBe(true)
+  })
+
+  it('clears the name when the field is emptied', async () => {
+    const api = accountApi({
+      name: 'Hazel Brightwater',
+      setDisplayName: () => Promise.resolve({ name: null }),
+    })
+    renderAt(ACCOUNT_PAGE, api)
+    type(await nameField(), '')
+    fireEvent.click(save())
+    await waitFor(() => {
+      expect(api.setDisplayName).toHaveBeenCalledWith(TOKEN, '')
+    })
+    expect(
+      (await screen.findByText('Your name is cleared.')).closest('[role="status"]'),
+    ).not.toBeNull()
+  })
+
+  it('refuses a name over 80 characters before sending it, moving focus to the field', async () => {
+    const api = accountApi()
+    renderAt(ACCOUNT_PAGE, api)
+    const field = await nameField()
+    type(field, 'a'.repeat(81))
+    fireEvent.click(save())
+    const error = await screen.findByText('Use 80 characters or fewer.')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(field.getAttribute('aria-describedby')).toContain(error.id)
+    await waitFor(() => {
+      expect(document.activeElement).toBe(field)
+    })
+    expect(api.setDisplayName).not.toHaveBeenCalled()
+    type(field, 'a'.repeat(80))
+    expect(screen.queryByText('Use 80 characters or fewer.')).toBeNull()
+  })
+
+  it.each([
+    [new ApiError(500, 'down'), "We couldn't save your name. Please try again."],
+    [new ApiError(401, 'expired'), 'Your session has ended. Please sign in again.'],
+  ])('explains a failure: %s', async (failure, message) => {
+    renderAt(ACCOUNT_PAGE, accountApi({ setDisplayName: () => Promise.reject(failure) }))
+    type(await nameField(), 'Hazel Brightwater')
+    fireEvent.click(save())
+    expect((await screen.findByRole('alert')).textContent).toBe(message)
+  })
+
+  it('says it is saving while the name is sent', async () => {
+    renderAt(ACCOUNT_PAGE, accountApi({ setDisplayName: () => pending() }))
+    type(await nameField(), 'Hazel Brightwater')
+    fireEvent.click(save())
+    const button = await screen.findByRole('button', { name: 'Saving…' })
+    expect(button.hasAttribute('disabled')).toBe(true)
   })
 })
 

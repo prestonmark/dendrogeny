@@ -8,6 +8,8 @@ import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
 import type { PersonLinkRepository } from '../links/repository.ts'
 import type { RecordRepository } from '../records/repository.ts'
+import { createMemoryNameRepository } from '../names/memory.ts'
+import type { NameRepository } from '../names/repository.ts'
 import { createMemorySignInRepository } from '../sign-in/memory.ts'
 import type { SignInRepository } from '../sign-in/repository.ts'
 import type { TreeRepository } from '../trees/repository.ts'
@@ -45,6 +47,7 @@ export function unusedDependencies(): {
   links: PersonLinkRepository
   accounts: AccountDirectory
   signIns: SignInRepository
+  names: NameRepository
   mailer: Mailer
   site: Site
 } {
@@ -83,6 +86,7 @@ export function unusedDependencies(): {
     },
     // Everyone's sign-in is on.
     signIns: createMemorySignInRepository(),
+    names: createMemoryNameRepository(),
     mailer: { send: unused },
     site: { name: 'Unused site', url: 'https://unused.example.com' },
   }

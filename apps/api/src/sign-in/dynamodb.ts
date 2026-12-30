@@ -1,25 +1,24 @@
 import {
   DeleteCommand,
   GetCommand,
-  PutCommand,
+  UpdateCommand,
   type DeleteCommandOutput,
   type GetCommandOutput,
-  type PutCommandOutput,
+  type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
+import { accountKey, deleteIfEmpty } from '../accounts/item.ts'
 import type { SignInRepository } from './repository.ts'
 
 /**
- * Sign-in turned off, one item per account (ADR 0012, #124), outside every index:
- *
- *   PK USER#<userId>  SK ACCOUNT   signInOff: true, turnedOffAt, turnedOffBy (the admin's ID)
- *
- * The item exists only while sign-in is off.
+ * Sign-in turned off (ADR 0012, #124), as `signInOff: true`, `turnedOffAt` and `turnedOffBy`
+ * (the admin's ID) on each account's own item, which also holds their display name (#171).
+ * See accounts/item.ts.
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
 export interface SignInDocumentClient {
   send(command: GetCommand): Promise<GetCommandOutput>
-  send(command: PutCommand): Promise<PutCommandOutput>
+  send(command: UpdateCommand): Promise<UpdateCommandOutput>
   send(command: DeleteCommand): Promise<DeleteCommandOutput>
 }
 
@@ -32,7 +31,7 @@ export function createDynamoSignInRepository({
   client,
   tableName,
 }: DynamoSignInOptions): SignInRepository {
-  const key = (userId: string) => ({ PK: `USER#${userId}`, SK: 'ACCOUNT' })
+  const key = accountKey
 
   return {
     async isSignInOff(userId) {
@@ -44,16 +43,27 @@ export function createDynamoSignInRepository({
     },
 
     async turnOff(userId, by, at) {
+      // An update, so the account's name stays.
       await client.send(
-        new PutCommand({
+        new UpdateCommand({
           TableName: tableName,
-          Item: { ...key(userId), signInOff: true, turnedOffAt: at.toISOString(), turnedOffBy: by },
+          Key: key(userId),
+          UpdateExpression: 'SET signInOff = :off, turnedOffAt = :at, turnedOffBy = :by',
+          ExpressionAttributeValues: { ':off': true, ':at': at.toISOString(), ':by': by },
         }),
       )
     },
 
     async turnOn(userId) {
-      await client.send(new DeleteCommand({ TableName: tableName, Key: key(userId) }))
+      const updated = await client.send(
+        new UpdateCommand({
+          TableName: tableName,
+          Key: key(userId),
+          UpdateExpression: 'REMOVE signInOff, turnedOffAt, turnedOffBy',
+          ReturnValues: 'ALL_NEW',
+        }),
+      )
+      await deleteIfEmpty(client, tableName, userId, updated)
     },
   }
 }
