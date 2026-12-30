@@ -31,8 +31,8 @@ export interface ClearRepository {
   finish(treeId: string, clearId: string, deleted: ClearCounts, finishedAt: Date): Promise<void>
 
   /**
-   * Finishes a deletion once the tree is cleared: removes the tree's other clear jobs and its
-   * members, then, in one transaction, marks the job done and removes META. Only the job
+   * Finishes a deletion once the tree is cleared: removes the tree's history, its other clear
+   * jobs and its members, then, in one transaction, marks the job done and removes META. Only the job
    * itself is left, so the person who deleted the tree can follow it. Until that transaction,
    * the tree and its owner remain, so a failure can be followed by deleting again.
    */

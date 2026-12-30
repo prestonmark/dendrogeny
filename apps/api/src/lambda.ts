@@ -18,6 +18,7 @@ import { createDynamoLinkRepository } from './links/dynamodb.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
 import { createDynamoRecordRepository } from './records/dynamodb.ts'
 import { createDynamoNameRepository } from './names/dynamodb.ts'
+import { createDynamoHistoryRepository } from './history/dynamodb.ts'
 import { createDynamoSignInRepository } from './sign-in/dynamodb.ts'
 import { createDynamoTreeRepository } from './trees/dynamodb.ts'
 
@@ -71,6 +72,7 @@ const app = createApp({
   }),
   signIns: createDynamoSignInRepository({ client, tableName }),
   names: createDynamoNameRepository({ client, tableName }),
+  history: createDynamoHistoryRepository({ client, tableName }),
   mailer: createSesMailer({ client: new SESv2Client({}), from: emailFrom }),
   site: { name: siteName, url: siteUrl },
   getClaims: (c) =>

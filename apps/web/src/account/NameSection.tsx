@@ -85,7 +85,8 @@ export function NameSection({ current }: { current: string | undefined }) {
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <p id={hintId} className="text-quiet">
-            The name the site shows for you. Only you see it for now. Leave it empty to have none.
+            The name the site shows for you. Members of your trees see it in their history. Leave it
+            empty to have none.
           </p>
           {error !== undefined && (
             <p id={errorId} className="text-sm font-semibold text-danger">

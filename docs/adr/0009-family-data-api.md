@@ -42,6 +42,8 @@ Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use t
 | `POST /api/trees`                      | owner of any tree        | Creates a tree owned by the caller (#109, ADR 0011)           |
 | `POST /api/trees/:treeId/deletions`    | owner                    | Starts deleting the whole tree (#109, ADR 0011)               |
 | `GET /api/trees/:treeId/deletions/:id` | owner, or who started it | A deletion's state and counts (#109, ADR 0011)                |
+| `GET /api/trees/:treeId/history`       | viewer                   | The tree's history, 50 entries a page (#195, ADR 0014)        |
+| `GET /api/trees/:treeId/history/:id`   | viewer                   | One history entry (#195, ADR 0014)                            |
 
 Roles are ordered: an owner can do everything an editor can, and an editor everything a viewer can. Any member may export, because members can already see everything. Member management (Milestone 5) and tree settings such as the home person (Milestone 4) will follow the same pattern.
 
@@ -111,14 +113,15 @@ All edits go through `POST /api/trees/:treeId/changes`. There are no per-record 
 - **Updates replace the whole record**, as validated by its schema in `records.ts`. The record leaves out `version`; the change carries it. Forms load the full record first and send back the fields they don't show, including `gedcomId` and raw GEDCOM, unchanged.
 - **The server checks the result**, not just each record: every partner and child named by a family, and every source named by a citation, must exist in the tree after the change. Otherwise the answer is 400 `invalid_reference`.
 - **Deletes cascade on the server.** Deleting a person removes them from every family, and deletes a family left with no partners and no children. Deleting a source removes every citation to it. Deleting a family leaves its people.
-- **One DynamoDB transaction** applies everything: the changes, the cascaded updates, a condition check on each referenced record not otherwise in it, and the tree version increase on `META`. Each update and delete is conditional on its version, and each create on the ID being new.
+- **One DynamoDB transaction** applies everything: the changes, the cascaded updates, a condition check on each referenced record not otherwise in it, the history entry recording who made the edit (#195, ADR 0014), and the tree version increase on `META`. Each update and delete is conditional on its version, and each create on the ID being new.
 - **Cascades are protected by the tree version.** A cascading delete reads the records that link to it, then makes its transaction conditional on the tree version it read, so a link added in the meantime can't be missed. If only that condition fails, the server reads again and retries, up to three times.
 - **While an import runs**, the `META` item records it, and the transaction's condition on `META` refuses edits with 409 `import_in_progress`.
-- **The answer** is 200 with the new tree version and the new version of every record created, updated or deleted, cascades included:
+- **The answer** is 200 with the new tree version, the history entry's ID (#195), and the new version of every record created, updated or deleted, cascades included:
 
 ```json
 {
   "treeVersion": 42,
+  "entryId": "…",
   "records": [
     { "type": "person", "id": "…", "version": 1 },
     { "type": "source", "id": "…", "deleted": true }
@@ -176,13 +179,13 @@ The clear ran within the request at first, but one tree is one DynamoDB partitio
 
 ### Limits
 
-| Limit                      | Value                                                                         | Error                                                                 |
-| -------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| JSON request body          | 1 MB                                                                          | 413 `request_too_large`                                               |
-| One stored record, as JSON | 300 KB, under DynamoDB's 400 KB                                               | 413 `record_too_large`, with the record's type and ID                 |
-| One `changes` request      | 50 changes; 100 transaction items and 4 MB once cascades and checks are added | 400 `invalid_request`; 413 `change_too_large`                         |
-| GEDCOM upload              | 20 MB                                                                         | Refused by S3; the job fails with `file_too_large` if it gets through |
-| API function's run time    | 10 seconds, under API Gateway's 30, with 1024 MB                              | API Gateway's own timeout error                                       |
+| Limit                      | Value                                                                                            | Error                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| JSON request body          | 1 MB                                                                                             | 413 `request_too_large`                                               |
+| One stored record, as JSON | 300 KB, under DynamoDB's 400 KB                                                                  | 413 `record_too_large`, with the record's type and ID                 |
+| One `changes` request      | 50 changes; 100 transaction items and 4 MB once cascades, checks and the history entry are added | 400 `invalid_request`; 413 `change_too_large`                         |
+| GEDCOM upload              | 20 MB                                                                                            | Refused by S3; the job fails with `file_too_large` if it gets through |
+| API function's run time    | 10 seconds, under API Gateway's 30, with 1024 MB                                                 | API Gateway's own timeout error                                       |
 
 The graph and exports must handle a 10,000-person tree within the API function's 10 seconds, and clears within the clear function's 5 minutes, and the graph must stay well under 6 MB. The API compresses the graph itself, because CloudFront doesn't compress uncached responses. Imports run in the background with a timeout of 5 minutes.
 

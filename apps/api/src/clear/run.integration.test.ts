@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
@@ -20,6 +21,7 @@ afterEach(() => {
 const records = createDynamoRecordRepository(table)
 const imports = createDynamoImportRepository(table)
 const clears = createDynamoClearRepository(table)
+const history = createDynamoHistoryRepository(table)
 
 const FILLED = { people: 40, families: 15, sources: 3, rawRecords: 2, imports: 1 }
 const EMPTY = { people: 0, families: 0, sources: 0, rawRecords: 0, imports: 0 }
@@ -132,6 +134,18 @@ describe('clearing a tree in the background', () => {
     })
     expect(await clears.get(world.tree.treeId, request.clearId)).toBeDefined()
     expect(await records.list(world.otherTree.treeId, 'source')).toHaveLength(1)
+  })
+
+  it("keeps the tree's history (#195)", async () => {
+    const world = await filledWorld()
+    const { entryId } = await records.write(
+      world.tree.treeId,
+      [{ action: 'create', type: 'source', record: { id: randomUUID(), title: 'Register' } }],
+      { by: world.users.editor },
+    )
+    await run(await startClear(world))
+    const { entries } = await history.list(world.tree.treeId, { limit: 50 })
+    expect(entries.map((entry) => entry.entryId)).toEqual([entryId])
   })
 
   it('clears an empty tree too, increasing its version', async () => {
@@ -316,6 +330,26 @@ describe('deleting a tree in the background', () => {
       deleted: EMPTY,
       deletesTree: true,
     })
+  })
+
+  it("deletes its history, more than one batch of it, and leaves the other tree's (#195)", async () => {
+    const world = await filledWorld()
+    for (let count = 0; count < 30; count += 1) {
+      await records.write(
+        world.tree.treeId,
+        [{ action: 'create', type: 'source', record: { id: randomUUID(), title: 'Register' } }],
+        { by: world.users.editor },
+      )
+    }
+    await records.write(
+      world.otherTree.treeId,
+      [{ action: 'create', type: 'source', record: { id: randomUUID(), title: 'Register' } }],
+      { by: world.users.otherTreeMember },
+    )
+
+    expect(await run(await startDeletion(world))).toBe('done')
+    expect(await history.list(world.tree.treeId, { limit: 50 })).toEqual({ entries: [] })
+    expect((await history.list(world.otherTree.treeId, { limit: 50 })).entries).toHaveLength(1)
   })
 
   it('reports what it deleted', async () => {

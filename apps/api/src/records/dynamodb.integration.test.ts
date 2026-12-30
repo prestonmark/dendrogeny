@@ -6,8 +6,9 @@ import {
   type RawGedcom,
   type Source,
 } from '@dendrogeny/domain'
-import { PutCommand } from '@aws-sdk/lib-dynamodb'
+import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, describe, expect, it } from 'vitest'
+import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createTestTable } from '../testing/dynamodb.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import { createDynamoRecordRepository } from './dynamodb.ts'
@@ -582,5 +583,144 @@ describe('records kept raw, against DynamoDB Local', () => {
     await expect(records.putRawRecords(treeId, [huge])).rejects.toBeInstanceOf(
       RawRecordTooLargeError,
     )
+  })
+})
+
+describe('recording edits in the history (#195), against DynamoDB Local', () => {
+  const AT = new Date('2026-12-30T10:00:00.000Z')
+  const clocked = createDynamoRecordRepository({ ...table, now: () => AT })
+  const history = createDynamoHistoryRepository(table)
+  const EDITOR = randomUUID()
+
+  async function rawItem(treeId: string, sk: string) {
+    const { Item } = await table.client.send(
+      new GetCommand({ TableName: table.tableName, Key: { PK: `TREE#${treeId}`, SK: sk } }),
+    )
+    return Item
+  }
+
+  it('writes one entry with the edit: who, when, each record and the tree version it made', async () => {
+    const treeId = await newTree()
+    const ada = person()
+    const bea = person()
+    const register = source()
+    await records.write(treeId, [
+      { action: 'create', type: 'person', record: ada },
+      { action: 'create', type: 'person', record: bea },
+    ])
+
+    const result = await clocked.write(
+      treeId,
+      [
+        { action: 'create', type: 'source', record: register },
+        { action: 'update', type: 'person', record: ada, version: 1 },
+        { action: 'delete', type: 'person', id: bea.id, version: 1 },
+      ],
+      { by: EDITOR },
+    )
+
+    expect(result.entryId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/)
+    expect(await history.get(treeId, result.entryId ?? '')).toEqual({
+      entryId: result.entryId,
+      at: AT.toISOString(),
+      kind: 'edit',
+      userId: EDITOR,
+      treeVersion: result.treeVersion,
+      // A deletion names the version deleted; the others, the version written.
+      records: [
+        { type: 'source', id: register.id, action: 'create', version: 1 },
+        { type: 'person', id: ada.id, action: 'update', version: 2 },
+        { type: 'person', id: bea.id, action: 'delete', version: 1 },
+      ],
+    })
+  })
+
+  it("keeps entries in the tree's own history partition, by entry ID", async () => {
+    const treeId = await newTree()
+    const { entryId } = await records.write(
+      treeId,
+      [{ action: 'create', type: 'person', record: person() }],
+      { by: EDITOR },
+    )
+    const { Item } = await table.client.send(
+      new GetCommand({
+        TableName: table.tableName,
+        Key: { PK: `HIST#${treeId}`, SK: `ENTRY#${entryId ?? ''}` },
+      }),
+    )
+    expect(Item).toBeDefined()
+    expect(await records.hasRecords(treeId)).toBe(true)
+  })
+
+  it('marks each record it creates or updates with the entry ID', async () => {
+    const treeId = await newTree()
+    const ada = person()
+    const created = await records.write(
+      treeId,
+      [{ action: 'create', type: 'person', record: ada }],
+      { by: EDITOR },
+    )
+    expect((await rawItem(treeId, `PERSON#${ada.id}`))?.changeId).toBe(created.entryId)
+
+    const updated = await records.write(
+      treeId,
+      [{ action: 'update', type: 'person', record: ada, version: 1 }],
+      { by: EDITOR },
+    )
+    expect(updated.entryId).not.toBe(created.entryId)
+    expect((await rawItem(treeId, `PERSON#${ada.id}`))?.changeId).toBe(updated.entryId)
+    expect(await records.get(treeId, 'person', ada.id)).toEqual({ ...ada, version: 2 })
+  })
+
+  it('without `by`, writes no entry and takes the entry ID off records it updates', async () => {
+    const treeId = await newTree()
+    const ada = person()
+    await records.write(treeId, [{ action: 'create', type: 'person', record: ada }], {
+      by: EDITOR,
+    })
+    const result = await records.write(treeId, [
+      { action: 'update', type: 'person', record: ada, version: 1 },
+    ])
+
+    expect(result.entryId).toBeUndefined()
+    expect((await rawItem(treeId, `PERSON#${ada.id}`))?.changeId).toBeUndefined()
+    expect((await history.list(treeId, { limit: 50 })).entries).toHaveLength(1)
+  })
+
+  it('writes no entry when the write fails', async () => {
+    const treeId = await newTree()
+    const ada = person()
+    await records.write(treeId, [{ action: 'create', type: 'person', record: ada }])
+    await expect(
+      records.write(treeId, [{ action: 'update', type: 'person', record: ada, version: 7 }], {
+        by: EDITOR,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError)
+    expect(await history.list(treeId, { limit: 50 })).toEqual({ entries: [] })
+  })
+
+  it('takes 98 records with an entry, the entry and tree version making 100 items', async () => {
+    const treeId = await newTree()
+    const writes = Array.from({ length: 98 }, () => ({
+      action: 'create' as const,
+      type: 'person' as const,
+      record: person(),
+    }))
+    const { entryId } = await records.write(treeId, writes, { by: EDITOR })
+    expect((await history.get(treeId, entryId ?? ''))?.records).toHaveLength(98)
+  })
+
+  it('refuses 99 records with an entry, writing nothing', async () => {
+    const treeId = await newTree()
+    const writes = Array.from({ length: 99 }, () => ({
+      action: 'create' as const,
+      type: 'person' as const,
+      record: person(),
+    }))
+    await expect(records.write(treeId, writes, { by: EDITOR })).rejects.toBeInstanceOf(
+      ChangeTooLargeError,
+    )
+    expect(await records.list(treeId, 'person')).toEqual([])
+    expect(await history.list(treeId, { limit: 50 })).toEqual({ entries: [] })
   })
 })

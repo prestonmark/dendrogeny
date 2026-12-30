@@ -247,4 +247,13 @@ describe('changesResponseSchema', () => {
     }
     expect(changesResponseSchema.parse(body)).toEqual(body)
   })
+
+  it('names the history entry that recorded the changes (#195)', () => {
+    const body = {
+      treeVersion: 5,
+      entryId: '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b',
+      records: [{ type: 'person', id: newId(), version: 1 }],
+    }
+    expect(changesResponseSchema.parse(body)).toEqual(body)
+  })
 })

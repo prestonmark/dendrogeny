@@ -71,6 +71,8 @@ export const changesRequestSchema = z.object({
 
 export const changesResponseSchema = z.object({
   treeVersion: z.number().int().min(0),
+  /** The history entry that recorded the changes (#195). */
+  entryId: z.uuid().optional(),
   /** Every record created, updated or deleted, the server's cascades included. */
   records: z.array(
     z.union([

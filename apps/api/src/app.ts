@@ -23,6 +23,8 @@ import { invitationRoutes } from './members/invitations.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import { memberRoutes } from './members/routes.ts'
 import type { NameRepository } from './names/repository.ts'
+import type { HistoryRepository } from './history/repository.ts'
+import { historyRoutes } from './history/route.ts'
 import { forgettingNames, nameRoutes } from './names/route.ts'
 import type { RecordRepository } from './records/repository.ts'
 import type { SignInRepository } from './sign-in/repository.ts'
@@ -50,6 +52,8 @@ export interface AppDependencies {
   signIns: SignInRepository
   /** Each account's display name (#171), which deleting the account removes. */
   names: NameRepository
+  /** Each tree's history of edits (ADR 0014). */
+  history: HistoryRepository
   /** Sends invitation emails. */
   mailer: Mailer
   /** The site's name and address, for emails. */
@@ -80,6 +84,7 @@ function apiRoutes({
   accounts: directory,
   signIns,
   names,
+  history,
   mailer,
   site,
   getClaims,
@@ -147,6 +152,7 @@ function apiRoutes({
   api.route('/', graphRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes(records, auth))
+  api.route('/', historyRoutes({ history, memberships, names }, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
   api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))

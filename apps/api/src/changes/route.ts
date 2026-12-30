@@ -66,9 +66,11 @@ export function changeRoutes(records: RecordRepository, auth: ReturnType<typeof 
         if (!plan.ok) return c.json({ error: 'invalid_reference', issues: plan.issues }, 400)
 
         try {
+          // Recorded in the tree's history as the caller's, in the same transaction (ADR 0014).
           const result = await records.write(treeId, plan.writes, {
             requireExisting: plan.requireExisting,
             ...(plan.cascades && { treeVersion }),
+            by: c.get('userId'),
           })
           return c.json(result)
         } catch (error) {

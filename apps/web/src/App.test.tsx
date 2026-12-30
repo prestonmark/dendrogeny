@@ -224,6 +224,20 @@ describe('the privacy policy', () => {
     ).toBeDefined()
   })
 
+  it('says what the history keeps, who sees it and how long it lasts (#195)', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
+    expect(
+      screen.getByText(/A history of each tree: who changed which records, and when/),
+    ).toBeDefined()
+    expect(
+      screen.getByText(/Every member of a tree can see its history, with the name each member/),
+    ).toBeDefined()
+    expect(
+      screen.getByText(/kept as long as the tree is, even if it's cleared, and deleted with it/),
+    ).toBeDefined()
+  })
+
   it('says members can leave a tree themselves, and what happens to their account (#119)', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     await screen.findByRole('heading', { level: 1, name: 'Privacy' })

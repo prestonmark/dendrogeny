@@ -214,7 +214,7 @@ describe('your name (#171)', () => {
     expect(field.value).toBe('')
     const hint = document.getElementById(field.getAttribute('aria-describedby') ?? '')
     expect(hint?.textContent).toBe(
-      'The name the site shows for you. Only you see it for now. Leave it empty to have none.',
+      'The name the site shows for you. Members of your trees see it in their history. Leave it empty to have none.',
     )
   })
 

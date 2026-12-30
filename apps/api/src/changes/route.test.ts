@@ -19,9 +19,10 @@ import { unusedDependencies } from '../testing/records.ts'
 const TREE = randomUUID()
 const EDITOR = 'editor-1'
 const PATH = `/api/trees/${TREE}/changes`
+const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
 
 function fakeRecords(people: Person[] = [], families: Family[] = []) {
-  const ok: WriteResult = { treeVersion: 8, records: [] }
+  const ok: WriteResult = { treeVersion: 8, entryId: ENTRY, records: [] }
   const records = {
     getTreeVersion: vi.fn(() => Promise.resolve(7 as number | undefined)),
     list: vi.fn((_treeId: string, type: string) =>
@@ -74,9 +75,9 @@ describe('POST /changes without a cascade', () => {
     const response = await post(appWith(repository), { changes: [newPerson()] })
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ treeVersion: 8, records: [] })
+    expect(await response.json()).toEqual({ treeVersion: 8, entryId: ENTRY, records: [] })
     expect(records.getTreeVersion).not.toHaveBeenCalled()
-    expect(records.write.mock.calls[0]?.[2]).toEqual({ requireExisting: [] })
+    expect(records.write.mock.calls[0]?.[2]).toEqual({ requireExisting: [], by: EDITOR })
   })
 })
 
@@ -86,7 +87,11 @@ describe('POST /changes with a cascade', () => {
     const { records, repository } = fakeRecords([person], [family])
 
     expect((await post(appWith(repository), { changes: [change] })).status).toBe(200)
-    expect(records.write.mock.calls[0]?.[2]).toEqual({ requireExisting: [], treeVersion: 7 })
+    expect(records.write.mock.calls[0]?.[2]).toEqual({
+      requireExisting: [],
+      treeVersion: 7,
+      by: EDITOR,
+    })
   })
 
   it('works the cascade out again when the tree changed meanwhile', async () => {
