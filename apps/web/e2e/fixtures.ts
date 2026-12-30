@@ -51,6 +51,27 @@ export function heading(page: Page, name: string | RegExp) {
   return page.getByRole('heading', { level: 1, name })
 }
 
+/**
+ * Opens a header menu (#172) and gives its list: Tree inside a tree, the profile menu (Your
+ * account), or Admin. On a phone the Admin links are a group in the profile menu instead.
+ */
+export async function openMenu(page: Page, name: 'Tree' | 'Your account' | 'Admin') {
+  const header = page.getByRole('banner')
+  const adminButton = header.getByRole('button', { name: 'Admin', exact: true })
+  if (name === 'Admin' && !(await adminButton.isVisible())) {
+    await header.getByRole('button', { name: 'Your account', exact: true }).click()
+    const group = page
+      .getByRole('list', { name: 'Your account', exact: true })
+      .getByRole('list', { name: 'Admin', exact: true })
+    await expect(group).toBeVisible()
+    return group
+  }
+  await header.getByRole('button', { name, exact: true }).click()
+  const list = page.getByRole('list', { name, exact: true })
+  await expect(list).toBeVisible()
+  return list
+}
+
 /** Opens the person page's More menu (#176) and gives its list. */
 export async function openMore(page: Page) {
   await page.getByRole('button', { name: 'More', exact: true }).click()

@@ -5,6 +5,7 @@ import {
   createRouter,
   lazyRouteComponent,
   Outlet,
+  redirect,
   type RouterHistory,
 } from '@tanstack/react-router'
 import { z } from 'zod'
@@ -116,10 +117,15 @@ const adminRoute = createRoute({
   component: AdminGate,
 })
 
+/** There's no admin home page: the Admin menu leads to each page, and /admin opens Users (#172). */
 const adminHomeRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: '/',
-  component: lazyRouteComponent(() => import('./admin/AdminPage.tsx'), 'AdminPage'),
+  beforeLoad: () => {
+    // The router's way to send the browser elsewhere is to throw what redirect() makes.
+    // eslint-disable-next-line @typescript-eslint/only-throw-error
+    throw redirect({ to: '/admin/users', replace: true })
+  },
 })
 
 const adminUsersRoute = createRoute({

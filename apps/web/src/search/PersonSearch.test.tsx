@@ -200,7 +200,7 @@ describe('search', () => {
   it('closes when focus leaves it', async () => {
     renderSearch()
     const box = await type('bright')
-    screen.getByRole('button', { name: 'Menu' }).focus()
+    screen.getByRole('button', { name: 'Tree' }).focus()
     await waitFor(() => {
       expect(box.getAttribute('aria-expanded')).toBe('false')
     })

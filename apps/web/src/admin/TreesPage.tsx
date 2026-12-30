@@ -33,9 +33,6 @@ export function TreesPage() {
 
   return (
     <SitePage>
-      <Link to="/admin" className={`self-start ${LINK}`}>
-        Admin
-      </Link>
       <PageHeading>Trees</PageHeading>
       {deleted !== undefined && (
         <p role="status" className="rounded-2xl border border-line bg-surface p-4 text-ink">

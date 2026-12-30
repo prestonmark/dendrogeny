@@ -79,7 +79,7 @@ Access tokens carry the user ID but no email (ADR 0003). Any member may create a
 
 - **How it's built (#122):**
   - The shared middleware reads the groups claim once per request and marks the caller as admin. One check on `/api/admin/*` stops everyone else before any admin route runs, so a route added there can't miss it. Tree routes never look at the flag.
-  - `GET /api/me` adds `admin: true` for the admin, and the web app's menu then shows an Admin link to `/admin`, where the admin pages are (#125, ADR 0010).
+  - `GET /api/me` adds `admin: true` for the admin, and the web app's header then shows an Admin menu with links to the admin pages (#125, #172, ADR 0010).
   - Every tree route's access tests include the admin, who is in no tree, among the callers they refuse.
   - The local server's test sign-in takes the groups from an `x-test-groups` header, beside `x-test-user`. Its site admin is `local-admin`, in no tree.
   - `pnpm admin --env <env> --email <address> [--remove]` changes the group and prints user IDs only. Removing someone takes full effect when their access token expires, within an hour, as the API trusts the token's groups until then.

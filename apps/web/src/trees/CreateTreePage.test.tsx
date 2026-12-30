@@ -75,13 +75,14 @@ const nameField = () => screen.findByRole('textbox', { name: 'Tree name' })
 const typeName = async (value: string) => {
   fireEvent.change(await nameField(), { target: { value } })
 }
+/** The Tree menu, inside a tree (#172). */
 const openMenu = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Menu' }))
-  return screen.getByRole('navigation', { name: 'Menu' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Tree' }))
+  return screen.getByRole('list', { name: 'Tree' })
 }
 
 describe('where it is offered', () => {
-  it("is in the menu for someone who owns a tree, even when they're sent straight to it", async () => {
+  it("is in the Tree menu for someone who owns a tree, even when they're sent straight to it", async () => {
     renderAt('/', treesApi([OWNED]))
     await screen.findByRole('heading', { level: 1, name: 'Family tree' })
     const menu = await openMenu()
@@ -102,6 +103,11 @@ describe('where it is offered', () => {
     renderAt('/', treesApi([OWNED, VIEWED]))
     await screen.findByRole('heading', { level: 1, name: 'Your family trees' })
     const onPage = await screen.findByRole('link', { name: 'Create a tree' })
+    fireEvent.click(
+      within(screen.getByRole('list', { name: 'Your family trees' })).getByRole('link', {
+        name: 'Ash Family',
+      }),
+    )
     const inMenu = within(await openMenu()).getByRole('link', { name: 'Create a tree' })
     for (const link of [onPage, inMenu]) {
       expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
@@ -113,6 +119,8 @@ describe('where it is offered', () => {
     renderAt('/', treesApi([VIEWED, { ...VIEWED, treeId: 'tree-c', role: 'editor' }]))
     await screen.findByRole('heading', { level: 1, name: 'Your family trees' })
     expect(screen.queryByRole('link', { name: 'Create a tree' })).toBeNull()
+    const [birch] = await screen.findAllByRole('link', { name: 'Birch Family' })
+    fireEvent.click(birch as HTMLElement)
     const menu = await openMenu()
     expect(within(menu).queryByRole('link', { name: 'Create a tree' })).toBeNull()
   })

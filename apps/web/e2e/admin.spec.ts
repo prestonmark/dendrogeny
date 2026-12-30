@@ -1,24 +1,23 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
-import { expectAccessible, heading, signInAs, signInAsUser, TREE } from './fixtures.ts'
+import { expectAccessible, heading, openMenu, signInAs, signInAsUser, TREE } from './fixtures.ts'
 
 // The system admin (ADR 0012, #122, #125). The local server's admin, local-admin, is in the
 // admins group and in no tree. Each run makes its own tree and people, so the phone and
 // desktop runs don't meet.
 
-test('the admin reaches the Admin page, but not a tree they are not a member of', async ({
+test('the admin reaches Users from the Admin menu, but not a tree they are not a member of', async ({
   page,
 }) => {
   await signInAsUser(page, 'local-admin')
   await page.goto('/')
 
-  await test.step('the menu leads to the Admin page', async () => {
+  await test.step('the Admin menu leads to Users', async () => {
     await expect(
       page.getByText("You're the site's admin, and not a member of any tree."),
     ).toBeVisible()
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page.getByRole('link', { name: 'Admin', exact: true }).click()
-    await expect(heading(page, 'Admin')).toBeVisible()
+    await (await openMenu(page, 'Admin')).getByRole('link', { name: 'Users' }).click()
+    await expect(heading(page, 'Users')).toBeVisible()
     await expectAccessible(page)
   })
 
@@ -44,9 +43,14 @@ test('the admin sets up a tree for someone, manages its members and accounts, th
   const relative = `fern-${suffix}@example.com`
   await signInAsUser(page, 'local-admin')
   await page.goto('/admin')
+  await expect(heading(page, 'Users')).toBeVisible()
 
   await test.step('creates a tree for a new owner', async () => {
-    await page.getByRole('link', { name: 'Create a tree' }).click()
+    await (
+      await openMenu(page, 'Admin')
+    )
+      .getByRole('link', { name: 'Create a tree for someone' })
+      .click()
     await expect(heading(page, 'Create a tree')).toBeVisible()
     await expectAccessible(page)
     await page.getByLabel('Tree name').fill(treeName)
@@ -115,11 +119,13 @@ test('the admin sets up a tree for someone, manages its members and accounts, th
   })
 })
 
-test('an owner has no Admin link, and finds nothing at the admin pages', async ({ page }) => {
+test('an owner has no Admin menu, and finds nothing at the admin pages', async ({ page }) => {
   await signInAs(page, 'owner')
   await page.goto('/')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await expect(page.getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0)
+  await expect(heading(page, 'Family tree')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0)
+  await openMenu(page, 'Your account')
+  await expect(page.getByRole('list', { name: 'Admin', exact: true })).toHaveCount(0)
   for (const path of ['/admin', '/admin/users', `/admin/trees/${TREE.treeId}`]) {
     await page.goto(path)
     await expect(heading(page, 'Page not found')).toBeVisible()

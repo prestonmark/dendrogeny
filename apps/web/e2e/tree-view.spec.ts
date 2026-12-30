@@ -402,7 +402,7 @@ test('the tree uses the whole window, with everything else still on screen (#161
   })
 
   await test.step('the header reaches across the window too', async () => {
-    const menu = await page.getByRole('button', { name: 'Menu' }).boundingBox()
+    const menu = await page.getByRole('button', { name: 'Your account' }).boundingBox()
     if (!menu) throw new Error('No menu')
     expect(menu.x + menu.width).toBeGreaterThan(window.width - 64)
   })
@@ -413,7 +413,7 @@ test('the tree uses the whole window, with everything else still on screen (#161
     const main = await page.getByRole('main').boundingBox()
     if (!main) throw new Error('No main content')
     expect(main.width).toBeLessThanOrEqual(1024)
-    const menu = await page.getByRole('button', { name: 'Menu' }).boundingBox()
+    const menu = await page.getByRole('button', { name: 'Your account' }).boundingBox()
     if (!menu) throw new Error('No menu')
     expect(menu.x + menu.width).toBeGreaterThan(window.width - 64)
     await expectAccessible(page)

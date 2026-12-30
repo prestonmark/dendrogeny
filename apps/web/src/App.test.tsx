@@ -94,9 +94,10 @@ function renderApp({
 
 const pageHeading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name })
 
-function openMenu() {
-  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
-  return screen.getByRole('navigation', { name: 'Menu' })
+/** Opens a header menu (#172): Tree inside a tree, or the profile menu, Your account. */
+function openMenu(button: 'Tree' | 'Your account') {
+  fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: button }))
+  return screen.getByRole('list', { name: button })
 }
 
 /** The query string Cognito sends back when the pre-sign-up trigger rejects a sign-in. */
@@ -183,7 +184,7 @@ describe('the privacy policy', () => {
   it('says members can leave a tree themselves, and what happens to their account (#119)', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     await screen.findByRole('heading', { level: 1, name: 'Privacy' })
-    expect(screen.getByText(/choose Leave this tree from the tree's menu/)).toBeDefined()
+    expect(screen.getByText(/choose Tree at the top, then Leave this tree/)).toBeDefined()
     expect(
       screen.getByText(/If you leave your only tree, your account is deleted too/),
     ).toBeDefined()
@@ -193,7 +194,9 @@ describe('the privacy policy', () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     await screen.findByRole('heading', { level: 1, name: 'Privacy' })
     expect(
-      screen.getByText(/To delete your account, choose Your account from the menu/),
+      screen.getByText(
+        /To delete your account, choose your initials at the top right, then Your account/,
+      ),
     ).toBeDefined()
   })
 
@@ -240,7 +243,9 @@ describe('the help page (#126)', () => {
     await helpHeading()
     expect(screen.getByText(/We email you a code to type in: there's no password/)).toBeDefined()
     expect(screen.getByText(/sign in with Google instead/)).toBeDefined()
-    expect(screen.getByText(/choose Add a passkey from the menu/)).toBeDefined()
+    expect(
+      screen.getByText(/choose your initials at the top right, then Add a passkey/),
+    ).toBeDefined()
   })
 
   it('says how to find yourself and say This is me', async () => {
@@ -285,7 +290,7 @@ describe('the help page (#126)', () => {
   it('points owners to Manage this tree, without explaining its tools', async () => {
     renderApp({ path: '/help', auth: fakeAuth() })
     await helpHeading()
-    expect(screen.getByText(/choose Manage this tree from the menu/)).toBeDefined()
+    expect(screen.getByText(/choose Tree at the top, then Manage this tree/)).toBeDefined()
   })
 
   it('links to the contact address, the privacy policy and back to the home page', async () => {
@@ -398,35 +403,36 @@ describe("a tree's header and menu", () => {
     expect(link.textContent).toBe('Ash Family')
   })
 
-  it('offers an owner their trees, Manage, a passkey and signing out', async () => {
+  it('offers an owner their trees and Manage in the Tree menu, and a passkey and signing out in the profile menu (#172)', async () => {
     renderApp({ path: '/trees/tree-a' })
     await pageHeading('Family tree')
-    const button = screen.getByRole('button', { name: 'Menu' })
+    const button = screen.getByRole('button', { name: 'Tree' })
     expect(button.getAttribute('aria-expanded')).toBe('false')
-    const menu = openMenu()
+    const menu = openMenu('Tree')
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(within(menu).getByRole('link', { name: 'Your trees' }).getAttribute('href')).toBe('/')
     expect(within(menu).getByRole('link', { name: 'Manage this tree' }).getAttribute('href')).toBe(
       '/trees/tree-a/manage',
     )
-    expect(within(menu).getByRole('link', { name: 'Add a passkey' }).getAttribute('href')).toBe(
+    const profile = openMenu('Your account')
+    expect(within(profile).getByRole('link', { name: 'Add a passkey' }).getAttribute('href')).toBe(
       PASSKEY_URL,
     )
-    expect(within(menu).getByRole('button', { name: 'Sign out' })).toBeDefined()
+    expect(within(profile).getByRole('button', { name: 'Sign out' })).toBeDefined()
   })
 
   it('links to the help page (#126)', async () => {
     renderApp({ path: '/trees/tree-b', api: treeApi({ me: [ONE_TREE] }) })
     await pageHeading('Family tree')
-    expect(within(openMenu()).getByRole('link', { name: 'Help' }).getAttribute('href')).toBe(
-      '/help',
-    )
+    expect(
+      within(openMenu('Your account')).getByRole('link', { name: 'Help' }).getAttribute('href'),
+    ).toBe('/help')
   })
 
   it("doesn't offer Manage to a viewer, or Your trees to someone with one tree", async () => {
     renderApp({ path: '/trees/tree-b', api: treeApi({ me: [ONE_TREE] }) })
     await pageHeading('Family tree')
-    const menu = openMenu()
+    const menu = openMenu('Tree')
     expect(within(menu).queryByRole('link', { name: 'Manage this tree' })).toBeNull()
     expect(within(menu).queryByRole('link', { name: 'Your trees' })).toBeNull()
   })
@@ -434,16 +440,16 @@ describe("a tree's header and menu", () => {
   it('closes on Escape, returning focus to the menu button', async () => {
     renderApp({ path: '/trees/tree-a' })
     await pageHeading('Family tree')
-    const menu = openMenu()
+    const menu = openMenu('Tree')
     fireEvent.keyDown(menu, { key: 'Escape' })
-    expect(screen.queryByRole('navigation', { name: 'Menu' })).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.queryByRole('list', { name: 'Tree' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tree' }))
   })
 
   it('signs out, forgetting every tree it loaded', async () => {
     const { auth, queryClient } = renderApp({ path: '/trees/tree-a' })
     await pageHeading('Family tree')
-    fireEvent.click(within(openMenu()).getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(within(openMenu('Your account')).getByRole('button', { name: 'Sign out' }))
     await waitFor(() => {
       expect(auth.signOut).toHaveBeenCalledTimes(1)
     })

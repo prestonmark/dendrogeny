@@ -168,8 +168,8 @@ async function openMenu() {
   // The tree's own header, once it has loaded, rather than the one shown while loading.
   const header = (await screen.findByRole('link', { name: 'Ash Family' })).closest('header')
   if (!header) throw new Error("The tree's name isn't in the header")
-  fireEvent.click(within(header).getByRole('button', { name: 'Menu' }))
-  return screen.getByRole('navigation', { name: 'Menu' })
+  fireEvent.click(within(header).getByRole('button', { name: 'Tree' }))
+  return screen.getByRole('list', { name: 'Tree' })
 }
 
 describe("the tree's menu", () => {

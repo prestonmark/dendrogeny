@@ -4,6 +4,7 @@ import {
   deleteCreatedTrees,
   expectAccessible,
   heading,
+  openMenu,
   signInAs,
   signInAsUser,
   TREE,
@@ -44,8 +45,7 @@ async function invite(request: APIRequestContext, role: 'viewer' | 'owner') {
 test('the last owner of a tree with other members is told what to do first', async ({ page }) => {
   await signInAs(page, 'owner')
   await page.goto('/')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('link', { name: 'Your account' }).click()
+  await (await openMenu(page, 'Your account')).getByRole('link', { name: 'Your account' }).click()
   await expect(heading(page, 'Your account')).toBeVisible()
   await expect(
     page.getByText("You're the only owner of a tree that has other members."),

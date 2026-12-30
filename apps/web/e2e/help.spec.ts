@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectAccessible, heading, SITE_NAME, signInAs } from './fixtures.ts'
+import { expectAccessible, heading, openMenu, signInAs, SITE_NAME } from './fixtures.ts'
 
 // The getting-started help page (#126): public, like the privacy policy, and in the menu.
 
@@ -20,9 +20,8 @@ test('someone signed out opens the help page from the welcome page', async ({ pa
 test('a member opens the help page from the menu', async ({ page }) => {
   await signInAs(page, 'viewer')
   await page.goto('/')
-  await page.getByRole('button', { name: 'Menu' }).click()
   // The footer has a Help link too.
-  await page.getByRole('navigation', { name: 'Menu' }).getByRole('link', { name: 'Help' }).click()
+  await (await openMenu(page, 'Your account')).getByRole('link', { name: 'Help' }).click()
   await expect(heading(page, HELP)).toBeVisible()
   await expectAccessible(page)
 })

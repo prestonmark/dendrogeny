@@ -5,6 +5,7 @@ import {
   EMAILS,
   expectAccessible,
   heading,
+  openMenu,
   signInAs,
   signInAsUser,
   USERS,
@@ -52,8 +53,7 @@ test('the owner invites someone, sends it again, changes their role and removes 
   await page.goto(`/trees/${treeId}`)
 
   await test.step('the menu leads to the Members page', async () => {
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page.getByRole('link', { name: 'Members', exact: true }).click()
+    await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Members', exact: true }).click()
     await expect(heading(page, 'Members')).toBeVisible()
     await expect(page.getByRole('listitem').filter({ hasText: EMAILS.owner })).toContainText(
       '(you)',
@@ -104,8 +104,7 @@ test('the owner invites someone, sends it again, changes their role and removes 
   })
 
   await test.step('the only member is told how to leave instead', async () => {
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page.getByRole('button', { name: 'Leave this tree' }).click()
+    await (await openMenu(page, 'Tree')).getByRole('button', { name: 'Leave this tree' }).click()
     const dialog = page.getByRole('dialog', { name: `Leave ${TREE_NAME}?` })
     await expect(dialog).toContainText(`You're the only member of ${TREE_NAME}.`)
     await expect(dialog.getByRole('button', { name: `Leave ${TREE_NAME}` })).toHaveCount(0)
@@ -121,7 +120,7 @@ test('an invited member leaves the tree, which was their only one', async ({ pag
 
   await test.step('the menu offers no Members page, only leaving', async () => {
     await expect(page.getByRole('link', { name: TREE_NAME, exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Menu' }).click()
+    await openMenu(page, 'Tree')
     await expect(page.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Leave this tree' }).click()
   })
