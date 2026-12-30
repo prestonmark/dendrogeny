@@ -141,13 +141,25 @@ The aim is WCAG 2.2 level AA.
 
 The owner chose a look called Grove (#97): soft greens, the Figtree typeface, rounded corners, and a green header bar. Dark mode follows the phone or computer's own setting.
 
-- **Colours have names, defined once** in `apps/web/src/index.css` as Tailwind theme colours: `page`, `surface`, `ink`, `quiet`, `line`, `accent` and `on-accent`, `highlight`, `focus`, `header` and `on-header`, `warning`, `error` and `danger`, each with an `on-` colour for its text. Components use only these, such as `bg-surface` or `text-quiet`. Tailwind's own palette is switched off, and a test fails on any of its colour classes in a component.
+- **Colours have names, defined once** in `apps/web/src/index.css` as Tailwind theme colours: `page`, `surface`, `ink`, `quiet`, `line`, `accent` and `on-accent`, `highlight`, `focus`, `header` and `on-header`, `mark-on-header` for the logo, `warning`, `error` and `danger`, each with an `on-` colour for its text. Components use only these, such as `bg-surface` or `text-quiet`. Tailwind's own palette is switched off, and a test fails on any of its colour classes in a component.
 - **Dark mode gives the same names other values**, so components need no `dark:` classes. Form controls and scrollbars follow it too, as does the phone's address bar.
-- **Contrast is tested**: `theme.test.ts` checks every pair of colours the components use, in both modes, at 4.5:1 for text and 3:1 for focus rings. Buttons in dark mode have dark text on a lighter green, because white on it would fail.
+- **Contrast is tested**: `theme.test.ts` checks every pair of colours the components use, in both modes, at 4.5:1 for text and 3:1 for focus rings and the logo. Buttons in dark mode have dark text on a lighter green, because white on it would fail.
 - **Figtree is served by the site itself**, from the `@fontsource-variable/figtree` package, as the content security policy allows. Browsers download only the character sets a page needs: about 20 KB for English text.
 - **Shapes**: cards and boxes have 16-pixel corners, fields 12, and buttons are fully rounded. Body text is 16 pixels.
-- **Shared pieces** in `ui.tsx` carry the look: `Button` (primary, secondary and danger), `Alert`, `Status`, and the `LINK`, `FIELD`, `LABEL` and `CARD` styles. `PersonBox` draws a person in the tree view. New pages build from these rather than choosing their own colours.
+- **Shared pieces** in `ui.tsx` carry the look: `Button` (primary, secondary and danger), `Alert`, `Status` for messages such as "Your changes are saved.", and the `LINK`, `FIELD`, `LABEL` and `CARD` styles. `PersonBox` draws a person in the tree view. New pages build from these rather than choosing their own colours.
 - **Focus rings** use `focus`, or `on-header` inside the header, where the green ring wouldn't show.
+
+### Logo and loaders
+
+The logo is an oak, with an acorn as its companion (#178). The owner chose them from design sheets made with Claude; the drawings are SVG files in `branding/`, the source for everything below.
+
+- **The app draws the same shapes** from `apps/web/src/brand/shapes.ts`, and a test fails if they drift from `branding/`. `OakMark` and `AcornMark` take the colour of the text around them and are hidden from screen readers. Below 60 pixels they use a simpler cut, as the detail would blur.
+- **The header** shows the oak before the tree's or the site's name, inside the same link, so the link keeps its name.
+- **The acorn** sits beside links that add someone or start a tree.
+- **Waits show a loader**: `Loading`, a rocking acorn, for ordinary waits such as loading a page, and `LongWait`, an acorn that grows into an oak, for the jobs that can take a minute or two: uploading and importing a GEDCOM file, clearing or deleting a tree, and preparing an export. Each keeps its words on screen and is a live region, as before. A test fails if a wait is shown as a bare `Status`.
+- **Their animations are in `index.css`**, not in the pictures, as the content security policy allows styles only from the site's own files. With reduced motion asked for they stop altogether: the long loader then shows a still oak with an acorn beside it.
+- **Icons**: `public/favicon.svg` is the small oak, green in light mode and lighter green in dark mode. For browsers without SVG favicons and for iPhone home screens, `scripts/make-icons.ts` draws `favicon-32.png` and a 180-pixel `apple-touch-icon.png` with a green ground. Run it again only when the logo changes.
+- **The `branding/` files carry a signed provenance record** (C2PA) saying Claude made them. It holds no personal data, but it is most of each file's size, so copies the app serves leave it out.
 
 ### Code layout
 

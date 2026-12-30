@@ -3,12 +3,13 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ApiError } from '../api.ts'
+import { Loading } from '../brand/Loading.tsx'
 import { DIALOG } from '../members/members.ts'
 import { SitePage } from '../shell/Header.tsx'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
-import { Alert, Button, CARD, FIELD, LABEL, LINK, SESSION_ENDED, Status } from '../ui.tsx'
+import { Alert, Button, CARD, FIELD, LABEL, LINK, SESSION_ENDED } from '../ui.tsx'
 
 const deletionPlanKey = ['account-deletion'] as const
 
@@ -70,7 +71,7 @@ export function AccountPage() {
         </p>
         {notice !== undefined && <Alert>{notice}</Alert>}
         {plan.isPending ? (
-          <Status>Checking your trees…</Status>
+          <Loading>Checking your trees…</Loading>
         ) : plan.isError && isAdminAccount(plan.error) ? (
           <p className="text-ink">{ADMIN_ACCOUNT}</p>
         ) : plan.isError ? (
@@ -247,7 +248,7 @@ function DeleteDialog({
             ))}
           </>
         )}
-        {remove.isPending && <Status>Deleting your account…</Status>}
+        {remove.isPending && <Loading>Deleting your account…</Loading>}
         {failure !== undefined && <Alert>{failure}</Alert>}
         <div className="flex flex-col gap-3 sm:flex-row">
           <Button type="submit" variant="danger" disabled={!confirmed || remove.isPending}>

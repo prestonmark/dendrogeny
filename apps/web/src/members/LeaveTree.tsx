@@ -2,9 +2,10 @@ import type { Me, TreeSummary } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState } from 'react'
+import { Loading } from '../brand/Loading.tsx'
 import { graphKey, meKey, useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
-import { Alert, Button, PILL, Status } from '../ui.tsx'
+import { Alert, Button, PILL } from '../ui.tsx'
 import { DIALOG, memberFailure, membersKey, useMembers } from './members.ts'
 
 /**
@@ -124,7 +125,7 @@ export function LeaveDialog({ tree, onClose }: { tree: TreeSummary; onClose: () 
             )}
           </>
         )}
-        {isOwner && members.isPending && <Status>Checking the tree&apos;s owners…</Status>}
+        {isOwner && members.isPending && <Loading>Checking the tree&apos;s owners…</Loading>}
         {failure !== undefined && <Alert>{failure}</Alert>}
         <div className="flex flex-col gap-3 sm:flex-row">
           {blocked === undefined && !(isOwner && members.isPending) && (

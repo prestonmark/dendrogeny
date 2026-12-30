@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
 import { ApiError } from '../api.ts'
+import { Loading } from '../brand/Loading.tsx'
 import { DIALOG, ROLE_NAMES } from '../members/members.ts'
 import { SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
@@ -59,7 +60,7 @@ export function UserPage() {
     return (
       <SitePage>
         {back}
-        <Status>Loading the account…</Status>
+        <Loading>Loading the account…</Loading>
       </SitePage>
     )
   }
@@ -322,7 +323,7 @@ function DeleteSection({ user }: { user: AdminUser }) {
       </p>
       {notice !== undefined && <Alert>{notice}</Alert>}
       {plan.isPending ? (
-        <Status>Checking their trees…</Status>
+        <Loading>Checking their trees…</Loading>
       ) : plan.isError ? (
         <LoadError error={plan.error} what="their trees" onRetry={() => void plan.refetch()} />
       ) : plan.data.lastOwnerOf.length > 0 ? (
@@ -524,7 +525,7 @@ function DeleteDialog({
             className={FIELD}
           />
         </div>
-        {remove.isPending && <Status>Deleting the account…</Status>}
+        {remove.isPending && <Loading>Deleting the account…</Loading>}
         {failure !== undefined && <Alert>{failure}</Alert>}
         <div className="flex flex-col gap-3 sm:flex-row">
           <Button type="submit" variant="danger" disabled={!confirmed || remove.isPending}>

@@ -1,7 +1,8 @@
 import { MAX_IMPORT_BYTES, type ImportFailure, type ImportJobReport } from '@dendrogeny/domain'
 import { useId, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
-import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep, Status } from '../ui.tsx'
+import { LongWait } from '../brand/Loading.tsx'
+import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep } from '../ui.tsx'
 import { ImportReport } from './ImportReport.tsx'
 import { useAlive } from './useAlive.ts'
 
@@ -144,9 +145,9 @@ export function ImportSection({
           <Button type="submit">Import</Button>
         </form>
       )}
-      {state.kind === 'uploading' && <Status>Uploading the file…</Status>}
+      {state.kind === 'uploading' && <LongWait>Uploading the file…</LongWait>}
       {state.kind === 'importing' && (
-        <Status>Importing… A large file can take a minute or two.</Status>
+        <LongWait>Importing… A large file can take a minute or two.</LongWait>
       )}
       {state.kind === 'done' && (
         <section aria-labelledby={`${inputId}-done`} className="flex flex-col gap-3">

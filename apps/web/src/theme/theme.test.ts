@@ -21,6 +21,7 @@ const TOKENS = [
   'focus',
   'header',
   'on-header',
+  'mark-on-header',
   'warning',
   'on-warning',
   'error',
@@ -58,7 +59,7 @@ const SCHEMES = {
   dark: colours(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{/),
 }
 
-/** Text needs 4.5:1; focus rings and field borders, which aren't text, need 3:1. */
+/** Text needs 4.5:1; focus rings, field borders and the logo, which aren't text, need 3:1. */
 const PAIRS: [foreground: Token, background: Token, minimum: number][] = [
   ['ink', 'page', 4.5],
   ['ink', 'surface', 4.5],
@@ -70,6 +71,8 @@ const PAIRS: [foreground: Token, background: Token, minimum: number][] = [
   ['accent', 'surface', 4.5],
   ['on-accent', 'accent', 4.5],
   ['on-header', 'header', 4.5],
+  // The logo in the header is a picture, not text, so it needs 3:1 (#178).
+  ['mark-on-header', 'header', 3],
   ['on-warning', 'warning', 4.5],
   ['on-error', 'error', 4.5],
   ['on-error', 'page', 4.5],

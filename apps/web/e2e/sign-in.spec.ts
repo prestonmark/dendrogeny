@@ -68,3 +68,22 @@ test('an address that leads nowhere says so', async ({ page }) => {
   await expect(heading(page, 'Page not found')).toBeVisible()
   await expectAccessible(page)
 })
+
+test('the site serves its icons, linked from every page (#178)', async ({ page, request }) => {
+  await signInAs(page, 'viewer', { signedIn: false })
+  await page.goto('/')
+  await expect(heading(page, SITE_NAME)).toBeVisible()
+  const icons = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''))
+  expect(icons).toEqual(['/favicon.svg', '/favicon-32.png', '/apple-touch-icon.png'])
+  for (const [href, type] of [
+    ['/favicon.svg', 'image/svg+xml'],
+    ['/favicon-32.png', 'image/png'],
+    ['/apple-touch-icon.png', 'image/png'],
+  ] as const) {
+    const response = await request.get(href)
+    expect(response.status(), href).toBe(200)
+    expect(response.headers()['content-type'], href).toContain(type)
+  }
+})

@@ -3,8 +3,9 @@ import { Outlet, useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AuthClient, SignedInUser } from '../auth/auth-client.ts'
 import { GENERIC_SIGN_IN_ERROR, readCallback } from '../auth/callback.ts'
+import { Loading } from '../brand/Loading.tsx'
 import { RETURN_PATH_KEY, safeReturnPath } from '../return-path.ts'
-import { Button, LINK, Status } from '../ui.tsx'
+import { Button, LINK } from '../ui.tsx'
 import { usePageTitle } from './page.tsx'
 import { SessionContext, useServices, type Session, type SessionStore } from './services.tsx'
 
@@ -134,7 +135,7 @@ export function SignInGate() {
   }
   return (
     <Welcome>
-      {(state.kind === 'loading' || state.kind === 'signing-out') && <Status>Loading…</Status>}
+      {(state.kind === 'loading' || state.kind === 'signing-out') && <Loading>Loading…</Loading>}
       {state.kind === 'signed-out' && <SignedOut onSignIn={signIn} />}
       {state.kind === 'sign-in-failed' && (
         <>

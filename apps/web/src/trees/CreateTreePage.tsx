@@ -3,11 +3,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
 import { ApiError } from '../api.ts'
+import { Loading } from '../brand/Loading.tsx'
 import { SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { meKey, useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
-import { Alert, Button, FIELD, LABEL, LINK, SESSION_ENDED, Status } from '../ui.tsx'
+import { Alert, Button, FIELD, LABEL, LINK, SESSION_ENDED } from '../ui.tsx'
 import { treeNameMessage } from './tree-name.ts'
 
 const OWNERS_ONLY = 'Only tree owners can create trees.'
@@ -87,7 +88,7 @@ export function CreateTreePage() {
     <SitePage>
       <PageHeading>Create a tree</PageHeading>
       {me.isPending ? (
-        <Status>Loading your trees…</Status>
+        <Loading>Loading your trees…</Loading>
       ) : me.isError ? (
         <LoadError error={me.error} what="your trees" onRetry={() => void me.refetch()} />
       ) : !ownsATree ? (

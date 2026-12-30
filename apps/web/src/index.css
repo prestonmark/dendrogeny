@@ -21,6 +21,7 @@
   --color-focus: #1f6f54;
   --color-header: #1f6f54;
   --color-on-header: #ffffff;
+  --color-mark-on-header: #ffffff;
   --color-warning: #fff1d6;
   --color-on-warning: #7a4a00;
   --color-error: #fce8e6;
@@ -43,6 +44,7 @@
       --color-focus: #62c79e;
       --color-header: #163a2c;
       --color-on-header: #e4ece6;
+      --color-mark-on-header: #62c79e;
       --color-warning: #3a2c10;
       --color-on-warning: #f3d089;
       --color-error: #3b1714;
@@ -72,6 +74,153 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/*
+ * The loaders (#178), drawn in Loading.tsx. Their animations live here because the Content
+ * Security Policy blocks <style> elements. With less motion asked for they stop altogether,
+ * as the near-zero duration above would make an endless loop flicker: the short one shows a
+ * still acorn, the long one an oak with an acorn beside it.
+ */
+@layer components {
+  .dg-rock {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: dg-rock 1.2s ease-in-out infinite;
+  }
+
+  .dg-oak {
+    animation: dg-oak 6s ease-in-out infinite;
+  }
+
+  .dg-oakgrow {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: dg-oakgrow 6s ease-in-out infinite;
+  }
+
+  .dg-sprout {
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: dg-sprout 6s ease-in-out infinite;
+  }
+
+  .dg-acorn {
+    animation: dg-acorn 6s ease-in-out infinite;
+  }
+
+  .dg-acornsize {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: dg-acornsize 6s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dg-rock,
+    .dg-oak,
+    .dg-oakgrow,
+    .dg-sprout,
+    .dg-acorn,
+    .dg-acornsize {
+      animation: none !important;
+    }
+  }
+}
+
+@keyframes dg-rock {
+  0%,
+  100% {
+    transform: rotate(-10deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes dg-oak {
+  0%,
+  80% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  94%,
+  100% {
+    transform: translate(-22px, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes dg-oakgrow {
+  0%,
+  20% {
+    transform: scale(0);
+  }
+  42%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes dg-sprout {
+  0%,
+  7% {
+    transform: scale(0);
+    opacity: 1;
+  }
+  17%,
+  22% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  29%,
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes dg-acorn {
+  0%,
+  20% {
+    transform: translate(-22px, 0);
+  }
+  20.01%,
+  56% {
+    transform: translate(0, -13px);
+    animation-timing-function: ease-in;
+  }
+  62% {
+    transform: translate(0, 0);
+    animation-timing-function: ease-out;
+  }
+  65% {
+    transform: translate(0, -3px);
+    animation-timing-function: ease-in;
+  }
+  68%,
+  80% {
+    transform: translate(0, 0);
+  }
+  94%,
+  100% {
+    transform: translate(-22px, 0);
+  }
+}
+
+@keyframes dg-acornsize {
+  0%,
+  5% {
+    transform: scale(1);
+  }
+  14%,
+  44% {
+    transform: scale(0);
+  }
+  52%,
+  100% {
+    transform: scale(1);
   }
 }
 

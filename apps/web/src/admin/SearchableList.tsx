@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
+import { Loading } from '../brand/Loading.tsx'
 import { LoadError } from '../shell/page.tsx'
-import { FIELD, LABEL, Status } from '../ui.tsx'
+import { FIELD, LABEL } from '../ui.tsx'
 import { count } from './admin.ts'
 
 /**
@@ -39,7 +40,7 @@ export function SearchableList<T>({
   const listName = `${noun[0]?.toUpperCase() ?? ''}${plural.slice(1)}`
 
   if (isError) return <LoadError error={error} what={`the ${plural}`} onRetry={retry} />
-  if (items === undefined) return <Status>Loading the {plural}…</Status>
+  if (items === undefined) return <Loading>Loading the {plural}…</Loading>
 
   const wanted = search.trim().toLowerCase()
   const shown =

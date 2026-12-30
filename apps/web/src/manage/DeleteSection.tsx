@@ -1,7 +1,8 @@
 import type { ClearFailure, ClearJob } from '@dendrogeny/domain'
 import { useId, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
-import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep, Status } from '../ui.tsx'
+import { LongWait } from '../brand/Loading.tsx'
+import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep } from '../ui.tsx'
 import { useAlive } from './useAlive.ts'
 
 const ONLY_TREE =
@@ -111,7 +112,7 @@ export function DeleteSection({
       {!ownsAnotherTree ? (
         <p className="text-ink">{ONLY_TREE}</p>
       ) : state.kind === 'deleting' ? (
-        <Status>Deleting… A large tree can take a minute or two.</Status>
+        <LongWait>Deleting… A large tree can take a minute or two.</LongWait>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-3">
           <label htmlFor={inputId} className={LABEL}>

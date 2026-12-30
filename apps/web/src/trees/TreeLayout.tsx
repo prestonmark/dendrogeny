@@ -1,12 +1,12 @@
 import { getRouteApi, Link, Outlet, useMatch } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { ApiError } from '../api.ts'
+import { Loading } from '../brand/Loading.tsx'
 import { HeaderSearch } from '../search/HeaderSearch.tsx'
-import { Header, Main, SitePage } from '../shell/Header.tsx'
+import { BRAND_LINK, BrandName, Header, Main, SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useGraph, useMe } from '../shell/queries.ts'
 import { Footer } from '../shell/SignInGate.tsx'
-import { Status } from '../ui.tsx'
 import { TreeContext } from './tree-context.tsx'
 import { preloadTreeView } from './TreePage.tsx'
 
@@ -28,7 +28,7 @@ export function TreeLayout() {
   if (me.isPending) {
     return (
       <SitePage>
-        <Status>Loading the tree…</Status>
+        <Loading>Loading the tree…</Loading>
       </SitePage>
     )
   }
@@ -47,12 +47,8 @@ export function TreeLayout() {
       <Header
         tree={tree}
         brand={
-          <Link
-            to="/trees/$treeId"
-            params={{ treeId }}
-            className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header"
-          >
-            {tree.name}
+          <Link to="/trees/$treeId" params={{ treeId }} className={BRAND_LINK}>
+            <BrandName>{tree.name}</BrandName>
           </Link>
         }
       >
@@ -67,7 +63,7 @@ export function TreeLayout() {
         ) : graph.isError ? (
           <LoadError error={graph.error} what="the tree" onRetry={() => void graph.refetch()} />
         ) : (
-          <Status>Loading the tree…</Status>
+          <Loading>Loading the tree…</Loading>
         )}
       </Main>
       <div className="w-full px-4 pb-4 sm:px-6">

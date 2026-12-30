@@ -2,10 +2,11 @@ import type { Person, Source, TreeGraphPerson } from '@dendrogeny/domain'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useId, useMemo, type ReactNode } from 'react'
+import { Loading } from '../brand/Loading.tsx'
 import { LoadError } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { CARD, LINK, Status } from '../ui.tsx'
+import { CARD, LINK } from '../ui.tsx'
 import { familyLinks, type Relative } from './family-links.ts'
 import { lifeYears } from './life-years.ts'
 import {
@@ -342,7 +343,7 @@ export function PersonDetails({ person }: { person: TreeGraphPerson }) {
       ) : records.error ? (
         <LoadError error={records.error} what="this person's details" onRetry={records.retry} />
       ) : (
-        <Status>Loading details…</Status>
+        <Loading>Loading details…</Loading>
       )}
       <FamilySection personId={person.id} />
       {details && record && (

@@ -1,6 +1,7 @@
 import { hasAtLeastRole } from '@dendrogeny/domain'
 import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
+import { Loading } from '../brand/Loading.tsx'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { startPerson } from '../tree/start-person.ts'
 import { viewOf } from '../tree/views.ts'
@@ -52,7 +53,7 @@ export function TreePage() {
           )}
         </>
       ) : (
-        <Suspense fallback={<Status>Loading the tree…</Status>}>
+        <Suspense fallback={<Loading>Loading the tree…</Loading>}>
           <TreeView
             treeId={tree.treeId}
             graph={graph}

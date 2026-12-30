@@ -1,6 +1,7 @@
 import type { AdminTreeDetail } from '@dendrogeny/domain'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link, useLocation, useNavigate } from '@tanstack/react-router'
+import { Loading } from '../brand/Loading.tsx'
 import { DeleteSection } from '../manage/DeleteSection.tsx'
 import type { MemberContext } from '../members/members.ts'
 import { ManageMembers } from '../members/MembersPage.tsx'
@@ -8,7 +9,7 @@ import { SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
-import { CARD, LINK, Status } from '../ui.tsx'
+import { CARD, LINK } from '../ui.tsx'
 import { adminTreeKey, adminTreesKey, adminUsersKey, formatDay, isNotFound } from './admin.ts'
 
 const route = getRouteApi('/_app/admin/trees/$treeId')
@@ -38,7 +39,7 @@ export function AdminTreePage() {
     return (
       <SitePage>
         {back}
-        <Status>Loading the tree…</Status>
+        <Loading>Loading the tree…</Loading>
       </SitePage>
     )
   }

@@ -1,7 +1,8 @@
 import type { ClearCounts, ClearFailure } from '@dendrogeny/domain'
 import { useId, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
-import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep, Status } from '../ui.tsx'
+import { LongWait } from '../brand/Loading.tsx'
+import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep } from '../ui.tsx'
 import { useAlive } from './useAlive.ts'
 
 const FAILURES: Record<ClearFailure, string> = {
@@ -98,7 +99,7 @@ export function ClearSection({
         members stay. This can&apos;t be undone.
       </p>
       {state.kind === 'clearing' ? (
-        <Status>Clearing… A large tree can take a minute or two.</Status>
+        <LongWait>Clearing… A large tree can take a minute or two.</LongWait>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-3">
           <label htmlFor={inputId} className={LABEL}>

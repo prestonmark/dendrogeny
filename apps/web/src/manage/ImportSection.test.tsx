@@ -119,9 +119,9 @@ describe('importing', () => {
     setUp(importing(job))
     choose(gedcomFile())
     fireEvent.click(importButton())
-    expect(
-      await screen.findByText('Importing… A large file can take a minute or two.'),
-    ).toBeDefined()
+    const status = await screen.findByText('Importing… A large file can take a minute or two.')
+    // The acorn growing into an oak, for a job that can take a while (#178).
+    expect(status.querySelector('svg')?.getAttribute('data-wait')).toBe('long')
   })
 
   it('follows the job until it is done, then shows the report', async () => {

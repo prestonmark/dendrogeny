@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import { useId, useState, type ReactNode } from 'react'
 import { ApiError } from '../api.ts'
+import { Loading } from '../brand/Loading.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { CARD, LINK, Status } from '../ui.tsx'
+import { CARD, LINK } from '../ui.tsx'
 import { isConflict, saveFailure } from './failures.ts'
 import { fullName, nameLabel, timeline } from './person-details.ts'
 import { overLatest, personFormFromRecord, type PersonContent } from './person-form.ts'
@@ -95,7 +96,7 @@ function LoadRecord({ personId, cancel }: { personId: string; cancel: ReactNode 
       />
     )
   }
-  if (!record.data) return <Status>Loading…</Status>
+  if (!record.data) return <Loading>Loading…</Loading>
   return <EditForm record={record.data} cancel={cancel} />
 }
 
