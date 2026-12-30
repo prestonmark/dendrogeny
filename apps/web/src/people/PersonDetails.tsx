@@ -1,8 +1,16 @@
-import type { Person, Source, TreeGraphPerson } from '@dendrogeny/domain'
+import {
+  hasAtLeastRole,
+  type Family,
+  type Person,
+  type RelativeKind,
+  type Source,
+  type TreeGraphPerson,
+} from '@dendrogeny/domain'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useId, useMemo, type ReactNode } from 'react'
 import { Loading } from '../brand/Loading.tsx'
+import { AcornMark } from '../brand/Marks.tsx'
 import { LoadError } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
@@ -13,6 +21,7 @@ import {
   citedSources,
   facts,
   fullName,
+  marriageYear,
   nameLabel,
   timeline,
   type CitedSource,
@@ -82,59 +91,174 @@ function RelativeItem({ relative }: { relative: Relative }) {
 
 const LIST = 'grid gap-3 sm:grid-cols-2'
 
-function RelativeList({ title, relatives }: { title: string; relatives: readonly Relative[] }) {
-  const id = useId()
-  if (relatives.length === 0) return null
+/** A link to add a relative, with the acorn beside its words (#175, #178). */
+function AddLink({
+  personId,
+  kind,
+  familyId,
+  children,
+}: {
+  personId: string
+  kind: RelativeKind
+  familyId?: string
+  children: ReactNode
+}) {
+  const { tree } = useTree()
   return (
-    <div className="flex flex-col gap-2">
-      <SubHeading id={id}>{title}</SubHeading>
-      <ul aria-labelledby={id} className={LIST}>
-        {relatives.map((relative) => (
-          <RelativeItem key={relative.personId} relative={relative} />
-        ))}
-      </ul>
+    <Link
+      to="/trees/$treeId/people/new"
+      params={{ treeId: tree.treeId }}
+      search={{ of: personId, as: kind, ...(familyId !== undefined && { family: familyId }) }}
+      className={`inline-flex min-h-11 items-center gap-2 self-start ${LINK}`}
+    >
+      <AcornMark size={18} className="shrink-0" />
+      {children}
+    </Link>
+  )
+}
+
+/** One part of the Family section, such as Parents, with its heading. */
+function FamilyPart({
+  title,
+  headingId,
+  children,
+}: {
+  title: string
+  headingId: string
+  children: ReactNode
+}) {
+  return (
+    <div data-family-part className="flex flex-col gap-2">
+      <SubHeading id={headingId}>{title}</SubHeading>
+      {children}
     </div>
   )
 }
 
-function FamilySection({ personId }: { personId: string }) {
-  const { graph } = useTree()
+/**
+ * Parents, each partner with their children beneath them, and siblings (#86, #175). Editors
+ * and owners add a relative right where they would appear, so every part shows for them,
+ * even with no one in it yet. A marriage year shows once the family records have loaded.
+ */
+function FamilySection({
+  personId,
+  records,
+}: {
+  personId: string
+  /** The person's partner families, once loaded, for the years they married. */
+  records: readonly Family[] | undefined
+}) {
+  const { tree, graph } = useTree()
   const links = useMemo(() => familyLinks(graph, personId), [graph, personId])
+  const married = useMemo(
+    () => new Map((records ?? []).map((family) => [family.id, marriageYear(family)])),
+    [records],
+  )
+  const parentsId = useId()
   const partnersId = useId()
+  const siblingsId = useId()
+  const canAdd = hasAtLeastRole(tree.role, 'editor')
+  const nameOf = (id: string) => graph.people.find((person) => person.id === id)?.name
   const none =
     links.parents.length === 0 && links.families.length === 0 && links.siblings.length === 0
 
   return (
     <Section title="Family">
-      {none && <p className="text-quiet">No family recorded.</p>}
-      <RelativeList title="Parents" relatives={links.parents} />
-      {links.families.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <SubHeading id={partnersId}>Partners and children</SubHeading>
-          <ul aria-labelledby={partnersId} className="flex flex-col gap-4">
-            {links.families.map(({ familyId, partner, children }) => (
-              <li key={familyId} className="flex flex-col gap-2 border-l-2 border-line pl-4">
-                {partner ? (
-                  <p className="flex flex-col">
-                    <span className="text-sm text-quiet">{partner.label}</span>
-                    <PersonLink personId={partner.personId} />
-                  </p>
-                ) : (
-                  <p className="text-quiet">Partner not recorded</p>
-                )}
-                {children.length > 0 && (
-                  <ul aria-label="Children" className={LIST}>
-                    {children.map((child) => (
-                      <RelativeItem key={child.personId} relative={child} />
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {none && !canAdd && <p className="text-quiet">No family recorded.</p>}
+      {(links.parents.length > 0 || canAdd) && (
+        <FamilyPart title="Parents" headingId={parentsId}>
+          {links.parents.length > 0 && (
+            <ul aria-labelledby={parentsId} className={LIST}>
+              {links.parents.map((relative) => (
+                <RelativeItem key={relative.personId} relative={relative} />
+              ))}
+            </ul>
+          )}
+          {canAdd && (
+            <AddLink personId={personId} kind="parent">
+              Add a parent
+            </AddLink>
+          )}
+        </FamilyPart>
       )}
-      <RelativeList title="Siblings" relatives={links.siblings} />
+      {(links.families.length > 0 || canAdd) && (
+        <FamilyPart title="Partners and children" headingId={partnersId}>
+          {links.families.length > 0 && (
+            <ul aria-labelledby={partnersId} className="flex flex-col gap-4">
+              {links.families.map(({ familyId, partner, children }) => {
+                const year = married.get(familyId)
+                const partnerName = partner && nameOf(partner.personId)
+                return (
+                  <li key={familyId} data-partner className="flex flex-col gap-2">
+                    {partner ? (
+                      <p className="flex flex-col">
+                        <span className="text-sm text-quiet">
+                          {partner.label}
+                          {year !== undefined && `, married ${year}`}
+                        </span>
+                        <PersonLink personId={partner.personId} />
+                      </p>
+                    ) : (
+                      <p className="text-quiet">Partner not recorded</p>
+                    )}
+                    {(children.length > 0 || canAdd) && (
+                      <div className="ml-2 flex flex-col gap-2 border-l-2 border-line pl-4">
+                        {children.length > 0 && (
+                          <ul
+                            aria-label={
+                              partner
+                                ? `Children with ${partnerName || 'this partner'}`
+                                : 'Children'
+                            }
+                            className="flex flex-col gap-3"
+                          >
+                            {children.map((child) => (
+                              <RelativeItem key={child.personId} relative={child} />
+                            ))}
+                          </ul>
+                        )}
+                        {canAdd && (
+                          <AddLink personId={personId} kind="child" familyId={familyId}>
+                            {partner
+                              ? `Add a child with ${partnerName || 'this partner'}`
+                              : 'Add a child to this family'}
+                          </AddLink>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {canAdd && (
+            <>
+              <AddLink personId={personId} kind="partner">
+                Add a partner
+              </AddLink>
+              <AddLink personId={personId} kind="child">
+                {links.families.length > 0 ? 'Add a child with someone else' : 'Add a child'}
+              </AddLink>
+            </>
+          )}
+        </FamilyPart>
+      )}
+      {(links.siblings.length > 0 || canAdd) && (
+        <FamilyPart title="Siblings" headingId={siblingsId}>
+          {links.siblings.length > 0 && (
+            <ul aria-labelledby={siblingsId} className={LIST}>
+              {links.siblings.map((relative) => (
+                <RelativeItem key={relative.personId} relative={relative} />
+              ))}
+            </ul>
+          )}
+          {canAdd && (
+            <AddLink personId={personId} kind="sibling">
+              Add a brother or sister
+            </AddLink>
+          )}
+        </FamilyPart>
+      )}
     </Section>
   )
 }
@@ -345,7 +469,7 @@ export function PersonDetails({ person }: { person: TreeGraphPerson }) {
       ) : (
         <Loading>Loading details…</Loading>
       )}
-      <FamilySection personId={person.id} />
+      <FamilySection personId={person.id} records={families} />
       {details && record && (
         <>
           {record.notes && record.notes.length > 0 && (

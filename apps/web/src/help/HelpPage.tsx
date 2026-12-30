@@ -105,9 +105,10 @@ export function HelpPage() {
 
       <Section title="Adding relatives">
         <p>
-          Editors and owners can add to the tree. On someone&apos;s page, choose Add a parent, Add a
-          partner, Add a child or Add a brother or sister. In the tree, an Add a parent box marks a
-          parent who isn&apos;t recorded yet.
+          Editors and owners can add to the tree. In the Family section of someone&apos;s page,
+          choose Add a parent, Add a partner, Add a child with one of their partners, or Add a
+          brother or sister. In the tree, an Add a parent box marks a parent who isn&apos;t recorded
+          yet.
         </p>
         <p>
           To correct someone&apos;s details, choose Edit on their page. If a relative is already in

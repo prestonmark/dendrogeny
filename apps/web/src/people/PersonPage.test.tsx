@@ -284,6 +284,50 @@ describe('the person page', () => {
     expect(within(family).getByRole('list', { name: 'Siblings' })).toBeDefined()
   })
 
+  describe('the Family section (#175)', () => {
+    /** The list item of a partner's row in Partners and children. */
+    const partnerRow = async (name: string) => {
+      const family = await section('Family')
+      const partners = within(family).getByRole('list', { name: 'Partners and children' })
+      const link = within(partners).getByRole('link', { name })
+      return link.closest('li[data-partner]') as HTMLElement
+    }
+
+    it('gives each partner a row, with the year they married once their family loads', async () => {
+      renderPerson(HAZEL)
+      const rowan = await partnerRow('Rowan Quince')
+      await waitFor(() => {
+        expect(rowan.textContent).toContain('Husband, married 1872')
+      })
+      const larch = await partnerRow('Larch Hale')
+      expect(larch.textContent).toContain('Husband')
+      expect(larch.textContent).not.toContain('married')
+    })
+
+    it("lists each partner's children beneath them, in a list of their own", async () => {
+      renderPerson(HAZEL)
+      const rowan = await partnerRow('Rowan Quince')
+      const children = within(rowan).getByRole('list', { name: 'Children with Rowan Quince' })
+      expect(
+        within(children)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(['Willow Quince'])
+      const larch = await partnerRow('Larch Hale')
+      expect(
+        within(within(larch).getByRole('list', { name: 'Children with Larch Hale' }))
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(['Aspen Hale'])
+    })
+
+    it('offers a viewer no add links', async () => {
+      renderPerson(HAZEL)
+      await partnerRow('Rowan Quince')
+      expect(screen.queryAllByRole('link', { name: /^Add / })).toEqual([])
+    })
+  })
+
   it('opens a relative from a family link', async () => {
     renderPerson(HAZEL)
     fireEvent.click(

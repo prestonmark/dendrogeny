@@ -275,7 +275,7 @@ describe('the help page (#126)', () => {
       /Search people box/,
       /choose How are we related\?/,
       /Print or Save as image/,
-      /Add a parent, Add a partner, Add a child or Add a brother or sister/,
+      /In the Family section of someone's page, choose Add a parent, Add a partner, Add a child with one of their partners, or Add a brother or sister/,
       /Family links/,
     ]) {
       expect(screen.getByText(words)).toBeDefined()

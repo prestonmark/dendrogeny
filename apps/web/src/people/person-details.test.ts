@@ -1,6 +1,13 @@
 import { parseDate, type Family, type GenealogicalDate, type Person } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
-import { citedSources, facts, fullName, nameLabel, timeline } from './person-details.ts'
+import {
+  citedSources,
+  facts,
+  fullName,
+  marriageYear,
+  nameLabel,
+  timeline,
+} from './person-details.ts'
 
 // What the person page shows from the full records (#86): names, a timeline, facts and the
 // sources cited.
@@ -214,5 +221,46 @@ describe('citedSources', () => {
         ],
       },
     ])
+  })
+})
+
+describe('marriageYear (#175)', () => {
+  const family = (...events: NonNullable<Family['events']>): Family => ({
+    id: id(21),
+    partners: [HAZEL, ROWAN],
+    children: [],
+    events,
+    version: 1,
+  })
+
+  it.each([
+    ['12 MAR 1872', '1872'],
+    ['ABT 1872', 'about 1872'],
+    ['EST 1872', 'about 1872'],
+    ['BEF 1872', 'before 1872'],
+    ['AFT 1872', 'after 1872'],
+    ['BET 1870 AND 1872', 'between 1870 and 1872'],
+  ])('reads %s as %s', (text, year) => {
+    expect(marriageYear(family({ type: 'marriage', date: date(text) }))).toBe(year)
+  })
+
+  it('takes the first marriage that has a year', () => {
+    expect(
+      marriageYear(
+        family(
+          { type: 'engagement', date: date('1870') },
+          { type: 'marriage' },
+          { type: 'marriage', date: date('(in the spring)') },
+          { type: 'marriage', date: date('1872') },
+          { type: 'marriage', date: date('1880') },
+        ),
+      ),
+    ).toBe('1872')
+  })
+
+  it('is undefined when no marriage has a year', () => {
+    expect(marriageYear(family())).toBeUndefined()
+    expect(marriageYear({ ...family(), events: undefined })).toBeUndefined()
+    expect(marriageYear(family({ type: 'divorce', date: date('1890') }))).toBeUndefined()
   })
 })

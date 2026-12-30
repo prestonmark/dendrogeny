@@ -1,5 +1,6 @@
 import {
   ageAt,
+  eventYear,
   formatDate,
   type Attribute,
   type Citation,
@@ -292,4 +293,37 @@ export function citedSources(person: Person, partnerFamilies: readonly Family[])
     }
   }
   return [...bySource].map(([sourceId, citations]) => ({ sourceId, citations }))
+}
+
+/** A date's year with how sure it is, such as "about 1872", or undefined with no year. */
+function yearText(date: GenealogicalDate): string | undefined {
+  const year = eventYear(date)
+  if (year === undefined) return undefined
+  switch (date.kind) {
+    case 'about':
+    case 'calculated':
+    case 'estimated':
+      return `about ${String(year)}`
+    case 'before':
+    case 'after':
+      return `${date.kind} ${String(year)}`
+    case 'between': {
+      const end = eventYear({ kind: 'date', date: date.to, original: '' })
+      return end === undefined || end === year
+        ? `about ${String(year)}`
+        : `between ${String(year)} and ${String(end)}`
+    }
+    default:
+      return String(year)
+  }
+}
+
+/** The year a couple married, from the first marriage with one, for the Family section (#175). */
+export function marriageYear(family: Family): string | undefined {
+  for (const event of family.events ?? []) {
+    if (event.type !== 'marriage' || event.date === undefined) continue
+    const text = yearText(event.date)
+    if (text !== undefined) return text
+  }
+  return undefined
 }

@@ -1,22 +1,14 @@
-import { hasAtLeastRole, RELATIVE_KINDS, type RelativeKind } from '@dendrogeny/domain'
+import { hasAtLeastRole } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api.ts'
-import { AcornMark } from '../brand/Marks.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Alert, PILL, SESSION_ENDED } from '../ui.tsx'
 import { DeletePerson } from './DeletePerson.tsx'
 import { BUSY } from './failures.ts'
 import { storeLink, type LinkField } from './links.ts'
-
-const ADD_LABELS: Record<RelativeKind, string> = {
-  parent: 'Add a parent',
-  partner: 'Add a partner',
-  child: 'Add a child',
-  sibling: 'Add a brother or sister',
-}
 
 const FAILURES: Record<string, string> = {
   ...BUSY,
@@ -204,22 +196,6 @@ export function PersonActions({ personId }: { personId: string }) {
           </>
         )}
       </div>
-      {hasAtLeastRole(tree.role, 'editor') && (
-        <div role="group" aria-label="Add a relative" className="flex flex-wrap gap-2">
-          {RELATIVE_KINDS.map((kind) => (
-            <Link
-              key={kind}
-              to="/trees/$treeId/people/new"
-              params={{ treeId }}
-              search={{ of: personId, as: kind }}
-              className={`gap-2 ${PILL}`}
-            >
-              <AcornMark size={18} className="shrink-0 text-accent" />
-              {ADD_LABELS[kind]}
-            </Link>
-          ))}
-        </div>
-      )}
       {failure !== undefined && <Alert>{failure}</Alert>}
     </div>
   )
