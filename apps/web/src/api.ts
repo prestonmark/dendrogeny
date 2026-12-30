@@ -10,6 +10,8 @@ import {
   exportResponseSchema,
   importJobSchema,
   familySchema,
+  historyEntryDetailSchema,
+  historyPageSchema,
   memberListSchema,
   memberSchema,
   displayNameSchema,
@@ -33,6 +35,8 @@ import {
   type ClearJob,
   type ExportResponse,
   type Family,
+  type HistoryEntryDetail,
+  type HistoryPage,
   type ImportJob,
   type ImportUpload,
   type InvitationRequest,
@@ -85,6 +89,14 @@ export interface Api {
   startClear(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
   fetchClear(accessToken: string, treeId: string, clearId: string): Promise<ClearJob>
   /** One full record, with notes, citations and raw GEDCOM. */
+  /** One page of the tree's history, newest first; the next with the cursor it gave (#197). */
+  fetchHistory(accessToken: string, treeId: string, cursor?: string): Promise<HistoryPage>
+  /** One entry, with each record's copies. */
+  fetchHistoryEntry(
+    accessToken: string,
+    treeId: string,
+    entryId: string,
+  ): Promise<HistoryEntryDetail>
   fetchPerson(accessToken: string, treeId: string, personId: string): Promise<Person>
   fetchFamily(accessToken: string, treeId: string, familyId: string): Promise<Family>
   fetchSource(accessToken: string, treeId: string, sourceId: string): Promise<Source>
@@ -277,6 +289,16 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
     fetchClear: (accessToken, treeId, clearId) =>
       call(treePath(treeId, `clears/${encodeURIComponent(clearId)}`), accessToken, clearJobSchema),
+
+    fetchHistory: (accessToken, treeId, cursor) =>
+      call(pagePath(treePath(treeId, 'history'), cursor), accessToken, historyPageSchema),
+
+    fetchHistoryEntry: (accessToken, treeId, entryId) =>
+      call(
+        treePath(treeId, `history/${encodeURIComponent(entryId)}`),
+        accessToken,
+        historyEntryDetailSchema,
+      ),
 
     fetchPerson: (accessToken, treeId, personId) =>
       call(treePath(treeId, `people/${encodeURIComponent(personId)}`), accessToken, personSchema),

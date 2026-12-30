@@ -273,3 +273,14 @@ export {
   type RenamedTree,
   type TreeNameProblem,
 } from './trees.ts'
+export {
+  familyDifferences,
+  personDifferences,
+  sourceDifferences,
+  type FamilyDifference,
+  type ItemDifference,
+  type PersonDifference,
+  type SourceDifference,
+  type SourceRepository,
+  type ValueDifference,
+} from './record-differences.ts'

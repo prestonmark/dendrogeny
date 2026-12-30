@@ -1,0 +1,222 @@
+import type {
+  HistoryActor,
+  HistoryCounts,
+  HistoryEntry,
+  HistoryMember,
+  HistoryRecord,
+  Role,
+  TreeGraph,
+} from '@dendrogeny/domain'
+import { NO_NAME } from '../people/relative-words.ts'
+
+/**
+ * What the history says of each entry (#197): who made it, when, and a summary in plain
+ * English. Names come from the tree as it is now, so someone renamed shows by their new name
+ * and someone since deleted by no name at all.
+ */
+
+/** A person a summary names: linked while they're in the tree. */
+export interface SummaryPerson {
+  personId: string
+  name: string
+}
+
+/** A summary, as text and the people in it, in order. */
+export type SummaryPart = string | SummaryPerson
+
+/** Someone named in a summary who is no longer in the tree. */
+export const GONE = 'someone no longer in the tree'
+
+/** How many people a summary names before it counts the rest. */
+const NAMED = 3
+
+/** The summary as plain text. */
+export function summaryText(parts: readonly SummaryPart[]): string {
+  return parts.map((part) => (typeof part === 'string' ? part : part.name)).join('')
+}
+
+/** Who made an entry, to start a line: "You", their name, or "A former member". */
+export function actorWords(by: HistoryActor): string {
+  if (by.kind === 'admin') return 'The site admin'
+  if (by.kind === 'former') return 'A former member'
+  if (by.you) return 'You'
+  return by.name ?? by.email ?? 'A member'
+}
+
+/** A member an entry names, within a sentence: "you", their name, or "a former member". */
+export function memberWords(member: HistoryMember): string {
+  if (member.kind === 'former') return 'a former member'
+  if (member.you) return 'you'
+  return member.name ?? member.email ?? 'a member'
+}
+
+/** When an entry was made, in the reader's time zone unless one is given. */
+export function formatWhen(iso: string, timeZone?: string): string {
+  return (
+    new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      ...(timeZone !== undefined && { timeZone }),
+    })
+      .format(new Date(iso))
+      // Newer ICU puts a narrow no-break space before AM and PM.
+      .replace(/\u202f/g, ' ')
+  )
+}
+
+/** "1 person", "1,234 people". */
+function count(n: number, one: string, many: string): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+}
+
+function countsWords({ people, families, sources }: HistoryCounts): string {
+  return `${count(people, 'person', 'people')}, ${count(families, 'family', 'families')} and ${count(sources, 'source', 'sources')}`
+}
+
+const ROLE_WORDS: Record<Role, string> = {
+  viewer: 'a viewer',
+  editor: 'an editor',
+  owner: 'an owner',
+}
+
+/** A person in a summary: linked by their name now, or words for someone who has gone. */
+function personPart(graph: TreeGraph, personId: string): SummaryPart {
+  const person = graph.people.find((candidate) => candidate.id === personId)
+  return person ? { personId, name: person.name || NO_NAME } : GONE
+}
+
+/** Such as "A, B, C and 2 others", each person a part of its own. */
+function peopleParts(graph: TreeGraph, personIds: readonly string[]): SummaryPart[] {
+  const named = personIds.slice(0, NAMED).map((personId) => personPart(graph, personId))
+  const others = personIds.length - named.length
+  const items: SummaryPart[] =
+    others > 0 ? [...named, count(others, 'other', 'others')] : [...named]
+  return items.flatMap((item, index) => {
+    if (index === 0) return [item]
+    return [index === items.length - 1 ? ' and ' : ', ', item]
+  })
+}
+
+/**
+ * How a person added relates to the families changed with them, from the tree as it is now:
+ * a child of a family's partners, a parent of its children, or a partner of the other partner.
+ */
+function relationParts(
+  graph: TreeGraph,
+  personId: string,
+  familyIds: ReadonlySet<string>,
+): SummaryPart[] {
+  const families = graph.families.filter((family) => familyIds.has(family.id))
+  const asChild = families.find(
+    (family) =>
+      family.partners.length > 0 && family.children.some((child) => child.personId === personId),
+  )
+  if (asChild) return [' as a child of ', ...peopleParts(graph, asChild.partners)]
+  const asPartner = families.filter((family) => family.partners.includes(personId))
+  const asParent = asPartner.find((family) => family.children.length > 0)
+  if (asParent) {
+    return [
+      ' as a parent of ',
+      ...peopleParts(
+        graph,
+        asParent.children.map((child) => child.personId),
+      ),
+    ]
+  }
+  const other = asPartner
+    .flatMap((family) => family.partners)
+    .find((partnerId) => partnerId !== personId)
+  return other === undefined ? [] : [' as a partner of ', personPart(graph, other)]
+}
+
+const SOURCE_VERBS: Record<HistoryRecord['action'], string> = {
+  create: 'Added',
+  update: 'Edited',
+  delete: 'Deleted',
+}
+
+/** An edit's summary, from the records it wrote, most telling first. */
+function editSummary(records: readonly HistoryRecord[], graph: TreeGraph): SummaryPart[] {
+  const ids = (type: HistoryRecord['type'], action?: HistoryRecord['action']) =>
+    records
+      .filter(
+        (record) => record.type === type && (action === undefined || record.action === action),
+      )
+      .map((record) => record.id)
+  const created = ids('person', 'create')
+  const deleted = ids('person', 'delete')
+  const updated = ids('person', 'update')
+  const families = ids('family')
+
+  if (created.length === 1 && created[0] !== undefined) {
+    return [
+      'Added ',
+      personPart(graph, created[0]),
+      ...relationParts(graph, created[0], new Set(families)),
+    ]
+  }
+  if (created.length > 1) return ['Added ', ...peopleParts(graph, created)]
+  // A deleted person's name has gone with them: the entry's page has it, from the copy.
+  if (deleted.length > 0) {
+    return [
+      deleted.length === 1
+        ? 'Deleted a person'
+        : `Deleted ${count(deleted.length, 'person', 'people')}`,
+    ]
+  }
+  if (updated.length > 0) return ['Edited ', ...peopleParts(graph, updated)]
+  if (families.length > 1) return [`Changed ${count(families.length, 'family', 'families')}`]
+  if (families.length === 1) {
+    const family = graph.families.find((candidate) => candidate.id === families[0])
+    if (!family || family.partners.length === 0) return ['Changed a family']
+    return ['Changed the family of ', ...peopleParts(graph, family.partners)]
+  }
+  const sources = records.filter((record) => record.type === 'source')
+  const first = sources[0]
+  if (first) {
+    const verb = SOURCE_VERBS[first.action]
+    return [
+      sources.length === 1
+        ? `${verb} a source`
+        : `${verb} ${count(sources.length, 'source', 'sources')}`,
+    ]
+  }
+  return ['Changed the tree']
+}
+
+/** What an entry did, in plain English, with the people it names. */
+export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart[] {
+  switch (entry.kind) {
+    case 'edit':
+      return editSummary(entry.records, graph)
+    case 'home_person':
+      return entry.personId === undefined
+        ? ['Cleared the home person']
+        : ['Set the home person to ', personPart(graph, entry.personId)]
+    case 'rename':
+      return ['Renamed the tree']
+    case 'member_invited':
+      return [`Invited ${memberWords(entry.member)} as ${ROLE_WORDS[entry.role]}`]
+    case 'member_role':
+      return [`Made ${memberWords(entry.member)} ${ROLE_WORDS[entry.role]}`]
+    case 'member_removed':
+      return [`Removed ${memberWords(entry.member)} from the tree`]
+    case 'member_left':
+      return ['Left the tree']
+    case 'import':
+      return entry.outcome === 'done' && entry.counts
+        ? [`Imported ${countsWords(entry.counts)}`]
+        : ['Tried to import a file, which failed']
+    case 'clear':
+      if (entry.outcome === 'done' && entry.counts) {
+        return [`Cleared the tree of ${countsWords(entry.counts)}`]
+      }
+      return [
+        entry.deletesTree
+          ? 'Tried to delete the tree, which failed'
+          : 'Tried to clear the tree, which failed',
+      ]
+    case 'download':
+      return ['Downloaded the tree']
+  }
+}
