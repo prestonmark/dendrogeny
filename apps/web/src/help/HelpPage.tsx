@@ -31,8 +31,8 @@ export function HelpPage() {
           with Google instead.
         </p>
         <p>
-          To sign in faster next time with your fingerprint, face or device PIN, choose Add a
-          passkey from the menu.
+          To sign in faster next time with your fingerprint, face or device PIN, choose your
+          initials at the top right, then Add a passkey.
         </p>
       </Section>
 
@@ -123,7 +123,7 @@ export function HelpPage() {
       <Section title="Looking after a tree">
         <p>
           Owners can invite relatives, change their roles, import or export the tree and rename it:
-          choose Manage this tree from the menu.
+          choose Tree at the top, then Manage this tree.
         </p>
       </Section>
 

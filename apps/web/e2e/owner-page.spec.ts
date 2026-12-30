@@ -1,6 +1,14 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { emptyTree, expectAccessible, heading, SAMPLE_FILE, signInAs, TREE } from './fixtures.ts'
+import {
+  emptyTree,
+  expectAccessible,
+  heading,
+  openMenu,
+  SAMPLE_FILE,
+  signInAs,
+  TREE,
+} from './fixtures.ts'
 
 test.beforeEach(async ({ request }) => {
   await emptyTree(request)
@@ -38,8 +46,7 @@ test('the owner imports a GEDCOM file, downloads it again, and clears the tree',
   })
 
   await test.step('download the tree as a GEDCOM file', async () => {
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page.getByRole('link', { name: 'Manage this tree' }).click()
+    await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Manage this tree' }).click()
     const downloading = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download GEDCOM' }).click()
     const download = await downloading

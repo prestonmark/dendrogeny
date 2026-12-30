@@ -81,15 +81,16 @@ export function PrivacyPolicy({
 
       <Section title="Changing or removing details">
         <p>
-          To stop being a member of a tree, choose Leave this tree from the tree&apos;s menu. If you
+          To stop being a member of a tree, choose Tree at the top, then Leave this tree. If you
           leave your only tree, your account is deleted too.
         </p>
         <p>
-          To change or clear the name the site shows for you, choose Your account from the menu.
+          To change or clear the name the site shows for you, choose your initials at the top right,
+          then Your account.
         </p>
         <p>
-          To delete your account, choose Your account from the menu. You leave every tree, and any
-          tree where you&apos;re the only member is deleted with it.
+          To delete your account, choose your initials at the top right, then Your account. You
+          leave every tree, and any tree where you&apos;re the only member is deleted with it.
         </p>
         <p>
           To have your own details or a relative&apos;s corrected or removed from the tree, email{' '}

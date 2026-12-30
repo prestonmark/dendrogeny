@@ -31,9 +31,6 @@ export function UsersPage() {
 
   return (
     <SitePage>
-      <Link to="/admin" className={`self-start ${LINK}`}>
-        Admin
-      </Link>
       <PageHeading>Users</PageHeading>
       {deleted !== undefined && (
         <p role="status" className="rounded-2xl border border-line bg-surface p-4 text-ink">

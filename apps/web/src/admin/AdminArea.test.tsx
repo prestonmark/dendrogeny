@@ -1,14 +1,14 @@
 import type { Me } from '@dendrogeny/domain'
 import { createMemoryHistory } from '@tanstack/react-router'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App.tsx'
 import type { AuthClient } from '../auth/auth-client.ts'
 import { createQueryClient } from '../query-client.ts'
 import { fakeApi, GRAPH } from '../testing/fake-api.ts'
 
-// The system admin in the web app (ADR 0012, #122, #125): an Admin link in the menu, and the
-// admin area it leads to, which no one else can find. Made-up trees.
+// The system admin in the web app (ADR 0012, #122, #125): the admin area, which no one else
+// can find. The header's Admin menu is tested with the header (#172). Made-up trees.
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -59,59 +59,21 @@ function renderAt(path: string, me: Me) {
   return { history, api }
 }
 
-/** Opens the menu once the page shows `ready`, a link that needs /api/me to have loaded. */
-async function openMenu(ready: string) {
-  await screen.findByRole('link', { name: ready })
-  const [button] = screen.getAllByRole('button', { name: 'Menu' })
-  if (!button) throw new Error('No menu button')
-  fireEvent.click(button)
-  return screen.getByRole('navigation', { name: 'Menu' })
-}
-
-describe('the menu', () => {
-  it('links the admin to the Admin page', async () => {
-    const { history } = renderAt('/', ADMIN)
-    fireEvent.click(within(await openMenu('Admin page')).getByRole('link', { name: 'Admin' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Admin' })).toBeDefined()
-    expect(history.location.pathname).toBe('/admin')
-  })
-
-  it('offers no Admin link to anyone else, even an owner', async () => {
-    // With one tree, the owner goes straight to it.
-    renderAt('/', OWNER)
-    expect(within(await openMenu('Ash Family')).queryByRole('link', { name: 'Admin' })).toBeNull()
-  })
-})
-
 describe('the list of trees', () => {
-  it('tells an admin in no tree that they are not a member of any, and where the Admin page is', async () => {
+  it('tells an admin in no tree that they are not a member of any, and leads to Users', async () => {
     renderAt('/', ADMIN)
     expect(
       await screen.findByText(
         "You're the site's admin, and not a member of any tree. You can't see a tree's family details unless you're a member of it.",
       ),
     ).toBeDefined()
-    expect(screen.getByRole('link', { name: 'Admin page' }).getAttribute('href')).toBe('/admin')
+    expect(
+      screen.getByRole('link', { name: 'Look after users and trees' }).getAttribute('href'),
+    ).toBe('/admin/users')
   })
 })
 
-describe('the Admin page (#125)', () => {
-  it('says what the admin can and cannot see, and leads to users, trees and a new tree', async () => {
-    renderAt('/admin', ADMIN)
-    expect(await screen.findByRole('heading', { level: 1, name: 'Admin' })).toBeDefined()
-    expect(
-      await screen.findByText(
-        "You look after the site's accounts and trees. You can't see a tree's family details unless you're a member of it.",
-      ),
-    ).toBeDefined()
-    expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/admin/users')
-    expect(screen.getByRole('link', { name: 'Trees' }).getAttribute('href')).toBe('/admin/trees')
-    expect(screen.getByRole('link', { name: 'Create a tree' }).getAttribute('href')).toBe(
-      '/admin/trees/new',
-    )
-    expect(document.title).toBe('Admin · Example Family Tree')
-  })
-
+describe('the admin area (#125)', () => {
   it.each([
     '/admin',
     '/admin/users',

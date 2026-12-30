@@ -117,7 +117,7 @@ describe("renaming the tree on the owner's page", () => {
     await save()
     await screen.findByText('Renamed to Quince family.')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tree' }))
     fireEvent.click(screen.getByRole('link', { name: 'Your trees' }))
     const list = await screen.findByRole('list', { name: 'Your family trees' })
     expect(within(list).getByRole('link', { name: 'Quince family' })).toBeDefined()

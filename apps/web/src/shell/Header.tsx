@@ -1,14 +1,13 @@
 import type { TreeSummary } from '@dendrogeny/domain'
 import { Link } from '@tanstack/react-router'
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { AcornMark, OakMark } from '../brand/Marks.tsx'
 import { LeaveDialog } from '../members/LeaveTree.tsx'
+import { initialsOf } from './initials.ts'
+import { MENU_ITEM, MenuButton } from './MenuButton.tsx'
 import { Footer } from './SignInGate.tsx'
 import { useMe } from './queries.ts'
 import { useServices, useSession } from './services.tsx'
-
-const menuItem =
-  'block min-h-11 w-full rounded-xl px-4 py-3 text-left font-medium text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-focus'
 
 /** The classes for the link at the start of the header, which holds the oak and a name. */
 export const BRAND_LINK =
@@ -24,7 +23,7 @@ export function BrandName({ children }: { children: ReactNode }) {
   )
 }
 
-/** The bar along the top: what you're looking at, a place for search, and the menu. */
+/** The bar along the top: what you're looking at, a place for search, and the menus (#172). */
 export function Header({
   brand,
   tree,
@@ -32,7 +31,7 @@ export function Header({
 }: {
   /** A link home: to the tree, or to the list of trees. */
   brand: ReactNode
-  /** The tree being looked at, for the menu. */
+  /** The tree being looked at, for its Tree menu. */
   tree?: TreeSummary
   /** The search box, in a tree (#87). */
   children?: ReactNode
@@ -40,153 +39,116 @@ export function Header({
   return (
     <header className="sticky top-0 z-10 bg-header text-on-header">
       <div className="flex items-center gap-2 px-4 py-2 sm:px-6">
-        <div className="min-w-0 flex-1 text-lg font-semibold">{brand}</div>
+        {/* Room for the oak at least, however little the name gets on a phone. */}
+        <div className="min-w-9 flex-1 overflow-hidden text-lg font-semibold">{brand}</div>
         {children}
-        <Menu tree={tree} />
+        {tree && <TreeMenu tree={tree} />}
+        <AdminMenu />
+        <ProfileMenu />
       </div>
     </header>
   )
 }
 
+/** A text button on the header, for the Tree and Admin menus. */
+const HEADER_BUTTON =
+  'inline-flex min-h-11 shrink-0 items-center rounded-full border border-on-header/60 px-4 font-semibold text-on-header hover:bg-on-header/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header'
+
+/** The round profile button, filled so it reads as you rather than as another menu. */
+const PROFILE_BUTTON =
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-on-header font-semibold text-header hover:bg-on-header/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header'
+
+/** The site admin's pages (ADR 0012), in the Admin menu or, on a phone, the profile menu. */
+const ADMIN_LINKS = [
+  { to: '/admin/users', label: 'Users' },
+  { to: '/admin/trees', label: 'Trees' },
+  { to: '/admin/trees/new', label: 'Create a tree for someone' },
+] as const
+
+function AdminLinks({ close }: { close: () => void }) {
+  return ADMIN_LINKS.map(({ to, label }) => (
+    <li key={to}>
+      <Link to={to} onClick={close} className={MENU_ITEM}>
+        {label}
+      </Link>
+    </li>
+  ))
+}
+
 /**
- * A button that shows and hides a list of links: the disclosure pattern rather than an ARIA
- * menu, so links behave as links. Escape closes it and returns focus to the button.
+ * The tree being looked at (#172): your trees when you have several, Manage this tree and
+ * Members for owners, Create a tree for anyone who owns one, and Leave this tree.
  */
-function Menu({ tree }: { tree: TreeSummary | undefined }) {
-  const [open, setOpen] = useState(false)
+function TreeMenu({ tree }: { tree: TreeSummary }) {
   const [leaving, setLeaving] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
-  const listId = useId()
-  const { auth } = useServices()
-  const { signOut } = useSession()
   const me = useMe()
   const severalTrees = (me.data?.trees.length ?? 0) > 1
   const ownsATree = me.data?.trees.some((each) => each.role === 'owner') ?? false
-
-  const close = () => {
-    setOpen(false)
-  }
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !open) return
-    close()
-    button.current?.focus()
-  }
-
   return (
-    <div className="relative" onKeyDown={onKeyDown}>
-      <button
-        ref={button}
-        type="button"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => {
-          setOpen((was) => !was)
-        }}
-        className="min-h-11 rounded-full border border-on-header/60 px-4 font-semibold text-on-header hover:bg-on-header/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-header"
-      >
-        Menu
-      </button>
-      {open && (
-        <nav
-          id={listId}
-          aria-label="Menu"
-          className="absolute right-0 mt-2 w-64 rounded-2xl border border-line bg-surface p-1.5 text-ink shadow-lg"
-        >
-          <ul>
-            {tree && severalTrees && (
+    <>
+      <MenuButton label="Tree" listLabel="Tree" buttonClassName={HEADER_BUTTON} buttonRef={button}>
+        {(close) => (
+          <>
+            {severalTrees && (
               <li>
-                <Link to="/" onClick={close} className={menuItem}>
+                <Link to="/" onClick={close} className={MENU_ITEM}>
                   Your trees
                 </Link>
               </li>
             )}
-            {tree?.role === 'owner' && (
-              <li>
-                <Link
-                  to="/trees/$treeId/manage"
-                  params={{ treeId: tree.treeId }}
-                  onClick={close}
-                  className={menuItem}
-                >
-                  Manage this tree
-                </Link>
-              </li>
-            )}
-            {tree?.role === 'owner' && (
-              <li>
-                <Link
-                  to="/trees/$treeId/members"
-                  params={{ treeId: tree.treeId }}
-                  onClick={close}
-                  className={menuItem}
-                >
-                  Members
-                </Link>
-              </li>
+            {tree.role === 'owner' && (
+              <>
+                <li>
+                  <Link
+                    to="/trees/$treeId/manage"
+                    params={{ treeId: tree.treeId }}
+                    onClick={close}
+                    className={MENU_ITEM}
+                  >
+                    Manage this tree
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/trees/$treeId/members"
+                    params={{ treeId: tree.treeId }}
+                    onClick={close}
+                    className={MENU_ITEM}
+                  >
+                    Members
+                  </Link>
+                </li>
+              </>
             )}
             {ownsATree && (
               <li>
                 <Link
                   to="/trees/new"
                   onClick={close}
-                  className={`flex items-center gap-2 ${menuItem}`}
+                  className={`flex items-center gap-2 ${MENU_ITEM}`}
                 >
                   <AcornMark size={18} className="shrink-0 text-accent" />
                   Create a tree
                 </Link>
               </li>
             )}
-            {me.data?.admin && (
-              <li>
-                <Link to="/admin" onClick={close} className={menuItem}>
-                  Admin
-                </Link>
-              </li>
-            )}
-            <li>
-              <Link to="/account" onClick={close} className={menuItem}>
-                Your account
-              </Link>
-            </li>
-            <li>
-              <a href={auth.addPasskeyUrl()} className={menuItem}>
-                Add a passkey
-              </a>
-            </li>
-            <li>
-              <Link to="/help" onClick={close} className={menuItem}>
-                Help
-              </Link>
-            </li>
-            {tree && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    close()
-                    setLeaving(true)
-                  }}
-                  className={menuItem}
-                >
-                  Leave this tree
-                </button>
-              </li>
-            )}
             <li>
               <button
                 type="button"
                 onClick={() => {
-                  signOut()
+                  close()
+                  setLeaving(true)
                 }}
-                className={menuItem}
+                className={MENU_ITEM}
               >
-                Sign out
+                Leave this tree
               </button>
             </li>
-          </ul>
-        </nav>
-      )}
-      {tree && leaving && (
+          </>
+        )}
+      </MenuButton>
+      {leaving && (
         <LeaveDialog
           tree={tree}
           onClose={() => {
@@ -195,7 +157,103 @@ function Menu({ tree }: { tree: TreeSummary | undefined }) {
           }}
         />
       )}
+    </>
+  )
+}
+
+/** For the site's admin only, from a small screen up; on a phone see ProfileMenu. */
+function AdminMenu() {
+  const me = useMe()
+  if (!me.data?.admin) return null
+  return (
+    <div data-from-small className="hidden shrink-0 sm:block">
+      <MenuButton label="Admin" listLabel="Admin" buttonClassName={HEADER_BUTTON}>
+        {(close) => <AdminLinks close={close} />}
+      </MenuButton>
     </div>
+  )
+}
+
+/** Someone's head and shoulders, for the profile button when there are no initials to show. */
+function PersonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width={22} height={22} aria-hidden="true" focusable="false">
+      <circle cx="12" cy="8" r="4" fill="currentColor" />
+      <path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z" fill="currentColor" />
+    </svg>
+  )
+}
+
+/**
+ * You (#172): a round button with your initials (#171), or your email's first letter until you
+ * set a name, which screen readers call Your account. Its menu says who's signed in, then
+ * Your account, Add a passkey, Help and Sign out; on a phone the admin's links too.
+ */
+function ProfileMenu() {
+  const { auth } = useServices()
+  const { user, signOut } = useSession()
+  const me = useMe()
+  const name = me.data?.name
+  const initials = initialsOf({ name, email: user.email })
+  const signedInAs = name ?? user.email
+  return (
+    <MenuButton
+      label={
+        <>
+          {initials === undefined ? <PersonIcon /> : <span aria-hidden="true">{initials}</span>}
+          <span className="sr-only">Your account</span>
+        </>
+      }
+      listLabel="Your account"
+      buttonClassName={PROFILE_BUTTON}
+      chevron={false}
+    >
+      {(close) => (
+        <>
+          {signedInAs !== undefined && (
+            <li className="px-4 py-3 text-sm break-words text-quiet">
+              Signed in as <span className="font-semibold text-ink">{signedInAs}</span>
+            </li>
+          )}
+          {me.data?.admin && (
+            <li data-phone-only className="mb-1.5 border-b border-line pb-1.5 sm:hidden">
+              <p aria-hidden="true" className="px-4 pt-2 text-sm font-semibold text-quiet">
+                Admin
+              </p>
+              <ul aria-label="Admin">
+                <AdminLinks close={close} />
+              </ul>
+            </li>
+          )}
+          <li>
+            <Link to="/account" onClick={close} className={MENU_ITEM}>
+              Your account
+            </Link>
+          </li>
+          <li>
+            <a href={auth.addPasskeyUrl()} className={MENU_ITEM}>
+              Add a passkey
+            </a>
+          </li>
+          <li>
+            <Link to="/help" onClick={close} className={MENU_ITEM}>
+              Help
+            </Link>
+          </li>
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                signOut()
+              }}
+              className={MENU_ITEM}
+            >
+              Sign out
+            </button>
+          </li>
+        </>
+      )}
+    </MenuButton>
   )
 }
 

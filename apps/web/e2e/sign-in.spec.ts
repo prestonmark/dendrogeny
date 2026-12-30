@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectAccessible, heading, signInAs, SITE_NAME, TREE } from './fixtures.ts'
+import { expectAccessible, heading, openMenu, signInAs, SITE_NAME, TREE } from './fixtures.ts'
 
 test('a visitor signs in from the welcome page and lands on their tree', async ({ page }) => {
   await signInAs(page, 'owner', { signedIn: false })
@@ -28,7 +28,7 @@ test("the owner's menu leads to managing the tree, and to signing out", async ({
   await page.goto(`/trees/${TREE.treeId}`)
   await expect(heading(page, 'Family tree')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Menu' }).click()
+  await openMenu(page, 'Tree')
   await expectAccessible(page)
   await page.getByRole('link', { name: 'Manage this tree' }).click()
   await expect(heading(page, 'Manage this tree')).toBeVisible()
@@ -36,8 +36,7 @@ test("the owner's menu leads to managing the tree, and to signing out", async ({
   // Focus moves to the new page's heading, for screen readers and keyboards.
   await expect(heading(page, 'Manage this tree')).toBeFocused()
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await (await openMenu(page, 'Your account')).getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
@@ -48,8 +47,7 @@ test("a viewer can't manage the tree", async ({ page }) => {
   await page.goto(`/trees/${TREE.treeId}`)
   await expect(heading(page, 'Family tree')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await openMenu(page, 'Tree')
   await expect(page.getByRole('link', { name: 'Manage this tree' })).toHaveCount(0)
 
   // Opening its address directly says why, and offers the way back.

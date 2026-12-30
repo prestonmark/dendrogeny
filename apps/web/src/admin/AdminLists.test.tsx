@@ -93,10 +93,11 @@ describe('Users', () => {
     expect(await screen.findByRole('link', { name: 'ash@example.com' })).toBeDefined()
   })
 
-  it('leads back to the Admin page', async () => {
+  it('has no link back to an admin home page, which has gone: the Admin menu leads here (#172)', async () => {
     const { api } = adminApi()
     renderApp('/admin/users', api)
-    expect((await screen.findByRole('link', { name: 'Admin' })).getAttribute('href')).toBe('/admin')
+    await screen.findByRole('link', { name: 'ash@example.com' })
+    expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull()
   })
 })
 

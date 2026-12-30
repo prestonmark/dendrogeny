@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { deleteCreatedTrees, expectAccessible, heading, signInAs, TREE } from './fixtures.ts'
+import {
+  deleteCreatedTrees,
+  expectAccessible,
+  heading,
+  openMenu,
+  signInAs,
+  TREE,
+} from './fixtures.ts'
 
 // Creating and deleting trees (#109).
 
@@ -13,11 +20,7 @@ test('an owner creates a tree, starts it, then deletes it', async ({ page }) => 
   await expect(heading(page, 'Family tree')).toBeVisible()
 
   await test.step('creating it from the menu', async () => {
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page
-      .getByRole('navigation', { name: 'Menu' })
-      .getByRole('link', { name: 'Create a tree' })
-      .click()
+    await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Create a tree' }).click()
     await expect(heading(page, 'Create a tree')).toBeVisible()
     await page.getByRole('textbox', { name: 'Tree name' }).fill('Scenario tree')
     await expectAccessible(page)
@@ -39,8 +42,7 @@ test('an owner creates a tree, starts it, then deletes it', async ({ page }) => 
   })
 
   await test.step('deleting it from its Manage page', async () => {
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page.getByRole('link', { name: 'Manage this tree' }).click()
+    await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Manage this tree' }).click()
     const section = page.getByRole('region', { name: 'Delete the tree' })
     await section
       .getByLabel("Type the tree's name, Scenario tree, to confirm")
@@ -72,7 +74,6 @@ test("the sample tree can't be deleted while it is the only one its owner owns",
 test('a viewer is not offered a new tree', async ({ page }) => {
   await signInAs(page, 'viewer')
   await page.goto(`/trees/${TREE.treeId}`)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await expect(page.getByRole('navigation', { name: 'Menu' })).toBeVisible()
+  await openMenu(page, 'Tree')
   await expect(page.getByRole('link', { name: 'Create a tree' })).toHaveCount(0)
 })

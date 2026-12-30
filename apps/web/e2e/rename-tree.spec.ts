@@ -4,6 +4,7 @@ import {
   deleteCreatedTrees,
   expectAccessible,
   heading,
+  openMenu,
   signInAs,
   USERS,
 } from './fixtures.ts'
@@ -52,8 +53,7 @@ test('the owner renames the tree, and the header and the tree list show the new 
   })
 
   await test.step('the tree list shows it, after a reload too', async () => {
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page.getByRole('link', { name: 'Your trees' }).click()
+    await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Your trees' }).click()
     const list = page.getByRole('list', { name: 'Your family trees' })
     await expect(list.getByRole('link', { name: 'Rowan family', exact: true })).toBeVisible()
     await page.reload()

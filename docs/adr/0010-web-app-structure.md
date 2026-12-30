@@ -33,7 +33,7 @@ What shapes it:
 | `/trees/<treeId>/manage`                | Owner page: rename, import, export, clear    | #65   |
 | `/trees/<treeId>/members`               | Members: invite, roles, remove (owners)      | #119  |
 | `/account`                              | Your account: delete my account              | #121  |
-| `/admin`                                | Admin: the site admin's page                 | #122  |
+| `/admin`                                | Admin: goes to Users (#172)                  | #122  |
 | `/admin/users`, `/admin/users/<userId>` | Admin: accounts, sign-in and deleting        | #125  |
 | `/admin/trees`, `/admin/trees/<treeId>` | Admin: trees, their members and deleting     | #125  |
 | `/admin/trees/new`                      | Admin: a tree for someone, invited as owner  | #125  |
@@ -42,7 +42,11 @@ What shapes it:
 | `/help`                                 | Public: getting started, for new members     | #126  |
 
 - Addresses hold only IDs, never names, so a shared link says nothing to someone who isn't a member. The API refuses them anyway.
-- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, and a menu with Manage and Members for owners, Leave this tree for every member, Your account on every signed-in page (#121), Admin for the site's admin (#122), Help (#126), and Sign out. The footer links to Help and Privacy.
+- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, then up to three menus (#172). The footer links to Help and Privacy.
+  - **Tree**, inside a tree: Your trees when there are several, Manage this tree and Members for owners, Create a tree for anyone who owns one, and Leave this tree for every member.
+  - **Admin**, for the site's admin (#122): Users, Trees and Create a tree for someone. `/admin` itself has no page and goes to Users. On a phone the Admin button is hidden and the same links sit in a group at the top of the profile menu, so the header keeps room for search.
+  - **The profile button**, on every signed-in page: a round button with the person's initials, from their display name (#171), or the first letter of their email, or a person icon. Its name is "Your account"; the initials are hidden from screen readers. It opens Signed in as, Your account (#121), Add a passkey, Help (#126) and Sign out.
+  - Each is a `MenuButton`, below. The brand shrinks before any button does.
 - Page titles name the page and the site, such as "Person · Site", **not the person**: browser history is kept on disk, and the reason for `no-store` applies to it too.
 - Moving between pages puts focus on the new page's heading and announces it.
 
@@ -63,7 +67,7 @@ What shapes it:
 - **The header search** follows the ARIA combobox pattern, with the first match selected as you type. On a phone it fills the screen. Its list and keyboard handling are a hook that other forms reuse to choose a person (#88).
 - **The relationship finder** (#88) uses `findRelationships` from `packages/domain` on the shared family graph, and names both people in the address (`?a=&b=`), so a result can be shared. The first person defaults to your own person, then the home person, and a default is written into the address. It shows up to 10 relationships, closest first, each as a sentence ("Moss is Hazel's first cousin") with its path as links. **People connected only through partners and their families are shown as related by marriage, with the path;** only people with no connection at all get the "aren't related" message.
 - **Person pages** (#86) show the name, life years, buttons and family links from the graph at once. In the Family section each partner has a row, with the year they married once their family has loaded, and their children are indented beneath them (#175). Life events are a timeline: each date in a narrow column on the left, or above the event on a phone, with the event, place, partner and age beside it. The heading comes before the date in reading order, so moving by headings reads each event's date next; undated events come last and say "Date not recorded" (#177). Then they fetch the full person for names, events, facts, notes and citations; the families the person is a partner in, for marriages and divorces; and each source cited, for its title, author and publication. A person cites a handful of sources, and each record stays cached for other pages until the tree version changes, so this costs less than downloading every source's title. Raw GEDCOM is never shown.
-- **Person page actions** (#176) are one short row, Show in tree, How are we related? and, for editors and owners, Edit, then a More button. More holds This is me or This isn't me, Make home person for owners, and for editors and owners Family links and, set apart at the end, Delete. "This is you" and "This is the tree's home person" show as lines under the name, with Undo beside the first straight after saying it; after a change focus moves to that line, or back to More when the line goes. More is a `MenuButton` (`apps/web/src/shell/MenuButton.tsx`), as the header's menus can be (#172): a button and a list of ordinary buttons and links, the disclosure pattern rather than an ARIA menu. Choosing an item, Escape, a click outside and focus moving out close it, and Escape gives focus back to the button. It lines up with the button's start, or its end when it would run off the window.
+- **Person page actions** (#176) are one short row, Show in tree, How are we related? and, for editors and owners, Edit, then a More button. More holds This is me or This isn't me, Make home person for owners, and for editors and owners Family links and, set apart at the end, Delete. "This is you" and "This is the tree's home person" show as lines under the name, with Undo beside the first straight after saying it; after a change focus moves to that line, or back to More when the line goes. More is a `MenuButton` (`apps/web/src/shell/MenuButton.tsx`), as the header's menus are (#172): a button and a list of ordinary buttons and links, the disclosure pattern rather than an ARIA menu. Choosing an item, Escape, a click outside and focus moving out close it, and Escape gives focus back to the button. It lines up with the button's start, or its end when it would run off the window.
 - **Ages** on the timeline come from `ageAt` in `packages/domain`: exact when both dates pin it down, "about" for years alone, qualified dates or two calendars, and none for ranges, phrases or calendars whose years aren't ours. A christening or baptism stands in for a missing birth, approximately.
 
 ### Home person and "This is me"
@@ -168,7 +172,7 @@ Pages and components are grouped by feature under `apps/web/src`, such as `tree/
 
 ### Admin pages
 
-The site admin's pages (#125, ADR 0012) sit under `/admin`.
+The site admin's pages (#125, ADR 0012) sit under `/admin`, reached from the header's Admin menu (#172).
 
 - **Only the admin finds them.** A small check in the main bundle shows anyone else "Page not found", as for any address that leads nowhere, and never loads the pages behind it. The API refuses them anyway.
 - **Lists load every page as they open**, a request per 50 accounts or trees, then search in the browser, by any part of an email or a tree's name, ignoring case. At the site's size that's a handful of requests, and the API has no search. The search stays out of the address, since it may be part of an email.
