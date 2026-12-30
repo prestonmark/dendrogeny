@@ -28,6 +28,11 @@
   --color-on-error: #9a1b12;
   --color-danger: #b3261e;
   --color-on-danger: #ffffff;
+
+  /* The illustrations' greens (#181), with accent and highlight: style A, Grove. */
+  --color-art-mid: #4f9a7c;
+  --color-art-pale: #c6e2d2;
+  --color-art-faint: #cfe3d6;
 }
 
 @layer theme {
@@ -51,6 +56,9 @@
       --color-on-error: #f7b7ad;
       --color-danger: #f2867b;
       --color-on-danger: #2b0905;
+      --color-art-mid: #3f8f6e;
+      --color-art-pale: #24493a;
+      --color-art-faint: #26443a;
     }
   }
 }

@@ -28,6 +28,10 @@ const TOKENS = [
   'on-error',
   'danger',
   'on-danger',
+  // The illustrations' greens (#181), beside accent and highlight.
+  'art-mid',
+  'art-pale',
+  'art-faint',
 ] as const
 
 type Token = (typeof TOKENS)[number]
