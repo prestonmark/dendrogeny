@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { emptyTree, expectAccessible, heading, importSample, signInAs, TREE } from './fixtures.ts'
+import {
+  emptyTree,
+  expectAccessible,
+  heading,
+  importSample,
+  openMore,
+  signInAs,
+  TREE,
+} from './fixtures.ts'
 
 let ids: Map<string, string>
 
@@ -77,7 +85,7 @@ test('an editor deletes a person after seeing what else changes', async ({ page 
 
   const dialog = page.getByRole('dialog', { name: 'Delete Jonas Marrowdale?' })
   await test.step('Delete lists the effects and passes axe', async () => {
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await (await openMore(page)).getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText(
       'They leave their family with Hester Quillfeather, Temperance Marrowdale and Barnaby Marrowdale.',
@@ -88,13 +96,13 @@ test('an editor deletes a person after seeing what else changes', async ({ page 
   await test.step('Cancel closes it, and Escape does too', async () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toBeHidden()
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await (await openMore(page)).getByRole('button', { name: 'Delete', exact: true }).click()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
   })
 
   await test.step('confirming opens the tree, saying so, and their page is gone', async () => {
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await (await openMore(page)).getByRole('button', { name: 'Delete', exact: true }).click()
     await dialog.getByRole('button', { name: 'Delete Jonas Marrowdale' }).click()
     await expect(page.getByText('Jonas Marrowdale has been deleted.')).toBeVisible()
     await page.goto(personPage('Jonas Marrowdale'))
@@ -107,7 +115,9 @@ test('a viewer can neither edit nor delete', async ({ page }) => {
   await page.goto(personPage('Silas Quillfeather'))
   await expect(heading(page, 'Silas Quillfeather')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+  await expect(
+    (await openMore(page)).getByRole('button', { name: 'Delete', exact: true }),
+  ).toHaveCount(0)
   await page.goto(`${personPage('Silas Quillfeather')}/edit`)
   await expect(
     page.getByText('Only editors and owners can edit people in this tree.'),

@@ -247,7 +247,7 @@ describe('the help page (#126)', () => {
     renderApp({ path: '/help', auth: fakeAuth() })
     await helpHeading()
     expect(
-      screen.getByText(/Search for your name, open your page and choose This is me/),
+      screen.getByText(/Search for your name, open your page, then choose More and This is me/),
     ).toBeDefined()
   })
 
@@ -276,7 +276,7 @@ describe('the help page (#126)', () => {
       /choose How are we related\?/,
       /Print or Save as image/,
       /In the Family section of someone's page, choose Add a parent, Add a partner, Add a child with one of their partners, or Add a brother or sister/,
-      /Family links/,
+      /choose More, then Family links/,
     ]) {
       expect(screen.getByText(words)).toBeDefined()
     }
