@@ -133,6 +133,7 @@ function renderAt(path: string, api: ReturnType<typeof fakeApi>) {
     <App
       siteName="Example Family Tree"
       contactEmail="privacy@example.com"
+      creatorName="Avery Example"
       auth={auth}
       api={api}
       history={history}

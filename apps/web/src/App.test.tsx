@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api } from './api.ts'
+import { SOURCE_CODE_URL } from './about/AboutPage.tsx'
 import { App, LINKING_RETRY_KEY, RETURN_PATH_KEY } from './App.tsx'
 import type { AuthClient, SignedInUser } from './auth/auth-client.ts'
 import { createQueryClient } from './query-client.ts'
@@ -26,6 +27,7 @@ afterEach(() => {
 
 const SITE = 'Example Family Tree'
 const CONTACT = 'privacy@example.com'
+const CREATOR = 'Avery Example'
 const USER: SignedInUser = { email: 'person@example.com', accessToken: 'access-token-1' }
 const PASSKEY_URL = 'https://auth.example.com/passkeys/add?client_id=c&redirect_uri=r'
 const OWNED = { treeId: 'tree-a', name: 'Ash Family', role: 'owner' } as const
@@ -81,6 +83,7 @@ function renderApp({
     <App
       siteName={SITE}
       contactEmail={CONTACT}
+      creatorName={CREATOR}
       auth={auth}
       api={api}
       history={history}
@@ -129,6 +132,20 @@ describe('signed out', () => {
     renderApp({ auth: fakeAuth() })
     await screen.findByRole('button', { name: 'Sign in' })
     expect(screen.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help')
+  })
+
+  it('has About, Help and Privacy in the footer (#179)', async () => {
+    renderApp({ auth: fakeAuth() })
+    await screen.findByRole('button', { name: 'Sign in' })
+    // Inside main on the welcome page, so the footer element rather than a landmark.
+    const footer = within(document.querySelector('footer') as HTMLElement)
+    expect(
+      footer.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['About', '/about'],
+      ['Help', '/help'],
+      ['Privacy', '/privacy'],
+    ])
   })
 
   it('shows the welcome at any address, and remembers it for after signing in', async () => {
@@ -301,6 +318,60 @@ describe('the help page (#126)', () => {
     )
     expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
     expect(screen.getByRole('link', { name: `Back to ${SITE}` }).getAttribute('href')).toBe('/')
+  })
+})
+
+describe('the about page (#179)', () => {
+  const aboutHeading = () => pageHeading(`About ${SITE}`)
+
+  it('shows without signing in or calling the API', async () => {
+    const { auth, api } = renderApp({ path: '/about', auth: fakeAuth() })
+    await aboutHeading()
+    expect(auth.getUser).not.toHaveBeenCalled()
+    expect(auth.completeSignIn).not.toHaveBeenCalled()
+    expect(api.fetchMe).not.toHaveBeenCalled()
+    expect(document.title).toBe(`About · ${SITE}`)
+  })
+
+  it("keeps the text pages' width and shows the oak", async () => {
+    renderApp({ path: '/about', auth: fakeAuth() })
+    const main = (await aboutHeading()).closest('main')
+    expect(main?.className).toContain('max-w-2xl')
+    expect(main?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+  })
+
+  it('says who built it, from the configured name, and why', async () => {
+    renderApp({ path: '/about', auth: fakeAuth() })
+    await aboutHeading()
+    expect(
+      screen.getByText(
+        `${SITE} was built by ${CREATOR} as a safe, private place for a family to work on its history together.`,
+      ),
+    ).toBeDefined()
+    expect(
+      screen.getByText(
+        /It's also a way to keep development skills sharp and to try newer ways of building software, including working with AI/,
+      ),
+    ).toBeDefined()
+  })
+
+  it('links to the source code, Help, Privacy and back to the home page', async () => {
+    renderApp({ path: '/about', auth: fakeAuth() })
+    await aboutHeading()
+    expect(screen.getByRole('link', { name: 'source code on GitHub' }).getAttribute('href')).toBe(
+      SOURCE_CODE_URL,
+    )
+    expect(screen.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help')
+    expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
+    expect(screen.getByRole('link', { name: `Back to ${SITE}` }).getAttribute('href')).toBe('/')
+  })
+
+  it('is linked from the profile menu once signed in', async () => {
+    renderApp({ path: '/trees/tree-b', api: treeApi({ me: [ONE_TREE] }) })
+    await pageHeading('Family tree')
+    expect(
+      within(openMenu('Your account')).getByRole('link', { name: 'About' }).getAttribute('href'),
+    ).toBe('/about')
   })
 })
 

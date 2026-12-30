@@ -18,6 +18,7 @@ export const EMAILS = {
 export type Role = keyof typeof USERS
 
 export const SITE_NAME = TEST_SITE.siteName
+export const CREATOR_NAME = TEST_SITE.creatorName
 
 /** The made-up family: 40 people, 15 families and 3 sources. */
 export const SAMPLE_FILE = new URL(

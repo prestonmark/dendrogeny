@@ -184,6 +184,7 @@ function renderPerson(personId: string, me: Me = meWith(), overrides: Partial<Ap
     <App
       siteName="Example Family Tree"
       contactEmail="privacy@example.com"
+      creatorName="Avery Example"
       auth={auth}
       api={api}
       history={history}

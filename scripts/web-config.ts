@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url'
 export interface WebConfig {
   siteName: string
   contactEmail: string
+  /** Who built the site, named on the About page (#179). */
+  creatorName: string
   signInUrl: string
   clientId: string
   issuer: string
@@ -31,6 +33,7 @@ export function webConfigFromOutputs(outputs: TerraformOutputs): WebConfig {
   return {
     siteName: stringOutput(outputs, 'site_name'),
     contactEmail: stringOutput(outputs, 'contact_email'),
+    creatorName: stringOutput(outputs, 'creator_name'),
     signInUrl: `https://${stringOutput(outputs, 'auth_address')}`,
     clientId: stringOutput(outputs, 'web_client_id'),
     issuer: stringOutput(outputs, 'issuer'),

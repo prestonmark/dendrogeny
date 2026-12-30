@@ -8,6 +8,11 @@ output "contact_email" {
   value       = module.environment.contact_email
 }
 
+output "creator_name" {
+  description = "Who built the site, for the web app's config.json."
+  value       = module.environment.creator_name
+}
+
 output "site_address" {
   description = "Host name of the web app and API."
   value       = module.environment.site_address

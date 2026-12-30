@@ -187,7 +187,7 @@ function PersonIcon() {
 /**
  * You (#172): a round button with your initials (#171), or your email's first letter until you
  * set a name, which screen readers call Your account. Its menu says who's signed in, then
- * Your account, Add a passkey, Help and Sign out; on a phone the admin's links too.
+ * Your account, Add a passkey, Help, About and Sign out; on a phone the admin's links too.
  */
 function ProfileMenu() {
   const { auth } = useServices()
@@ -238,6 +238,11 @@ function ProfileMenu() {
           <li>
             <Link to="/help" onClick={close} className={MENU_ITEM}>
               Help
+            </Link>
+          </li>
+          <li>
+            <Link to="/about" onClick={close} className={MENU_ITEM}>
+              About
             </Link>
           </li>
           <li>

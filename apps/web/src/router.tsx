@@ -71,6 +71,13 @@ const helpRoute = createRoute({
   component: lazyRouteComponent(() => import('./help/HelpPage.tsx'), 'HelpPage'),
 })
 
+/** Who built the site and why (#179): public, like Help and Privacy. */
+const aboutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/about',
+  component: lazyRouteComponent(() => import('./about/AboutPage.tsx'), 'AboutPage'),
+})
+
 /** After deleting an account (#121): public, since they're signed out. */
 const goodbyeRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -223,6 +230,7 @@ const membersRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   privacyRoute,
   helpRoute,
+  aboutRoute,
   goodbyeRoute,
   appRoute.addChildren([
     callbackRoute,

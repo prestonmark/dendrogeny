@@ -40,13 +40,15 @@ What shapes it:
 | `/privacy`, `/auth/callback`            | Public pages, as now                         |       |
 | `/goodbye`                              | Public: after deleting an account            | #121  |
 | `/help`                                 | Public: getting started, for new members     | #126  |
+| `/about`                                | Public: who built the site and why           | #179  |
 
 - Addresses hold only IDs, never names, so a shared link says nothing to someone who isn't a member. The API refuses them anyway.
-- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, then up to three menus (#172). The footer links to Help and Privacy.
+- Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, then up to three menus (#172). The footer links to About, Help and Privacy.
   - **Tree**, inside a tree: Your trees when there are several, Manage this tree and Members for owners, Create a tree for anyone who owns one, and Leave this tree for every member.
   - **Admin**, for the site's admin (#122): Users, Trees and Create a tree for someone. `/admin` itself has no page and goes to Users. On a phone the Admin button is hidden and the same links sit in a group at the top of the profile menu, so the header keeps room for search.
-  - **The profile button**, on every signed-in page: a round button with the person's initials, from their display name (#171), or the first letter of their email, or a person icon. Its name is "Your account"; the initials are hidden from screen readers. It opens Signed in as, Your account (#121), Add a passkey, Help (#126) and Sign out.
+  - **The profile button**, on every signed-in page: a round button with the person's initials, from their display name (#171), or the first letter of their email, or a person icon. Its name is "Your account"; the initials are hidden from screen readers. It opens Signed in as, Your account (#121), Add a passkey, Help (#126), About (#179) and Sign out.
   - Each is a `MenuButton`, below. The brand shrinks before any button does.
+- **The About page** (#179) names who built the site. The name is a deployment setting, `creator_name` in Terraform from the `CREATOR_NAME` repository variable, written into `config.json` with the site name and contact address, so the public code names no one and another family's copy shows its own builder. Builds without it fail. It links to the public source code.
 - Page titles name the page and the site, such as "Person · Site", **not the person**: browser history is kept on disk, and the reason for `no-store` applies to it too.
 - Moving between pages puts focus on the new page's heading and announces it.
 

@@ -14,6 +14,7 @@ const root = createRoot(element)
 interface Startup {
   siteName: string
   contactEmail: string
+  creatorName: string
   auth: AuthClient
   api: Api
 }
@@ -33,17 +34,24 @@ async function startup(): Promise<Startup> {
   return {
     siteName: config.siteName,
     contactEmail: config.contactEmail,
+    creatorName: config.creatorName,
     auth: createCognitoAuthClient(config),
     api: createApi(),
   }
 }
 
 try {
-  const { siteName, contactEmail, auth, api } = await startup()
+  const { siteName, contactEmail, creatorName, auth, api } = await startup()
   document.title = siteName
   root.render(
     <StrictMode>
-      <App siteName={siteName} contactEmail={contactEmail} auth={auth} api={api} />
+      <App
+        siteName={siteName}
+        contactEmail={contactEmail}
+        creatorName={creatorName}
+        auth={auth}
+        api={api}
+      />
     </StrictMode>,
   )
 } catch (error) {

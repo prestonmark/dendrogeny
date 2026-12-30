@@ -44,6 +44,7 @@ test('a viewer has a Tree menu and a profile menu, on one line on a phone and a 
         'Your account',
         'Add a passkey',
         'Help',
+        'About',
         'Sign out',
       ])
       const box = await account.boundingBox()
