@@ -204,6 +204,57 @@ describe('the person form', () => {
     })
   })
 
+  describe("the date's hint, below its box (#174)", () => {
+    const HINT = 'Such as 12 March 1850, about 1850 or between 1850 and 1855.'
+    const follows = (first: Node, second: Node) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+    it('comes after the date box, and before how the date reads back', async () => {
+      renderAt(`/trees/${TREE}/people/new`, treeApi('editor'))
+      await type('Birth', 'Date', 'abt 1850')
+      const birth = await group('Birth')
+      const date = await textbox('Birth', 'Date')
+      const hint = within(birth).getByText(HINT)
+      const readBack = within(birth).getByText('Reads as: about 1850')
+      expect(follows(date, hint)).toBe(true)
+      expect(follows(hint, readBack)).toBe(true)
+    })
+
+    it('still describes the date box for screen readers, before the read-back', async () => {
+      renderAt(`/trees/${TREE}/people/new`, treeApi('editor'))
+      await type('Birth', 'Date', 'abt 1850')
+      const date = await textbox('Birth', 'Date')
+      const described = (date.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent)
+      expect(described).toEqual([HINT, 'Reads as: about 1850'])
+    })
+
+    it.each(['Birth', 'Death'])(
+      'leaves nothing between a label and its box in %s, so Date and Place start level',
+      async (event) => {
+        renderAt(`/trees/${TREE}/people/new`, treeApi('editor'))
+        for (const label of ['Date', 'Place']) {
+          const box = await textbox(event, label)
+          const tag = document.querySelector(`label[for="${box.id}"]`)
+          expect(tag?.nextElementSibling, label).toBe(box)
+        }
+      },
+    )
+
+    it('keeps an error above the date box, as every other field has it', async () => {
+      renderAt(`/trees/${TREE}/people/new`, treeApi('editor'))
+      await type('Birth', 'Date', '31 Feb 1850')
+      fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+      await screen.findByRole('alert')
+      const date = await textbox('Birth', 'Date')
+      const error = within(await group('Birth')).getByText(
+        "There's no such date. Check the day and month.",
+      )
+      expect(follows(error, date)).toBe(true)
+    })
+  })
+
   it('shows errors next to their fields, and a summary that takes focus, without saving', async () => {
     const api = treeApi('editor')
     renderAt(`/trees/${TREE}/people/new`, api)

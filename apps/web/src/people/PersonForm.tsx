@@ -196,13 +196,16 @@ export function PersonForm({
     return message === undefined ? [] : [{ key, message }]
   })
 
-  /** A text field with its label, hints and error, linked for screen readers. */
+  /**
+   * A text field with its label, error and hints, linked for screen readers. Hints go below the
+   * box, so boxes side by side start level whether or not one has a hint (#174).
+   */
   const textField = (
     key: string,
     label: string,
     value: string,
     onChange: (value: string) => void,
-    notes: { id: string; node: ReactNode }[] = [],
+    hints: { id: string; node: ReactNode }[] = [],
     errorKey = key,
     after?: { id: string; node: ReactNode },
   ) => {
@@ -210,7 +213,7 @@ export function PersonForm({
     const error = errorOf(errorKey)
     const errorId = `${id}-error`
     const describedBy = [
-      ...notes.map((note) => note.id),
+      ...hints.map((hint) => hint.id),
       ...(error ? [errorId] : []),
       ...(after ? [after.id] : []),
     ]
@@ -219,11 +222,6 @@ export function PersonForm({
         <label htmlFor={id} className={LABEL}>
           {label}
         </label>
-        {notes.map((note) => (
-          <div key={note.id} id={note.id}>
-            {note.node}
-          </div>
-        ))}
         {error !== undefined && (
           <p id={errorId} className={ERROR_TEXT}>
             {error}
@@ -241,14 +239,19 @@ export function PersonForm({
           }}
           className={`${FIELD} ${error !== undefined ? 'border-danger' : ''}`}
         />
-        {/* Below the field, so the field doesn't move as this changes with typing. */}
+        {hints.map((hint) => (
+          <div key={hint.id} id={hint.id}>
+            {hint.node}
+          </div>
+        ))}
+        {/* Last, so nothing else moves as this changes with typing. */}
         {after && <div id={after.id}>{after.node}</div>}
       </div>
     )
   }
 
   /**
-   * A date field: a hint, when asked for, and below it how the date will be read. Once saving
+   * A date field: below the box a hint, when asked for, then how the date will be read. Once saving
    * has said there's no such date, the error says it, not the read-back too.
    */
   const dateField = (
