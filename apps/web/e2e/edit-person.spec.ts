@@ -25,6 +25,20 @@ test('an editor edits a person, keeping what the form does not show', async ({ p
     ).toHaveValue('MAR 1752')
   })
 
+  await test.step('the Birth date and place boxes line up (#174)', async () => {
+    const birth = page.getByRole('group', { name: 'Birth' })
+    const date = await birth.getByRole('textbox', { name: 'Date' }).boundingBox()
+    const place = await birth.getByRole('textbox', { name: 'Place' }).boundingBox()
+    if (!date || !place) throw new Error('The Birth boxes are not on screen')
+    if (place.x > date.x) {
+      // Side by side, on a wider screen: their tops are level.
+      expect(Math.abs(place.y - date.y)).toBeLessThan(1)
+    } else {
+      // Stacked, on a phone: the place comes after the date.
+      expect(place.y).toBeGreaterThan(date.y)
+    }
+  })
+
   await test.step('the form fits a narrow phone and passes axe', async () => {
     await page.setViewportSize({ width: 360, height: 780 })
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
