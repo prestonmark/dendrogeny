@@ -30,8 +30,9 @@ What shapes it:
 | `/trees/<treeId>/people/new?…`          | Add the first person, or a relative          | #89   |
 | `/trees/new`                            | Create a tree                                | #109  |
 | `/trees/<treeId>/relationship?a=&b=`    | Relationship finder                          | #88   |
-| `/trees/<treeId>/manage`                | Owner page: rename, import, export, clear    | #65   |
+| `/trees/<treeId>/manage`                | Owner page: rename, import, clear, delete    | #65   |
 | `/trees/<treeId>/members`               | Members: invite, roles, remove (owners)      | #119  |
+| `/trees/<treeId>/download`              | Download as GEDCOM, for every member         | #193  |
 | `/account`                              | Your account: delete my account              | #121  |
 | `/admin`                                | Admin: goes to Users (#172)                  | #122  |
 | `/admin/users`, `/admin/users/<userId>` | Admin: accounts, sign-in and deleting        | #125  |
@@ -44,7 +45,7 @@ What shapes it:
 
 - Addresses hold only IDs, never names, so a shared link says nothing to someone who isn't a member. The API refuses them anyway.
 - Every page except the public ones waits for sign-in first. The tree layout (#81) loads the tree list and graph, and shows the header: the tree's name, search, then up to three menus (#172). The footer links to About, Help and Privacy.
-  - **Tree**, inside a tree: Your trees when there are several, Manage this tree and Members for owners, Create a tree for anyone who owns one, and Leave this tree for every member.
+  - **Tree**, inside a tree: Your trees when there are several, Manage this tree and Members for owners, Download as GEDCOM for every member (#193, ADR 0014), Create a tree for anyone who owns one, and Leave this tree for every member.
   - **Admin**, for the site's admin (#122): Users, Trees and Create a tree for someone. `/admin` itself has no page and goes to Users. On a phone the Admin button is hidden and the same links sit in a group at the top of the profile menu, so the header keeps room for search.
   - **The profile button**, on every signed-in page: a round button with the person's initials, from their display name (#171), or the first letter of their email, or a person icon. Its name is "Your account"; the initials are hidden from screen readers. It opens Signed in as, Your account (#121), Add a passkey, Help (#126), About (#179) and Sign out.
   - Each is a `MenuButton`, below. The brand shrinks before any button does.
@@ -183,7 +184,7 @@ The pages that are mostly empty, and the help page, have flat pictures in layere
 
 ### Code layout
 
-Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/`, `manage/`, `members/` and `admin/`, each with its tests beside it. The owner page, the Members page, the editing forms and the admin pages are loaded only when opened, so a viewer's phone downloads only what browsing needs.
+Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/`, `manage/`, `download/`, `members/` and `admin/`, each with its tests beside it. The owner page, the Members page, the download page, the editing forms and the admin pages are loaded only when opened, so a viewer's phone downloads only what browsing needs.
 
 ### Admin pages
 

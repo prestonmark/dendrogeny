@@ -53,7 +53,7 @@ test("a viewer can't manage the tree", async ({ page }) => {
   // Opening its address directly says why, and offers the way back.
   await page.goto(`/trees/${TREE.treeId}/manage`)
   await expect(
-    page.getByText("Only the tree's owner can import, export or clear it."),
+    page.getByText("Only the tree's owner can rename, import, clear or delete it."),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Import' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Back to the tree' }).click()

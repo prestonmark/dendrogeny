@@ -40,7 +40,7 @@ describe('downloading an export', () => {
     expect(screen.queryByRole('button', { name: 'Download GEDCOM' })).toBeNull()
   })
 
-  it('says so when the file could not be prepared, and lets the owner try again', async () => {
+  it('says so when the file could not be prepared, and lets the member try again', async () => {
     const { download } = setUp(
       fakeApi({ startExport: () => Promise.reject(new ApiError(500, 'internal_error')) }),
     )
@@ -52,7 +52,7 @@ describe('downloading an export', () => {
     expect(download).not.toHaveBeenCalled()
   })
 
-  it('asks the owner to sign in again when the session has ended', async () => {
+  it('asks the member to sign in again when the session has ended', async () => {
     setUp(fakeApi({ startExport: () => Promise.reject(new ApiError(401, 'unauthenticated')) }))
     fireEvent.click(button())
     expect((await screen.findByRole('alert')).textContent).toBe(

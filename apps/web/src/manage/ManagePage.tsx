@@ -11,7 +11,7 @@ import { useTree } from '../trees/tree-context.tsx'
 // Only owners use it, so other members never download it (ADR 0010).
 const ManageTree = lazy(() => import('./ManageTree.tsx'))
 
-/** The owner's page for renaming, importing, exporting, clearing and deleting the tree. */
+/** The owner's page for renaming, importing, clearing and deleting the tree. */
 export function ManagePage() {
   usePageTitle('Manage')
   const { tree } = useTree()
@@ -28,7 +28,9 @@ export function ManagePage() {
     return (
       <>
         <PageHeading>Manage this tree</PageHeading>
-        <p className="text-ink">Only the tree&apos;s owner can import, export or clear it.</p>
+        <p className="text-ink">
+          Only the tree&apos;s owner can rename, import, clear or delete it.
+        </p>
         <Link
           to="/trees/$treeId"
           params={{ treeId: tree.treeId }}

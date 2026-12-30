@@ -216,6 +216,14 @@ describe('the privacy policy', () => {
     expect(screen.getByText(/only as a member of it, which its owners can see/)).toBeDefined()
   })
 
+  it('says any member can download the tree as a file (#193)', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
+    expect(
+      screen.getByText(/Any member can download the whole tree as a GEDCOM file/),
+    ).toBeDefined()
+  })
+
   it('says members can leave a tree themselves, and what happens to their account (#119)', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     await screen.findByRole('heading', { level: 1, name: 'Privacy' })
@@ -268,9 +276,18 @@ describe('the help page (#126)', () => {
       'How are we related?',
       'Printing and saving',
       'Adding relatives',
+      'Downloading a copy',
       'Looking after a tree',
       'Questions',
     ])
+  })
+
+  it('says any member can download the tree, and to share the file with care (#193)', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(screen.getByText(/choose Tree at the top, then Download as GEDCOM/)).toBeDefined()
+    expect(screen.getByText(/share it only with people you trust/)).toBeDefined()
+    expect(screen.queryByText(/import or export the tree/)).toBeNull()
   })
 
   it('says how to sign in: a code by email, Google, and adding a passkey', async () => {
@@ -700,25 +717,46 @@ describe('the relationship page', () => {
   })
 })
 
+describe('the download page (#193)', () => {
+  it('lets a viewer download the tree, with a word about sharing it', async () => {
+    const { api } = renderApp({ path: '/trees/tree-b/download' })
+    await pageHeading('Download as GEDCOM')
+    expect(document.title).toBe(`Download · ${SITE}`)
+    expect(screen.getByText(/A GEDCOM 5\.5\.1 file with everyone in the tree/)).toBeDefined()
+    expect(screen.getByText(/It holds living relatives' names, dates and places/)).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Download GEDCOM' })).toBeDefined()
+    // Nothing is prepared until the member asks.
+    expect(api.startExport).not.toHaveBeenCalled()
+  })
+
+  it('lets the owner download the tree too', async () => {
+    renderApp({ path: '/trees/tree-a/download' })
+    await pageHeading('Download as GEDCOM')
+    expect(screen.getByRole('button', { name: 'Download GEDCOM' })).toBeDefined()
+  })
+
+  it("isn't there for someone outside the tree", async () => {
+    renderApp({ path: '/trees/tree-z/download' })
+    await pageHeading('Tree not found')
+    expect(screen.queryByRole('button', { name: 'Download GEDCOM' })).toBeNull()
+  })
+})
+
 describe('the page for managing a tree', () => {
-  it('shows the owner the import, export and clear sections', async () => {
+  it('shows the owner the rename, import, clear and delete sections, without a download (#193)', async () => {
     renderApp({ path: '/trees/tree-a/manage' })
     await pageHeading('Manage this tree')
-    for (const name of [
-      'Import a GEDCOM file',
-      'Download a copy',
-      'Clear the tree',
-      'Delete the tree',
-    ]) {
-      expect(screen.getByRole('heading', { level: 2, name })).toBeDefined()
-    }
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual(['Tree name', 'Import a GEDCOM file', 'Clear the tree', 'Delete the tree'])
+    expect(screen.queryByRole('button', { name: 'Download GEDCOM' })).toBeNull()
     expect(document.title).toBe(`Manage · ${SITE}`)
   })
 
   it("doesn't show it to a viewer", async () => {
     const { api } = renderApp({ path: '/trees/tree-b/manage' })
     expect(
-      await screen.findByText("Only the tree's owner can import, export or clear it."),
+      await screen.findByText("Only the tree's owner can rename, import, clear or delete it."),
     ).toBeDefined()
     expect(screen.queryByRole('heading', { name: 'Import a GEDCOM file' })).toBeNull()
     expect(api.startImport).not.toHaveBeenCalled()
