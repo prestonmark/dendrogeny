@@ -131,13 +131,10 @@ export function invitationRoutes(
     const { userId, created } = await findOrCreateAccount(accounts, email)
     let member: Member
     try {
-      member = await memberships.inviteMember({
-        treeId,
-        userId,
-        role,
-        email,
-        invitedBy: c.var.userId,
-      })
+      member = await memberships.inviteMember(
+        { treeId, userId, role, email, invitedBy: c.var.userId },
+        { byAdmin: admin },
+      )
     } catch (error) {
       if (created) await undoAccount(userId)
       if (error instanceof AlreadyMemberError) return c.json({ error: 'already_member' }, 409)

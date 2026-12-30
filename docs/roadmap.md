@@ -150,7 +150,7 @@ Done when every member can download the tree, the app records who changed what a
 - [x] Permanent record IDs in GEDCOM files (#194)
 - [x] Record who changed what, and when (#195)
 - [x] Keep the old and new copy of each changed record (#196)
-- [ ] Record home person, rename, member changes, imports, clears and downloads in the history (#209)
+- [x] Record home person, rename, member changes, imports, clears and downloads in the history (#209)
 - [ ] History pages: recent changes and a person's history (#197)
 - [ ] Undo a change or restore an earlier version (#198)
 - [ ] Remove one record's history on request (#211)

@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { CLEAR_FAILURES } from './clear.ts'
+import { IMPORT_FAILURES } from './imports.ts'
 import {
   RECORD_TYPES,
   familySchema,
@@ -6,10 +8,12 @@ import {
   recordIdSchema,
   sourceSchema,
 } from './records.ts'
+import { roleSchema } from './roles.ts'
 
 /**
  * A tree's history as its members read it (ADR 0014, #195): who changed which records, and
- * when. Entries never hold names or family data, only IDs and versions.
+ * when, and a summary entry for each other change to the tree (#209). Entries never hold
+ * names, emails or family data, only IDs, versions, roles and counts.
  */
 
 /** How many entries one page of the history holds. */
@@ -31,35 +35,115 @@ export const historyRecordSchema = z.object({
 export type HistoryRecord = z.infer<typeof historyRecordSchema>
 
 /**
- * Who made an entry, as the caller may see them. A current member shows by the display name
- * they chose, if any, and to owners by email address too, as on the Members page. Anyone no
- * longer a member is a former member, with nothing to identify them. Never a user ID.
+ * A member an entry names, as the caller may see them. A current member shows by the display
+ * name they chose, if any, and to owners by email address too, as on the Members page. Anyone
+ * no longer a member is a former member, with nothing to identify them. Never a user ID.
  */
-export const historyActorSchema = z.discriminatedUnion('kind', [
+export const historyMemberSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('member'),
     name: z.string().optional(),
     email: z.string().optional(),
-    /** The caller made it. */
+    /** The caller. */
     you: z.literal(true).optional(),
   }),
   z.strictObject({ kind: z.literal('former') }),
 ])
 
+export type HistoryMember = z.infer<typeof historyMemberSchema>
+
+/**
+ * Who made an entry: a member as historyMemberSchema shows them, or the site admin, who is in
+ * no tree and shows with nothing to identify them (ADR 0012).
+ */
+export const historyActorSchema = z.discriminatedUnion('kind', [
+  ...historyMemberSchema.options,
+  z.strictObject({ kind: z.literal('admin') }),
+])
+
 export type HistoryActor = z.infer<typeof historyActorSchema>
 
-/** One entry: an edit through the changes endpoint, with every record it wrote. */
-export const historyEntrySchema = z.object({
+/** What every entry has: its ID, when, and who made it. */
+const entryBase = {
   entryId: z.uuid(),
   at: z.iso.datetime(),
-  kind: z.literal('edit'),
   by: historyActorSchema,
+}
+
+/** How many people, families and sources an import added or a clear deleted. */
+export const historyCountsSchema = z.object({
+  people: z.number().int().min(0),
+  families: z.number().int().min(0),
+  sources: z.number().int().min(0),
+})
+
+export type HistoryCounts = z.infer<typeof historyCountsSchema>
+
+/** How a background job that ran ended. */
+export const HISTORY_OUTCOMES = ['done', 'failed'] as const
+
+/** An edit through the changes endpoint, with every record it wrote. */
+export const historyEditEntrySchema = z.object({
+  ...entryBase,
+  kind: z.literal('edit'),
   /** The tree version the edit made. */
   treeVersion: z.number().int().min(0),
   records: z.array(historyRecordSchema),
 })
 
+export type HistoryEditEntry = z.infer<typeof historyEditEntrySchema>
+
+const entryOptions = [
+  historyEditEntrySchema,
+  /** The home person set, or cleared when there is no personId. */
+  z.object({ ...entryBase, kind: z.literal('home_person'), personId: recordIdSchema.optional() }),
+  /** The tree renamed. The name isn't kept: the tree shows its current one. */
+  z.object({ ...entryBase, kind: z.literal('rename') }),
+  z.object({
+    ...entryBase,
+    kind: z.literal('member_invited'),
+    member: historyMemberSchema,
+    role: roleSchema,
+  }),
+  z.object({
+    ...entryBase,
+    kind: z.literal('member_role'),
+    member: historyMemberSchema,
+    role: roleSchema,
+  }),
+  z.object({ ...entryBase, kind: z.literal('member_removed'), member: historyMemberSchema }),
+  /** The member who left is `by`. */
+  z.object({ ...entryBase, kind: z.literal('member_left') }),
+  /** An import that ran, by whoever started it. */
+  z.object({
+    ...entryBase,
+    kind: z.literal('import'),
+    importId: recordIdSchema,
+    outcome: z.enum(HISTORY_OUTCOMES),
+    counts: historyCountsSchema.optional(),
+    failure: z.enum(IMPORT_FAILURES).optional(),
+  }),
+  /** A clear that ran, or a deletion of the tree that failed, by whoever started it. */
+  z.object({
+    ...entryBase,
+    kind: z.literal('clear'),
+    clearId: recordIdSchema,
+    outcome: z.enum(HISTORY_OUTCOMES),
+    counts: historyCountsSchema.optional(),
+    failure: z.enum(CLEAR_FAILURES).optional(),
+    deletesTree: z.literal(true).optional(),
+  }),
+  /** A member downloaded the tree as a GEDCOM file. */
+  z.object({ ...entryBase, kind: z.literal('download') }),
+] as const
+
+/** One entry: an edit, or a summary of another change to the tree. */
+export const historyEntrySchema = z.discriminatedUnion('kind', entryOptions)
+
 export type HistoryEntry = z.infer<typeof historyEntrySchema>
+
+/** What an entry can be. */
+export type HistoryEntryKind = HistoryEntry['kind']
 
 /** Response of GET /api/trees/:treeId/history: newest first, with a cursor while there may be more. */
 export const historyPageSchema = z.object({
@@ -97,10 +181,14 @@ export const historyCopySchema = z.union([
 
 export type HistoryCopy = z.infer<typeof historyCopySchema>
 
-/** Response of GET /api/trees/:treeId/history/:entryId: the entry, with each record's copies in its order. */
-export const historyEntryDetailSchema = historyEntrySchema.extend({
-  copies: z.array(historyCopySchema),
-})
+/**
+ * Response of GET /api/trees/:treeId/history/:entryId: the entry, with each record's copies in
+ * its order. Summary entries change no records, so have none.
+ */
+export const historyEntryDetailSchema = z.intersection(
+  historyEntrySchema,
+  z.object({ copies: z.array(historyCopySchema) }),
+)
 
 export type HistoryEntryDetail = z.infer<typeof historyEntryDetailSchema>
 
@@ -108,7 +196,7 @@ const anyRecordSchema = z.union([personSchema, familySchema, sourceSchema])
 
 /** One change to a record: the entry that made it, and the record before and after. */
 export const recordChangeSchema = z.object({
-  entry: historyEntrySchema,
+  entry: historyEditEntrySchema,
   before: anyRecordSchema.optional(),
   after: anyRecordSchema.optional(),
 })

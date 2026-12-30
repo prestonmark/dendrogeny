@@ -7,6 +7,7 @@ import {
 } from '@dendrogeny/domain'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryAccountDirectory } from '../accounts/memory.ts'
+import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import type { StoredImportJob } from '../imports/repository.ts'
 import { UPLOAD_LINK_SECONDS } from '../imports/state.ts'
@@ -35,6 +36,7 @@ const memberships = createDynamoMembershipRepository(table)
 const trees = createDynamoTreeRepository(table)
 const imports = createDynamoImportRepository(table)
 const signIns = createDynamoSignInRepository(table)
+const history = createDynamoHistoryRepository(table)
 
 async function setUp() {
   const world = await seedWorld(table)
@@ -314,6 +316,27 @@ describe('POST /api/admin/users/:userId/deletion', () => {
       expect.arrayContaining([world.users.owner, world.users.viewer]),
     )
     expect(accounts.deleted).toEqual([world.users.editor])
+  })
+
+  it("records the removal in each tree's history as the site admin's (#209)", async () => {
+    const { world, deleteUser } = await setUp()
+    await memberships.addMembership({
+      treeId: world.otherTree.treeId,
+      userId: world.users.editor,
+      role: 'viewer',
+    })
+    expect((await deleteUser('editor')).status).toBe(204)
+
+    for (const treeId of [world.tree.treeId, world.otherTree.treeId]) {
+      expect((await history.list(treeId, { limit: 50 })).entries).toEqual([
+        expect.objectContaining({
+          kind: 'member_removed',
+          memberId: world.users.editor,
+          userId: world.users.admin,
+          admin: true,
+        }),
+      ])
+    }
   })
 
   it('deletes an account in no tree', async () => {

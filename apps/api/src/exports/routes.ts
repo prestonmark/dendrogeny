@@ -3,6 +3,8 @@ import type { ExportResponse } from '@dendrogeny/domain'
 import { writeGedcom } from '@dendrogeny/gedcom'
 import { Hono } from 'hono'
 import type { AuthEnv, createAuth } from '../auth/middleware.ts'
+import { summaryEntry } from '../history/summary.ts'
+import type { HistoryRepository } from '../history/repository.ts'
 import type { RecordRepository } from '../records/repository.ts'
 import type { TreeRepository } from '../trees/repository.ts'
 import type { ExportStore } from './files.ts'
@@ -16,15 +18,18 @@ export interface ExportRouteOptions {
   records: RecordRepository
   trees: TreeRepository
   store: ExportStore
+  /** Where each download is recorded (#209). */
+  history: HistoryRepository
 }
 
 /**
  * `POST /trees/:treeId/exports`: the whole tree as GEDCOM 5.5.1, for any member, who can see
  * everything in it already (ADR 0009). The file goes through S3 because Lambda responses are
- * capped at 6 MB. It runs within the request: 10,000 people take a few seconds.
+ * capped at 6 MB. It runs within the request: 10,000 people take a few seconds. Each download
+ * is recorded in the tree's history (#209).
  */
 export function exportRoutes(
-  { records, trees, store }: ExportRouteOptions,
+  { records, trees, store, history }: ExportRouteOptions,
   auth: ReturnType<typeof createAuth>,
 ) {
   const routes = new Hono<AuthEnv>()
@@ -48,6 +53,11 @@ export function exportRoutes(
     const key = `exports/${treeId}/${exportId}.ged`
     const fileName = exportFileName(tree.name, started)
     await store.save(key, bytes, fileName)
+    // Recorded before the link is given, so no download goes unrecorded (#209).
+    await history.add(
+      treeId,
+      summaryEntry({ userId: c.var.userId }, { kind: 'download' }, new Date()),
+    )
     const url = await store.signDownload(key, DOWNLOAD_LINK_SECONDS)
 
     console.info(

@@ -66,7 +66,9 @@ export function linkRoutes(links: PersonLinkRepository, auth: ReturnType<typeof 
   }
 
   routes.put('/trees/:treeId/home-person', auth.requireRole('owner'), limit, (c) =>
-    setLink(c, ({ personId }) => links.setHomePerson(c.req.param('treeId'), personId)),
+    setLink(c, ({ personId }) =>
+      links.setHomePerson(c.req.param('treeId'), personId, { userId: c.var.userId }),
+    ),
   )
 
   routes.put('/trees/:treeId/my-person', auth.requireRole('viewer'), limit, (c) =>

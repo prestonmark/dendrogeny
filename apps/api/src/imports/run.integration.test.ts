@@ -9,6 +9,7 @@ import {
 } from '@dendrogeny/domain'
 import { importGedcom, readGedcom } from '@dendrogeny/gedcom'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createLocalApp } from '../local/app.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { TreeBusyError, type RecordRepository, type Unversioned } from '../records/repository.ts'
@@ -27,6 +28,12 @@ afterEach(() => {
 const app = createLocalApp(table)
 const records = createDynamoRecordRepository(table)
 const imports = createDynamoImportRepository(table)
+const history = createDynamoHistoryRepository(table)
+
+/** The tree's history entries, newest first, as stored. */
+async function entriesOf(world: TestWorld) {
+  return (await history.list(world.tree.treeId, { limit: 50 })).entries
+}
 
 const fixture = (name: string) =>
   readFile(new URL(`../../../../fixtures/synthetic/${name}`, import.meta.url))
@@ -273,6 +280,68 @@ describe('a file that fails', () => {
     await expectEmpty(world.tree.treeId)
     expect(await records.getTreeVersion(world.tree.treeId)).toBe(1)
     expect(files.has(upload.key)).toBe(false)
+  })
+})
+
+describe("the tree's history (#209)", () => {
+  it('records an import that finished, with its counts, by whoever started it', async () => {
+    const world = await seedWorld(table)
+    const { upload, files, importId } = await uploaded(
+      world,
+      await fixture('sample-family-5.5.1.ged'),
+    )
+    expect(await run(upload, files)).toBe('done')
+
+    expect(await entriesOf(world)).toEqual([
+      {
+        entryId: expect.any(String) as string,
+        at: expect.any(String) as string,
+        kind: 'import',
+        userId: world.users.owner,
+        importId,
+        outcome: 'done',
+        counts: { people: 40, families: 15, sources: 3 },
+      },
+    ])
+  })
+
+  it('records an import that failed while running, with why, and adds no edit entries', async () => {
+    const world = await seedWorld(table)
+    const { upload, files, importId } = await uploaded(world, new TextEncoder().encode('Notes\n'))
+    expect(await run(upload, files)).toBe('failed')
+
+    expect(await entriesOf(world)).toEqual([
+      expect.objectContaining({
+        kind: 'import',
+        userId: world.users.owner,
+        importId,
+        outcome: 'failed',
+        failure: 'unreadable_file',
+      }),
+    ])
+  })
+
+  it('records nothing for a job that never ran, or an event that came twice', async () => {
+    const world = await seedWorld(table)
+    const { upload, files } = await uploaded(world, tiny)
+    expect(await run(upload, files)).toBe('done')
+    files.put(upload.key, tiny)
+    expect(await run(upload, files)).toBe('skipped')
+
+    // A job whose upload came while another import held the tree.
+    const waitingId = randomUUID()
+    await imports.create({
+      treeId: world.tree.treeId,
+      id: waitingId,
+      state: 'waiting',
+      createdBy: world.users.owner,
+      size: tiny.length,
+      createdAt: new Date().toISOString(),
+      uploadExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    await imports.fail(world.tree.treeId, waitingId, 'tree_not_empty', new Date())
+
+    expect((await entriesOf(world)).map((entry) => entry.kind)).toEqual(['import'])
   })
 })
 

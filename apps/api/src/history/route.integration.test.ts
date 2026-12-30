@@ -3,9 +3,10 @@ import {
   apiErrorSchema,
   changesResponseSchema,
   historyEntryDetailSchema,
-  historyEntrySchema,
+  historyEditEntrySchema,
   historyPageSchema,
   recordHistoryPageSchema,
+  type HistoryEditEntry,
   type HistoryEntry,
 } from '@dendrogeny/domain'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -65,7 +66,11 @@ async function historyOf(world: TestWorld, caller: Caller = 'viewer', cursor?: s
   return historyPageSchema.parse(await response.json())
 }
 
-async function entryOf(world: TestWorld, caller: Caller, entryId: string): Promise<HistoryEntry> {
+async function entryOf(
+  world: TestWorld,
+  caller: Caller,
+  entryId: string,
+): Promise<HistoryEditEntry> {
   const response = await callAs(
     app,
     world,
@@ -73,7 +78,7 @@ async function entryOf(world: TestWorld, caller: Caller, entryId: string): Promi
     `/api/trees/${world.tree.treeId}/history/${entryId}`,
   )
   expect(response.status).toBe(200)
-  return historyEntrySchema.parse(await response.json())
+  return historyEditEntrySchema.parse(await response.json())
 }
 
 // Each group of tests gets trees of its own.

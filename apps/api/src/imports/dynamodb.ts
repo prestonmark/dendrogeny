@@ -12,6 +12,8 @@ import {
 } from '@aws-sdk/lib-dynamodb'
 import { importJobSchema } from '@dendrogeny/domain'
 import { z } from 'zod'
+import { entryPut } from '../history/dynamodb.ts'
+import { summaryEntry } from '../history/summary.ts'
 import {
   InvalidStoredImportError,
   type ImportRepository,
@@ -200,6 +202,15 @@ export function createDynamoImportRepository({
     },
 
     async finish(treeId, importId, report, finishedAt) {
+      const job = await get(treeId, importId)
+      const { people, families, sources } = report.counts
+      const entry =
+        job &&
+        summaryEntry(
+          { userId: job.createdBy },
+          { kind: 'import', importId, outcome: 'done', counts: { people, families, sources } },
+          finishedAt,
+        )
       await client.send(
         new TransactWriteCommand({
           TransactItems: [
@@ -219,6 +230,7 @@ export function createDynamoImportRepository({
               },
             },
             releaseTree(treeId, importId, finishedAt),
+            ...(entry ? [entryPut(tableName, treeId, entry)] : []),
           ],
         }),
       )
@@ -241,9 +253,19 @@ export function createDynamoImportRepository({
         },
       }
       if (job?.state === 'running') {
+        // Only a job that ran is in the tree's history (#209).
+        const entry = summaryEntry(
+          { userId: job.createdBy },
+          { kind: 'import', importId, outcome: 'failed', failure },
+          finishedAt,
+        )
         await client.send(
           new TransactWriteCommand({
-            TransactItems: [{ Update: update }, releaseTree(treeId, importId, finishedAt)],
+            TransactItems: [
+              { Update: update },
+              releaseTree(treeId, importId, finishedAt),
+              entryPut(tableName, treeId, entry),
+            ],
           }),
         )
       } else {

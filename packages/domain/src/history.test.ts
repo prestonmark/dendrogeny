@@ -6,7 +6,7 @@ import {
   historyEntrySchema,
   historyPageSchema,
   recordHistoryPageSchema,
-  type HistoryEntry,
+  type HistoryEditEntry,
 } from './history.ts'
 
 // A tree's history as members read it (ADR 0014, #195). Made-up IDs only.
@@ -15,7 +15,7 @@ const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
 const PERSON = '11111111-1111-4111-8111-111111111111'
 const FAMILY = '22222222-2222-4222-8222-222222222222'
 
-function edit(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
+function edit(overrides: Partial<HistoryEditEntry> = {}): HistoryEditEntry {
   return {
     entryId: ENTRY,
     at: '2026-12-30T10:00:00.000Z',
@@ -43,7 +43,7 @@ describe('historyEntrySchema', () => {
       { kind: 'member', name: 'Hazel B.', email: 'hazel@example.com', you: true },
       { kind: 'former' },
     ]) {
-      expect(historyEntrySchema.parse(edit({ by } as Partial<HistoryEntry>)).by).toEqual(by)
+      expect(historyEntrySchema.parse(edit({ by } as Partial<HistoryEditEntry>)).by).toEqual(by)
     }
   })
 
@@ -134,5 +134,56 @@ describe('recordHistoryPageSchema', () => {
 
   it('holds 20 changes a page', () => {
     expect(RECORD_HISTORY_PAGE_SIZE).toBe(20)
+  })
+})
+
+// Summary entries for actions other than edits (#209).
+
+describe('summary entries', () => {
+  const base = { entryId: ENTRY, at: '2026-12-30T10:00:00.000Z', by: { kind: 'member' } }
+  const member = { kind: 'member', name: 'Juniper Q.' }
+  const counts = { people: 40, families: 15, sources: 3 }
+  const IMPORT = '33333333-3333-4333-8333-333333333333'
+
+  it.each([
+    { kind: 'home_person', personId: PERSON },
+    { kind: 'home_person' },
+    { kind: 'rename' },
+    { kind: 'member_invited', member, role: 'viewer' },
+    { kind: 'member_role', member, role: 'editor' },
+    { kind: 'member_removed', member: { kind: 'former' } },
+    { kind: 'member_left' },
+    { kind: 'import', importId: IMPORT, outcome: 'done', counts },
+    { kind: 'import', importId: IMPORT, outcome: 'failed', failure: 'unreadable_file' },
+    { kind: 'clear', clearId: IMPORT, outcome: 'done', counts },
+    { kind: 'clear', clearId: IMPORT, outcome: 'failed', failure: 'timed_out', deletesTree: true },
+    { kind: 'download' },
+  ])('reads a $kind entry', (fields) => {
+    const entry = { ...base, ...fields }
+    expect(historyEntrySchema.parse(entry)).toEqual(entry)
+  })
+
+  it('shows the site admin as the site admin, with nothing to identify them', () => {
+    const entry = { ...base, kind: 'rename', by: { kind: 'admin' } }
+    expect(historyEntrySchema.parse(entry)).toEqual(entry)
+    expect(
+      historyEntrySchema.safeParse({ ...entry, by: { kind: 'admin', name: 'Hazel B.' } }).success,
+    ).toBe(false)
+  })
+
+  it('refuses a summary entry without what it needs', () => {
+    for (const fields of [
+      { kind: 'member_invited', role: 'viewer' },
+      { kind: 'member_role', member },
+      { kind: 'import', importId: IMPORT },
+      { kind: 'clear', clearId: IMPORT, outcome: 'finished' },
+    ]) {
+      expect(historyEntrySchema.safeParse({ ...base, ...fields }).success).toBe(false)
+    }
+  })
+
+  it('gives a summary entry no copies', () => {
+    const detail = { ...base, kind: 'download', copies: [] }
+    expect(historyEntryDetailSchema.parse(detail)).toEqual(detail)
   })
 })

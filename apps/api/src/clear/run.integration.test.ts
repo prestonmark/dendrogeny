@@ -145,7 +145,36 @@ describe('clearing a tree in the background', () => {
     )
     await run(await startClear(world))
     const { entries } = await history.list(world.tree.treeId, { limit: 50 })
-    expect(entries.map((entry) => entry.entryId)).toEqual([entryId])
+    expect(entries.map((entry) => entry.kind)).toEqual(['clear', 'edit'])
+    expect(entries[1]?.entryId).toBe(entryId)
+  })
+
+  it('records the clear in the history, with its counts, by whoever started it (#209)', async () => {
+    const world = await filledWorld()
+    const request = await startClear(world)
+    await run(request)
+
+    const { entries } = await history.list(world.tree.treeId, { limit: 50 })
+    expect(entries).toEqual([
+      {
+        entryId: expect.any(String) as string,
+        at: expect.any(String) as string,
+        kind: 'clear',
+        userId: world.users.owner,
+        clearId: request.clearId,
+        outcome: 'done',
+        counts: { people: 40, families: 15, sources: 3 },
+      },
+    ])
+  })
+
+  it('records nothing for a clear that is skipped (#209)', async () => {
+    const world = await filledWorld()
+    const request = await startClear(world)
+    await run(request)
+    expect(await run(request)).toBe('skipped')
+    const { entries } = await history.list(world.tree.treeId, { limit: 50 })
+    expect(entries).toHaveLength(1)
   })
 
   it('clears an empty tree too, increasing its version', async () => {
@@ -241,6 +270,29 @@ describe('a clear that fails', () => {
     })
     expect(await records.runningJob(world.tree.treeId)).toBeUndefined()
     expect(await records.getTreeVersion(world.tree.treeId)).toBe(1)
+  })
+
+  it('records a clear that failed, with why (#209)', async () => {
+    const world = await filledWorld()
+    const request = await startClear(world)
+    const failing: RecordRepository = {
+      ...records,
+      deleteAll: () => Promise.reject(new Error('Throttled')),
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await run(request, failing)
+
+    const { entries } = await history.list(world.tree.treeId, { limit: 50 })
+    expect(entries).toEqual([
+      expect.objectContaining({
+        kind: 'clear',
+        userId: world.users.owner,
+        clearId: request.clearId,
+        outcome: 'failed',
+        failure: 'internal_error',
+      }),
+    ])
+    expect(entries[0]).not.toHaveProperty('counts')
   })
 
   it('stops at its stop time, before the function times out, and fails with timed_out', async () => {
@@ -366,6 +418,28 @@ describe('deleting a tree in the background', () => {
     )
     expect(Items).toEqual([])
     expect((await history.list(world.otherTree.treeId, { limit: 50 })).entries).toHaveLength(1)
+  })
+
+  it('records a deletion that failed, as the tree and its history are still there (#209)', async () => {
+    const world = await filledWorld()
+    const request = await startDeletion(world)
+    const failing: RecordRepository = {
+      ...records,
+      deleteAll: () => Promise.reject(new Error('Throttled')),
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(await run(request, failing)).toBe('failed')
+
+    const { entries } = await history.list(world.tree.treeId, { limit: 50 })
+    expect(entries).toEqual([
+      expect.objectContaining({
+        kind: 'clear',
+        clearId: request.clearId,
+        outcome: 'failed',
+        failure: 'internal_error',
+        deletesTree: true,
+      }),
+    ])
   })
 
   it('reports what it deleted', async () => {

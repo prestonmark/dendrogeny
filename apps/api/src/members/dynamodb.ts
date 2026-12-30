@@ -22,6 +22,9 @@ import {
   type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
+import { entryPut } from '../history/dynamodb.ts'
+import { summaryEntry } from '../history/summary.ts'
+import type { HistorySummary } from '../history/repository.ts'
 import {
   AlreadyMemberError,
   InvitationLimitError,
@@ -288,9 +291,18 @@ export function createDynamoMembershipRepository({
       return result.Item && toMember(memberItemSchema.parse(result.Item))
     },
 
-    async inviteMember(membership) {
+    async inviteMember(membership, { byAdmin = false } = {}) {
       const at = now()
       const item = memberItem(membership, at)
+      const { treeId, userId, role, invitedBy } = membership
+      const entry =
+        invitedBy === undefined
+          ? undefined
+          : summaryEntry(
+              { userId: invitedBy, admin: byAdmin },
+              { kind: 'member_invited', memberId: userId, role },
+              at,
+            )
       try {
         await client.send(
           new TransactWriteCommand({
@@ -302,7 +314,8 @@ export function createDynamoMembershipRepository({
                   ConditionExpression: 'attribute_not_exists(PK)',
                 },
               },
-              { Update: countUpdate(membership.treeId, at) },
+              { Update: countUpdate(treeId, at) },
+              ...(entry ? [entryPut(tableName, treeId, entry)] : []),
             ],
           }),
         )
@@ -443,6 +456,15 @@ export function createDynamoMembershipRepository({
     { byAdmin = false }: ChangeOptions,
     write: (key: Key, current: Role) => TransactItem,
   ): Promise<MemberItem | undefined> {
+    /** What the tree's history says of it (#209); nothing for a role given again. */
+    const summaryOf = (current: Role): HistorySummary | undefined => {
+      if (role === null) {
+        return by === userId && !byAdmin
+          ? { kind: 'member_left' }
+          : { kind: 'member_removed', memberId: userId }
+      }
+      return role === current ? undefined : { kind: 'member_role', memberId: userId, role }
+    }
     for (let attempt = 1; ; attempt += 1) {
       const members = await queryTreeMembers(treeId)
       const target = members.find((member) => member.userId === userId)
@@ -473,6 +495,11 @@ export function createDynamoMembershipRepository({
       if (target.role === 'owner' && role !== 'owner') {
         const other = members.find((member) => member.role === 'owner' && member.userId !== userId)
         if (other && !checked.has(other.userId)) items.push(stillOwner(other.userId))
+      }
+      const summary = summaryOf(target.role)
+      if (summary) {
+        const entry = summaryEntry({ userId: by, admin: byAdmin }, summary, now())
+        items.push(entryPut(tableName, treeId, entry))
       }
 
       try {

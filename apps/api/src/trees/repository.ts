@@ -1,3 +1,4 @@
+import type { HistoryAuthor } from '../history/repository.ts'
 import type { NewMembership } from '../members/repository.ts'
 
 /** A tree's own details, from its META item. */
@@ -43,9 +44,10 @@ export interface TreeRepository {
 
   /**
    * Renames the tree, leaving its version alone (ADR 0012). Refused while an import or a clear
-   * holds the tree, since those jobs write its META item too.
+   * holds the tree, since those jobs write its META item too. Records the rename, without the
+   * name, in the tree's history in the same write (#209).
    */
-  renameTree(treeId: string, name: string): Promise<RenameOutcome>
+  renameTree(treeId: string, name: string, by: HistoryAuthor): Promise<RenameOutcome>
 }
 
 export type RenameOutcome = 'renamed' | 'no_tree' | 'import_running' | 'clear_running'

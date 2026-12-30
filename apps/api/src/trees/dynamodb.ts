@@ -12,6 +12,8 @@ import {
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
 import { runningKindOf } from '../clear/dynamodb.ts'
+import { entryPut } from '../history/dynamodb.ts'
+import { summaryEntry } from '../history/summary.ts'
 import { memberItem } from '../members/dynamodb.ts'
 import { InvalidCursorError } from '../paging.ts'
 import type { Tree, TreeInfo, TreeRepository } from './repository.ts'
@@ -129,29 +131,42 @@ export function createDynamoTreeRepository({
       }
     },
 
-    async renameTree(treeId, name) {
+    async renameTree(treeId, name, by) {
+      const entry = summaryEntry(by, { kind: 'rename' }, now())
       try {
         await client.send(
-          new UpdateCommand({
-            TableName: tableName,
-            Key: { PK: `TREE#${treeId}`, SK: 'META' },
-            UpdateExpression: 'SET #name = :name',
-            // As other writes do: the tree exists and no job holds it (ADR 0009).
-            ConditionExpression:
-              'attribute_exists(PK) AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)',
-            ExpressionAttributeNames: { '#name': 'name' },
-            ExpressionAttributeValues: { ':name': name, ':nowMs': now().getTime() },
-            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                Update: {
+                  TableName: tableName,
+                  Key: { PK: `TREE#${treeId}`, SK: 'META' },
+                  UpdateExpression: 'SET #name = :name',
+                  // As other writes do: the tree exists and no job holds it (ADR 0009).
+                  ConditionExpression:
+                    'attribute_exists(PK) AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)',
+                  ExpressionAttributeNames: { '#name': 'name' },
+                  ExpressionAttributeValues: { ':name': name, ':nowMs': now().getTime() },
+                  ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+                },
+              },
+              // The name isn't kept in the history: it's the family's own text (#209).
+              entryPut(tableName, treeId, entry),
+            ],
           }),
         )
         return 'renamed'
       } catch (error) {
-        if (!(error instanceof Error) || error.name !== 'ConditionalCheckFailedException') {
+        if (!(error instanceof Error) || error.name !== 'TransactionCanceledException') {
           throw error
         }
-        const old = (error as { Item?: Record<string, unknown> }).Item
-        if (!old) return 'no_tree'
-        return runningKindOf(old) === 'clear' ? 'clear_running' : 'import_running'
+        const [meta] =
+          (error as { CancellationReasons?: { Code?: string; Item?: Record<string, unknown> }[] })
+            .CancellationReasons ?? []
+        if (meta?.Code !== 'ConditionalCheckFailed') throw error
+        // The document client leaves the old item in DynamoDB's own form.
+        if (!meta.Item) return 'no_tree'
+        return runningKindOf(meta.Item) === 'clear' ? 'clear_running' : 'import_running'
       }
     },
 

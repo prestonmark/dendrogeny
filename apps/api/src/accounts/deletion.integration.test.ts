@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { accountDeletionPlanSchema, apiErrorSchema, memberListSchema } from '@dendrogeny/domain'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import type { StoredImportJob } from '../imports/repository.ts'
 import { UPLOAD_LINK_SECONDS } from '../imports/state.ts'
@@ -25,6 +26,7 @@ afterEach(() => {
 const memberships = createDynamoMembershipRepository(table)
 const trees = createDynamoTreeRepository(table)
 const imports = createDynamoImportRepository(table)
+const history = createDynamoHistoryRepository(table)
 
 async function setUp() {
   const world = await seedWorld(table)
@@ -122,6 +124,22 @@ describe('POST /api/me/deletion', () => {
       expect.arrayContaining([world.users.owner, world.users.viewer]),
     )
     expect(accounts.deleted).toEqual([world.users.editor])
+  })
+
+  it("records them leaving in each tree's history (#209)", async () => {
+    const { world, deleteAccount } = await setUp()
+    await memberships.addMembership({
+      treeId: world.otherTree.treeId,
+      userId: world.users.editor,
+      role: 'viewer',
+    })
+    expect((await deleteAccount('editor')).status).toBe(204)
+
+    for (const treeId of [world.tree.treeId, world.otherTree.treeId]) {
+      expect((await history.list(treeId, { limit: 50 })).entries).toEqual([
+        expect.objectContaining({ kind: 'member_left', userId: world.users.editor }),
+      ])
+    }
   })
 
   it('deletes the account of someone in no tree', async () => {

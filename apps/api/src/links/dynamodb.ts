@@ -4,6 +4,8 @@ import {
   type TransactWriteCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { runningKindOf } from '../clear/dynamodb.ts'
+import { entryPut } from '../history/dynamodb.ts'
+import { summaryEntry } from '../history/summary.ts'
 import { TreeBusyError, TreeNotFoundError } from '../records/repository.ts'
 import type { LinkOutcome, PersonLinkRepository } from './repository.ts'
 
@@ -79,13 +81,14 @@ export function createDynamoLinkRepository({
   }
 
   /**
-   * Runs the transaction: the tree's item first, then the person's, then any others. A busy
-   * or missing tree comes before a missing person, since a clear may be deleting people.
+   * Runs the transaction: the tree's item first, then the person's, then the member's or the
+   * history entry. A busy or missing tree comes before a missing person, since a clear may be
+   * deleting people.
    */
   async function run(
     treeId: string,
     items: TransactItem[],
-    hasPerson: boolean,
+    { hasPerson, hasMember }: { hasPerson: boolean; hasMember: boolean },
   ): Promise<LinkOutcome> {
     try {
       await client.send(new TransactWriteCommand({ TransactItems: items }))
@@ -99,13 +102,13 @@ export function createDynamoLinkRepository({
         throw new TreeBusyError(runningKindOf(tree.Item) === 'clear' ? 'clear' : 'import')
       }
       if (hasPerson && failed(rest[0])) return 'person_missing'
-      if (failed(rest.at(-1))) return 'not_member'
+      if (hasMember && failed(rest.at(-1))) return 'not_member'
       throw error
     }
   }
 
   return {
-    setHomePerson(treeId, personId) {
+    setHomePerson(treeId, personId, by) {
       const tree =
         personId === null
           ? treeFree(treeId, { expression: 'REMOVE homePersonId', values: {} })
@@ -113,8 +116,17 @@ export function createDynamoLinkRepository({
               expression: 'SET homePersonId = :person',
               values: { ':person': personId },
             })
-      const items = personId === null ? [tree] : [tree, personExists(treeId, personId)]
-      return run(treeId, items, personId !== null)
+      const entry = summaryEntry(
+        by,
+        { kind: 'home_person', ...(personId !== null && { personId }) },
+        now(),
+      )
+      const items = [
+        tree,
+        ...(personId === null ? [] : [personExists(treeId, personId)]),
+        entryPut(tableName, treeId, entry),
+      ]
+      return run(treeId, items, { hasPerson: personId !== null, hasMember: false })
     },
 
     setOwnPerson(treeId, userId, personId) {
@@ -135,7 +147,7 @@ export function createDynamoLinkRepository({
         personId === null
           ? [treeFree(treeId), member]
           : [treeFree(treeId), personExists(treeId, personId), member]
-      return run(treeId, items, personId !== null)
+      return run(treeId, items, { hasPerson: personId !== null, hasMember: true })
     },
   }
 }

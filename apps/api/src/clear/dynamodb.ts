@@ -8,9 +8,10 @@ import {
   type QueryCommandOutput,
   type TransactWriteCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
-import { clearJobSchema } from '@dendrogeny/domain'
+import { clearJobSchema, type ClearCounts, type ClearFailure } from '@dendrogeny/domain'
 import { z } from 'zod'
-import { historyKey } from '../history/dynamodb.ts'
+import { entryPut, historyKey } from '../history/dynamodb.ts'
+import { summaryEntry } from '../history/summary.ts'
 import { JOB_KEPT_DAYS } from '../imports/dynamodb.ts'
 import {
   InvalidStoredClearError,
@@ -101,15 +102,51 @@ export function createDynamoClearRepository({
   client,
   tableName,
 }: DynamoClearOptions): ClearRepository {
-  /** Marks the running job done or failed, clears its mark and increases the tree version. */
+  async function readJob(treeId: string, clearId: string) {
+    const { Item } = await client.send(
+      new GetCommand({
+        TableName: tableName,
+        Key: jobKey(treeId, clearId),
+        ConsistentRead: true,
+      }),
+    )
+    return Item ? decode(Item) : undefined
+  }
+
+  /**
+   * Marks the running job done or failed, clears its mark and increases the tree version,
+   * recording the clear in the tree's history (#209).
+   */
   async function end(
     treeId: string,
     clearId: string,
     finishedAt: Date,
-    outcome: { state: 'done'; deleted: unknown } | { state: 'failed'; failure: string },
+    outcome: { state: 'done'; deleted: ClearCounts } | { state: 'failed'; failure: ClearFailure },
   ) {
     const [field, value] =
       outcome.state === 'done' ? ['deleted', outcome.deleted] : ['failure', outcome.failure]
+    const job = await readJob(treeId, clearId)
+    const entry =
+      job &&
+      summaryEntry(
+        { userId: job.createdBy },
+        {
+          kind: 'clear',
+          clearId,
+          ...(outcome.state === 'done'
+            ? {
+                outcome: 'done',
+                counts: {
+                  people: outcome.deleted.people,
+                  families: outcome.deleted.families,
+                  sources: outcome.deleted.sources,
+                },
+              }
+            : { outcome: 'failed', failure: outcome.failure }),
+          ...(job.deletesTree && { deletesTree: true }),
+        },
+        finishedAt,
+      )
     await client.send(
       new TransactWriteCommand({
         TransactItems: [
@@ -143,6 +180,7 @@ export function createDynamoClearRepository({
               },
             },
           },
+          ...(entry ? [entryPut(tableName, treeId, entry)] : []),
         ],
       }),
     )
@@ -248,16 +286,7 @@ export function createDynamoClearRepository({
       }
     },
 
-    async get(treeId, clearId) {
-      const { Item } = await client.send(
-        new GetCommand({
-          TableName: tableName,
-          Key: jobKey(treeId, clearId),
-          ConsistentRead: true,
-        }),
-      )
-      return Item ? decode(Item) : undefined
-    },
+    get: readJob,
 
     finish(treeId, clearId, deleted, finishedAt) {
       return end(treeId, clearId, finishedAt, { state: 'done', deleted })

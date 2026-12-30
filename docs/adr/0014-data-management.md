@@ -58,13 +58,26 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 - **Every changes request writes one entry in its own transaction.** It holds the caller's user ID, the time, the tree version the edit made, and the request's records (type, ID, action and version), cascades included. A deletion names the version deleted; the others, the version written. The transaction now has room for 98 records, checks and member links, besides the entry and the tree's version. A request that fails writes no entry. The answer gives the entry's ID, so the web app can offer to undo it.
 - **Each record written carries the entry's ID** as `changeId`, so the history function (below) can join copies to the entry. A write without an entry, which only tests make, takes `changeId` off what it updates, so a later write is never joined to an older entry.
 - **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now.
-- **Other actions write one summary entry** (#209), in their own transaction where they have one:
-  - home person;
-  - renaming the tree;
-  - member changes: invite, role, removal and leaving, by user ID;
-  - imports, merged imports and clears, with counts;
-  - clones, in both trees (below);
-  - downloads, written after the file is made.
+- **Other actions write one summary entry** (#209), in the same transaction as the change, so a refused change writes none. Each has a `kind`; the edits above are `edit`.
+
+  | Kind             | Holds                                                        | Written when                                                      |
+  | ---------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
+  | `home_person`    | the person's ID, or none when cleared                        | the home person is set or cleared                                 |
+  | `rename`         | nothing: the name is the family's own text                   | the tree is renamed, which becomes a transaction                  |
+  | `member_invited` | the member's user ID and role                                | an invitation is sent                                             |
+  | `member_role`    | the member's user ID and new role                            | a role changes; giving the same role again writes none            |
+  | `member_removed` | the member's user ID                                         | an owner or the site admin removes them, or deletes their account |
+  | `member_left`    | nothing: the one who left made it                            | a member leaves, or deletes their own account                     |
+  | `import`         | the job's ID, `done` or `failed`, counts or the failure code | a running import finishes or fails, by whoever started it         |
+  | `clear`          | as for imports, and `deletesTree` for a failed deletion      | a running clear finishes or fails, by whoever started it          |
+  | `download`       | nothing                                                      | a download, after the file is saved and before its link is given  |
+  - Counts are people, families and sources.
+  - A job that never ran writes none: an import refused while another holds the tree, or an event delivered twice. Neither does an import or clear past its timeout, which is only reported as timed out when read.
+  - A tree deletion that finishes deletes the history, so it adds nothing. One that fails is recorded, as the tree and its history are still there.
+  - The site admin's entries are marked `admin`, from the admin routes and their account deletions.
+  - Clones and merged imports add their own entries with #199 and #202.
+  - Only edits change records, so only edit entries have copies, and only they are matched to deletions.
+
 - **Not recorded:** "This is me" links, which are each member's own choice, and admin actions that don't touch a tree.
 - History starts when #195 ships. Earlier changes aren't recorded.
 

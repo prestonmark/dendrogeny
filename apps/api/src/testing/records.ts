@@ -93,6 +93,7 @@ export function unusedDependencies(): {
       list: unused,
       get: unused,
       getMany: unused,
+      add: unused,
       getCopy: unused,
       listCopies: unused,
       saveCopy: unused,

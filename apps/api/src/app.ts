@@ -52,7 +52,7 @@ export interface AppDependencies {
   signIns: SignInRepository
   /** Each account's display name (#171), which deleting the account removes. */
   names: NameRepository
-  /** Each tree's history of edits (ADR 0014). */
+  /** Each tree's history of edits and other changes (ADR 0014). */
   history: HistoryRepository
   /** Sends invitation emails. */
   mailer: Mailer
@@ -155,7 +155,7 @@ function apiRoutes({
   api.route('/', historyRoutes({ history, memberships, names }, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
-  api.route('/', exportRoutes({ records, trees, store: exportStore }, auth))
+  api.route('/', exportRoutes({ records, trees, store: exportStore, history }, auth))
   api.route('/', linkRoutes(links, auth))
   api.route('/', memberRoutes({ memberships, accounts }, auth))
   api.route(
