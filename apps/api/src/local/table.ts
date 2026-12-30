@@ -34,6 +34,8 @@ export const TABLE_DEFINITION: Omit<CreateTableCommandInput, 'TableName'> = {
       Projection: { ProjectionType: 'ALL' },
     },
   ],
+  // The history function reads it (#196, ADR 0014).
+  StreamSpecification: { StreamEnabled: true, StreamViewType: 'NEW_AND_OLD_IMAGES' },
 }
 
 /** Creates the table in DynamoDB Local and waits until it can be used. */

@@ -89,7 +89,15 @@ export function unusedDependencies(): {
     // Everyone's sign-in is on.
     signIns: createMemorySignInRepository(),
     names: createMemoryNameRepository(),
-    history: { list: unused, get: unused },
+    history: {
+      list: unused,
+      get: unused,
+      getMany: unused,
+      getCopy: unused,
+      listCopies: unused,
+      saveCopy: unused,
+      entriesBetween: unused,
+    },
     mailer: { send: unused },
     site: { name: 'Unused site', url: 'https://unused.example.com' },
   }

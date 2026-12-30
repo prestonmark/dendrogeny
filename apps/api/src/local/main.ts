@@ -6,6 +6,7 @@ import { createMemoryAccountDirectory } from '../accounts/memory.ts'
 import { createLocalApp, startLocalServer } from './app.ts'
 import { LocalConfigError, localDynamoClient, readLocalConfig } from './config.ts'
 import { LOCAL_ADMIN, LOCAL_EMAILS, seedLocalTree } from './seed.ts'
+import { runLocalHistory } from './stream.ts'
 import { ensureTable } from './table.ts'
 import { TEST_GROUPS_HEADER, TEST_USER_HEADER } from './test-sign-in.ts'
 
@@ -29,6 +30,15 @@ async function main(): Promise<void> {
     createLocalApp(table, { transfersUrl: config.transfersUrl, accounts }),
     config.port,
   )
+
+  // Saves history copies from the table's stream, as the history function does in AWS.
+  try {
+    await runLocalHistory(table)
+  } catch {
+    console.warn(
+      `Table ${config.tableName} has no stream, so the history keeps no copies. Restart DynamoDB Local to make it again.`,
+    )
+  }
 
   console.log(`Local API at ${server.url}/api, using table ${config.tableName}`)
   console.log(`Sample tree ${tree.treeId}, with users ${Object.values(tree.users).join(', ')}`)

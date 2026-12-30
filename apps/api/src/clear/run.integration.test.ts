@@ -332,13 +332,21 @@ describe('deleting a tree in the background', () => {
     })
   })
 
-  it("deletes its history, more than one batch of it, and leaves the other tree's (#195)", async () => {
+  it("deletes its history and copies, more than one batch, and leaves the other tree's (#195, #196)", async () => {
     const world = await filledWorld()
     for (let count = 0; count < 30; count += 1) {
-      await records.write(
+      const record = { id: randomUUID(), title: 'Register' }
+      const { entryId = '' } = await records.write(
         world.tree.treeId,
-        [{ action: 'create', type: 'source', record: { id: randomUUID(), title: 'Register' } }],
+        [{ action: 'create', type: 'source', record }],
         { by: world.users.editor },
+      )
+      await history.saveCopy(
+        world.tree.treeId,
+        entryId,
+        { type: 'source', id: record.id },
+        { after: { version: 1, data: JSON.stringify(record) } },
+        String(count),
       )
     }
     await records.write(
@@ -348,7 +356,15 @@ describe('deleting a tree in the background', () => {
     )
 
     expect(await run(await startDeletion(world))).toBe('done')
-    expect(await history.list(world.tree.treeId, { limit: 50 })).toEqual({ entries: [] })
+    const { Items = [] } = await table.client.send(
+      new QueryCommand({
+        TableName: table.tableName,
+        KeyConditionExpression: 'PK = :pk',
+        ExpressionAttributeValues: { ':pk': `HIST#${world.tree.treeId}` },
+        ConsistentRead: true,
+      }),
+    )
+    expect(Items).toEqual([])
     expect((await history.list(world.otherTree.treeId, { limit: 50 })).entries).toHaveLength(1)
   })
 

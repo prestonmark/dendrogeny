@@ -1,4 +1,6 @@
 import type { HistoryRecord } from '@dendrogeny/domain'
+import type { CopyKey, ReadCopy } from './copies.ts'
+import type { CopyStore } from './save.ts'
 
 /**
  * An entry as stored (ADR 0014): the user ID of whoever made it, which the API turns into a
@@ -21,11 +23,24 @@ export interface HistoryPageOptions {
   limit: number
 }
 
+/** One record's copies under one entry. */
+export interface RecordCopies {
+  entryId: string
+  copy: ReadCopy
+}
+
+export interface RecordCopiesOptions {
+  cursor?: string
+  limit: number
+  /** Ends the page before a copy that would take its records' data past this many bytes. */
+  maxBytes: number
+}
+
 /**
  * A tree's history, kept under its own partition. Edits write their entries with their
- * records, in one transaction (records/dynamodb.ts); this only reads them.
+ * records, in one transaction (records/dynamodb.ts); the history function saves the copies.
  */
-export interface HistoryRepository {
+export interface HistoryRepository extends CopyStore {
   /**
    * The tree's entries, newest first. `nextCursor` is there while there may be more; throws
    * InvalidCursorError for a cursor it didn't give.
@@ -36,4 +51,17 @@ export interface HistoryRepository {
   ): Promise<{ entries: StoredHistoryEntry[]; nextCursor?: string }>
   /** One entry of the tree, or undefined when the tree has no such entry. */
   get(treeId: string, entryId: string): Promise<StoredHistoryEntry | undefined>
+  /** The tree's entries with these IDs, in no particular order; those it lacks are left out. */
+  getMany(treeId: string, entryIds: string[]): Promise<StoredHistoryEntry[]>
+  /** One record's copies under one entry, or undefined when none were kept. */
+  getCopy(treeId: string, entryId: string, key: CopyKey): Promise<ReadCopy | undefined>
+  /**
+   * One record's copies, newest first. `nextCursor` is there while there may be more; throws
+   * InvalidCursorError for a cursor it didn't give.
+   */
+  listCopies(
+    treeId: string,
+    key: CopyKey,
+    options: RecordCopiesOptions,
+  ): Promise<{ copies: RecordCopies[]; nextCursor?: string }>
 }

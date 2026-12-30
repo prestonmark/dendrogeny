@@ -18,6 +18,11 @@ resource "aws_dynamodb_table" "protected" {
   range_key                   = "SK"
   deletion_protection_enabled = true
 
+  # The history function reads every change from the stream (ADR 0014). Turning it on or off
+  # changes the table in place.
+  stream_enabled   = true
+  stream_view_type = "NEW_AND_OLD_IMAGES"
+
   attribute {
     name = "PK"
     type = "S"
@@ -84,6 +89,9 @@ resource "aws_dynamodb_table" "unprotected" {
   range_key                   = "SK"
   deletion_protection_enabled = false
 
+  stream_enabled   = true
+  stream_view_type = "NEW_AND_OLD_IMAGES"
+
   attribute {
     name = "PK"
     type = "S"
@@ -137,4 +145,5 @@ resource "aws_dynamodb_table" "unprotected" {
 locals {
   table_name_out = one(concat(aws_dynamodb_table.protected[*].name, aws_dynamodb_table.unprotected[*].name))
   table_arn      = one(concat(aws_dynamodb_table.protected[*].arn, aws_dynamodb_table.unprotected[*].arn))
+  stream_arn     = one(concat(aws_dynamodb_table.protected[*].stream_arn, aws_dynamodb_table.unprotected[*].stream_arn))
 }

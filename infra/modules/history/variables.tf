@@ -1,0 +1,34 @@
+variable "name_prefix" {
+  description = "Resource name prefix, <project>-<env>."
+  type        = string
+}
+
+variable "lambda_dist_dir" {
+  description = "Folder holding the built functions (apps/api/dist). Run pnpm build first."
+  type        = string
+}
+
+variable "permissions_boundary_arn" {
+  description = "The environment's permissions boundary, required on every application role."
+  type        = string
+}
+
+variable "log_retention_days" {
+  description = "How long CloudWatch keeps the function's logs."
+  type        = number
+}
+
+variable "table_name" {
+  description = "Main DynamoDB table, where the copies are saved."
+  type        = string
+}
+
+variable "table_arn" {
+  description = "ARN of the main table."
+  type        = string
+}
+
+variable "stream_arn" {
+  description = "ARN of the main table's stream, with old and new images."
+  type        = string
+}

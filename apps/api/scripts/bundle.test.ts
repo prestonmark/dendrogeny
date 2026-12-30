@@ -12,6 +12,7 @@ describe('Lambda bundles', () => {
       expect.arrayContaining([
         'api/index.mjs',
         'clear/index.mjs',
+        'history/index.mjs',
         'import/index.mjs',
         'pre-sign-up/index.mjs',
       ]),

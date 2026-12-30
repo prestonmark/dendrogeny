@@ -199,17 +199,27 @@ export {
   type ParsedChanges,
 } from './changes.ts'
 export {
+  COPY_UNAVAILABLE,
   HISTORY_ACTIONS,
   HISTORY_PAGE_SIZE,
+  RECORD_HISTORY_PAGE_SIZE,
   historyActorSchema,
+  historyCopySchema,
+  historyEntryDetailSchema,
   historyEntrySchema,
   historyPageSchema,
   historyRecordSchema,
+  recordChangeSchema,
+  recordHistoryPageSchema,
   type HistoryAction,
   type HistoryActor,
+  type HistoryCopy,
   type HistoryEntry,
+  type HistoryEntryDetail,
   type HistoryPage,
   type HistoryRecord,
+  type RecordChange,
+  type RecordHistoryPage,
 } from './history.ts'
 export {
   IMPORT_FAILURES,
