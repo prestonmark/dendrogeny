@@ -24,7 +24,7 @@ describe('waiting', () => {
     ['manage/ImportSection.tsx', ['Uploading the file…', 'Importing… A large file']],
     ['manage/ClearSection.tsx', ['Clearing… A large tree']],
     ['manage/DeleteSection.tsx', ['Deleting… A large tree']],
-    ['manage/ExportSection.tsx', ['Preparing the file…']],
+    ['download/ExportSection.tsx', ['Preparing the file…']],
   ])('%s shows its big job with the long loader', (path, words) => {
     const text = read(path)
     for (const each of words) {
@@ -35,9 +35,9 @@ describe('waiting', () => {
   it('keeps the long loader for those big jobs', () => {
     const users = sources.filter((path) => /<LongWait>/.test(read(path)))
     expect(users).toEqual([
+      'download/ExportSection.tsx',
       'manage/ClearSection.tsx',
       'manage/DeleteSection.tsx',
-      'manage/ExportSection.tsx',
       'manage/ImportSection.tsx',
     ])
   })

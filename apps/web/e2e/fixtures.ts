@@ -85,10 +85,17 @@ export async function openMore(page: Page) {
  * Checks the page with axe for WCAG 2.2 A and AA problems, failing on serious or critical
  * ones, in whichever colour scheme the project uses (ADR 0010).
  */
-export async function expectAccessible(page: Page) {
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze()
+export async function expectAccessible(page: Page, { include }: { include?: string } = {}) {
+  const builder = new AxeBuilder({ page }).withTags([
+    'wcag2a',
+    'wcag2aa',
+    'wcag21a',
+    'wcag21aa',
+    'wcag22aa',
+  ])
+  // `include` checks one part of the page, such as an open menu, on its own.
+  if (include !== undefined) builder.include(include)
+  const results = await builder.analyze()
   const serious = results.violations
     .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
     .map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target.join(' ')) }))

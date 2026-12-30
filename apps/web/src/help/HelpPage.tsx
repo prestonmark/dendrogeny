@@ -124,9 +124,20 @@ export function HelpPage() {
         </p>
       </Section>
 
+      <Section title="Downloading a copy">
+        <p>
+          Anyone in the tree can download it as a GEDCOM file, which other genealogy programs can
+          open: choose Tree at the top, then Download as GEDCOM. It&apos;s also a good backup.
+        </p>
+        <p>
+          The file holds living relatives&apos; names, dates and places, so share it only with
+          people you trust.
+        </p>
+      </Section>
+
       <Section title="Looking after a tree">
         <p>
-          Owners can invite relatives, change their roles, import or export the tree and rename it:
+          Owners can invite relatives, change their roles, import a GEDCOM file and rename the tree:
           choose Tree at the top, then Manage this tree.
         </p>
       </Section>

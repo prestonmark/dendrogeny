@@ -77,7 +77,8 @@ function AdminLinks({ close }: { close: () => void }) {
 
 /**
  * The tree being looked at (#172): your trees when you have several, Manage this tree and
- * Members for owners, Create a tree for anyone who owns one, and Leave this tree.
+ * Members for owners, Download as GEDCOM for everyone (#193), Create a tree for anyone who owns
+ * one, and Leave this tree.
  */
 function TreeMenu({ tree }: { tree: TreeSummary }) {
   const [leaving, setLeaving] = useState(false)
@@ -121,6 +122,16 @@ function TreeMenu({ tree }: { tree: TreeSummary }) {
                 </li>
               </>
             )}
+            <li>
+              <Link
+                to="/trees/$treeId/download"
+                params={{ treeId: tree.treeId }}
+                onClick={close}
+                className={MENU_ITEM}
+              >
+                Download as GEDCOM
+              </Link>
+            </li>
             {ownsATree && (
               <li>
                 <Link

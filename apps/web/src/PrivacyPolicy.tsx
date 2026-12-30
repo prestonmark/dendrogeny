@@ -59,7 +59,8 @@ export function PrivacyPolicy({
       <Section title="Who can see it">
         <p>
           Only invited members of the tree. Owners and editors can change it; viewers can only look.
-          Owners of a tree see the email address and role of each of its members.
+          Owners of a tree see the email address and role of each of its members. Any member can
+          download the whole tree as a GEDCOM file, for other genealogy programs or as a backup.
         </p>
         <p>
           The person who runs {siteName} can see every member&apos;s email address and which trees

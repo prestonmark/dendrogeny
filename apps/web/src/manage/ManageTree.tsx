@@ -6,7 +6,6 @@ import { PageHeading } from '../shell/page.tsx'
 import { CARD } from '../ui.tsx'
 import { ClearSection } from './ClearSection.tsx'
 import { DeleteSection } from './DeleteSection.tsx'
-import { ExportSection } from './ExportSection.tsx'
 import { ImportSection } from './ImportSection.tsx'
 import { RenameSection } from './RenameSection.tsx'
 
@@ -25,8 +24,8 @@ export interface ManageTreeProps {
 }
 
 /**
- * The owner's sections for renaming (#120), importing, exporting, clearing (#65) and deleting
- * (#109) a tree.
+ * The owner's sections for renaming (#120), importing, clearing (#65) and deleting (#109) a
+ * tree. Every member downloads it from its own page (#193).
  */
 export default function ManageTree({
   api,
@@ -46,9 +45,6 @@ export default function ManageTree({
       </Section>
       <Section title="Import a GEDCOM file">
         <ImportSection {...props} onTreeChanged={onTreeChanged} />
-      </Section>
-      <Section title="Download a copy">
-        <ExportSection {...props} />
       </Section>
       <Section title="Clear the tree">
         <ClearSection {...props} treeName={tree.name} onTreeChanged={onTreeChanged} />

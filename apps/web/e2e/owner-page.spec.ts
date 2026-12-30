@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import {
   emptyTree,
@@ -14,11 +13,9 @@ test.beforeEach(async ({ request }) => {
   await emptyTree(request)
 })
 
-// One journey through the owner's page, using the real upload and download links: the local
+// One journey through the owner's page, using the real upload link: the local
 // API stands in for the transfers bucket and runs the import when the file arrives.
-test('the owner imports a GEDCOM file, downloads it again, and clears the tree', async ({
-  page,
-}) => {
+test('the owner imports a GEDCOM file and clears the tree', async ({ page }) => {
   await signInAs(page, 'owner')
   await page.goto(`/trees/${TREE.treeId}`)
 
@@ -45,18 +42,10 @@ test('the owner imports a GEDCOM file, downloads it again, and clears the tree',
     await expect(page.getByRole('group', { name: /^Family tree centered on/ })).toBeVisible()
   })
 
-  await test.step('download the tree as a GEDCOM file', async () => {
+  await test.step('the Manage page no longer offers a download (#193)', async () => {
     await (await openMenu(page, 'Tree')).getByRole('link', { name: 'Manage this tree' }).click()
-    const downloading = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Download GEDCOM' }).click()
-    const download = await downloading
-
-    expect(download.suggestedFilename()).toMatch(/^Sample tree \d{4}-\d{2}-\d{2}\.ged$/)
-    const text = await readFile(await download.path(), 'utf8')
-    expect(text.startsWith('0 HEAD')).toBe(true)
-    expect(text.match(/^0 @[^@]+@ INDI\b/gm)).toHaveLength(40)
-    // The page stays put, offering the link in case the download didn't start.
     await expect(heading(page, 'Manage this tree')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Download GEDCOM' })).toHaveCount(0)
   })
 
   await test.step('clear the tree once its name is typed', async () => {

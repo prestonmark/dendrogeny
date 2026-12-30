@@ -29,13 +29,21 @@ test('a viewer has a Tree menu and a profile menu, on one line on a phone and a 
 
   for (const width of WIDTHS) {
     await test.step(`at ${String(width)} pixels`, async () => {
+      // Opened at each width, as for the owner below: narrowing a drawn tree leaves boxes cut
+      // off at the edge, which axe misreads as a name that doesn't match its text.
       await page.setViewportSize({ width, height: 780 })
+      await page.goto(`/trees/${TREE.treeId}`)
+      await expect(heading(page, 'Family tree')).toBeVisible()
       await expectOneLine(page)
+      await expectAccessible(page)
 
+      // The open menu is checked on its own: at some widths its edge cuts across the view
+      // switch and Options below it, which axe counts as targets too small to tap (#193).
       const tree = await openMenu(page, 'Tree')
+      await expect(tree.getByRole('link', { name: 'Download as GEDCOM' })).toBeVisible()
       await expect(tree.getByRole('button', { name: 'Leave this tree' })).toBeVisible()
       await expect(tree.getByRole('link', { name: 'Manage this tree' })).toHaveCount(0)
-      await expectAccessible(page)
+      await expectAccessible(page, { include: 'ul[aria-label="Tree"]' })
 
       const account = await openMenu(page, 'Your account')
       await expect(page.getByRole('list', { name: 'Tree', exact: true })).toBeHidden()

@@ -220,6 +220,13 @@ const manageRoute = createRoute({
   component: ManagePage,
 })
 
+const downloadRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'download',
+  // Loads only when opened, so browsing doesn't download it (ADR 0010).
+  component: lazyRouteComponent(() => import('./download/DownloadPage.tsx'), 'DownloadPage'),
+})
+
 const membersRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'members',
@@ -254,6 +261,7 @@ const routeTree = rootRoute.addChildren([
       relationshipRoute,
       manageRoute,
       membersRoute,
+      downloadRoute,
     ]),
   ]),
 ])

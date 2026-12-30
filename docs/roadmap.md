@@ -146,7 +146,7 @@ Done when the person page is easier to read and use, the header's menus are sort
 Done when every member can download the tree, the app records who changed what and can put it back, members can clone a tree, duplicate people can be found and merged, and a GEDCOM file can be imported into a tree that already has people, merging the records that match after the owner has reviewed them. The design is in ADR 0014.
 
 - [x] Data management, ADR 0014 (#192)
-- [ ] Download the tree for every member (#193)
+- [x] Download the tree for every member (#193)
 - [ ] Permanent record IDs in GEDCOM files (#194)
 - [ ] Record who changed what, and when (#195)
 - [ ] Keep the old and new copy of each changed record (#196)

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ApiError, type Api } from '../api.ts'
 import { LongWait } from '../brand/Loading.tsx'
 import { Alert, Button, SESSION_ENDED } from '../ui.tsx'
-import { useAlive } from './useAlive.ts'
+import { useAlive } from '../manage/useAlive.ts'
 
 type State =
   | { kind: 'ready'; message?: string }
@@ -52,9 +52,6 @@ export function ExportSection({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-quiet">
-        A GEDCOM 5.5.1 file with everyone in the tree, for other genealogy programs or as a backup.
-      </p>
       {state.kind === 'preparing' ? (
         <LongWait>Preparing the file…</LongWait>
       ) : (

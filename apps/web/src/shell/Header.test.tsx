@@ -183,6 +183,7 @@ describe('the Tree menu', () => {
       'Your trees',
       'Manage this tree',
       'Members',
+      'Download as GEDCOM',
       'Create a tree',
       'Leave this tree',
     ])
@@ -194,19 +195,33 @@ describe('the Tree menu', () => {
     expect(inMenu.getByRole('link', { name: 'Members' }).getAttribute('href')).toBe(
       `/trees/${ASH.treeId}/members`,
     )
+    expect(inMenu.getByRole('link', { name: 'Download as GEDCOM' }).getAttribute('href')).toBe(
+      `/trees/${ASH.treeId}/download`,
+    )
     expect(inMenu.getByRole('link', { name: 'Create a tree' }).getAttribute('href')).toBe(
       '/trees/new',
     )
   })
 
-  it('gives a viewer in one tree only Leave this tree', async () => {
+  it('gives a viewer in one tree Download as GEDCOM and Leave this tree (#193)', async () => {
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([BIRCH]))
-    expect(itemsOf(await openTree())).toEqual(['Leave this tree'])
+    const menu = await openTree()
+    expect(itemsOf(menu)).toEqual(['Download as GEDCOM', 'Leave this tree'])
+    expect(
+      within(menu as HTMLElement)
+        .getByRole('link', { name: 'Download as GEDCOM' })
+        .getAttribute('href'),
+    ).toBe(`/trees/${BIRCH.treeId}/download`)
   })
 
   it('offers a viewer Create a tree when they own another tree', async () => {
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([BIRCH, CEDAR]))
-    expect(itemsOf(await openTree())).toEqual(['Your trees', 'Create a tree', 'Leave this tree'])
+    expect(itemsOf(await openTree())).toEqual([
+      'Your trees',
+      'Download as GEDCOM',
+      'Create a tree',
+      'Leave this tree',
+    ])
   })
 
   it('opens Leave this tree, and gives focus back to Tree when it closes', async () => {
