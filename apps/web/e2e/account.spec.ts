@@ -45,6 +45,8 @@ async function invite(request: APIRequestContext, role: 'viewer' | 'owner') {
 test('the last owner of a tree with other members is told what to do first', async ({ page }) => {
   await signInAs(page, 'owner')
   await page.goto('/')
+  // / sends someone with one tree to it once /api/me loads; a menu opened before then closes.
+  await expect(heading(page, 'Family tree')).toBeVisible()
   await (await openMenu(page, 'Your account')).getByRole('link', { name: 'Your account' }).click()
   await expect(heading(page, 'Your account')).toBeVisible()
   await expect(

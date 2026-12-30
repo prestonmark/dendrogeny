@@ -32,6 +32,8 @@ test('someone signed out opens About from the footer', async ({ page }) => {
 test('a member opens About from the profile menu', async ({ page }) => {
   await signInAs(page, 'viewer')
   await page.goto('/')
+  // / sends someone with one tree to it once /api/me loads; a menu opened before then closes.
+  await expect(heading(page, 'Family tree')).toBeVisible()
   await (await openMenu(page, 'Your account')).getByRole('link', { name: 'About' }).click()
   await expect(heading(page, ABOUT)).toBeVisible()
   await expectAccessible(page)
