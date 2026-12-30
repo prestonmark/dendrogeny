@@ -1,5 +1,15 @@
 export { ROLES, hasAtLeastRole, roleSchema, type Role } from './roles.ts'
 export { meSchema, treeSummarySchema, type Me, type TreeSummary } from './me.ts'
+export {
+  MAX_DISPLAY_NAME_LENGTH,
+  displayNameProblem,
+  displayNameSchema,
+  displayNameValueSchema,
+  setDisplayNameRequestSchema,
+  type DisplayName,
+  type DisplayNameProblem,
+  type SetDisplayNameRequest,
+} from './display-name.ts'
 export { personLinkSchema, type PersonLink } from './person-link.ts'
 export {
   MAX_INVITATIONS_PER_DAY,

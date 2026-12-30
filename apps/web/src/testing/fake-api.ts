@@ -28,6 +28,7 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     saveChanges: vi.fn<Api['saveChanges']>(overrides.saveChanges ?? unused),
     createTree: vi.fn<Api['createTree']>(overrides.createTree ?? unused),
     renameTree: vi.fn<Api['renameTree']>(overrides.renameTree ?? unused),
+    setDisplayName: vi.fn<Api['setDisplayName']>(overrides.setDisplayName ?? unused),
     startDeletion: vi.fn<Api['startDeletion']>(overrides.startDeletion ?? unused),
     fetchDeletion: vi.fn<Api['fetchDeletion']>(overrides.fetchDeletion ?? unused),
     fetchMembers: vi.fn<Api['fetchMembers']>(overrides.fetchMembers ?? unused),

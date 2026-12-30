@@ -12,6 +12,7 @@ import {
   familySchema,
   memberListSchema,
   memberSchema,
+  displayNameSchema,
   meSchema,
   personLinkSchema,
   personSchema,
@@ -35,6 +36,7 @@ import {
   type ImportJob,
   type ImportUpload,
   type InvitationRequest,
+  type DisplayName,
   type Me,
   type Member,
   type Person,
@@ -94,6 +96,8 @@ export interface Api {
   createTree(accessToken: string, name: string): Promise<TreeSummary>
   /** Renames the tree. Owners only (#120). */
   renameTree(accessToken: string, treeId: string, name: string): Promise<RenamedTree>
+  /** Sets your own display name as typed, or clears it with an empty one (#171). */
+  setDisplayName(accessToken: string, name: string): Promise<DisplayName>
   /** Starts deleting the tree, confirmed with its exact name. */
   startDeletion(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
   /** Follows a deletion, which the person who started it may do after the tree has gone. */
@@ -303,6 +307,9 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         method: 'PUT',
         body: { name },
       }),
+
+    setDisplayName: (accessToken, name) =>
+      call('/api/me/name', accessToken, displayNameSchema, { method: 'PUT', body: { name } }),
 
     startDeletion: (accessToken, treeId, confirm) =>
       call(treePath(treeId, 'deletions'), accessToken, clearJobSchema, {

@@ -22,6 +22,8 @@ import type { PersonLinkRepository } from './links/repository.ts'
 import { invitationRoutes } from './members/invitations.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import { memberRoutes } from './members/routes.ts'
+import type { NameRepository } from './names/repository.ts'
+import { forgettingNames, nameRoutes } from './names/route.ts'
 import type { RecordRepository } from './records/repository.ts'
 import type { SignInRepository } from './sign-in/repository.ts'
 import { recordRoutes } from './records/routes.ts'
@@ -46,6 +48,8 @@ export interface AppDependencies {
   accounts: AccountDirectory
   /** Accounts whose sign-in the admin has turned off, which the API refuses (ADR 0012). */
   signIns: SignInRepository
+  /** Each account's display name (#171), which deleting the account removes. */
+  names: NameRepository
   /** Sends invitation emails. */
   mailer: Mailer
   /** The site's name and address, for emails. */
@@ -73,14 +77,17 @@ function apiRoutes({
   clears,
   clearStarter,
   links,
-  accounts,
+  accounts: directory,
   signIns,
+  names,
   mailer,
   site,
   getClaims,
   adminPageSize,
 }: AppDependencies) {
   const auth = createAuth({ memberships, signIns, getClaims })
+  // However an account is deleted, its display name goes first (ADR 0012).
+  const accounts = forgettingNames(directory, names)
   const api = new Hono<AuthEnv>()
 
   // Family data must never land in a browser's or a shared computer's cache (ADR 0009). The
@@ -105,8 +112,9 @@ function apiRoutes({
 
   api.get('/me', async (c) => {
     const userId = c.var.userId
-    const [trees] = await Promise.all([
+    const [trees, name] = await Promise.all([
       memberships.listTreesForUser(userId),
+      names.getName(userId),
       // Members show as invited until their first sign-in (ADR 0012). Not worth failing for.
       memberships.recordFirstSignIn(userId).catch((error: unknown) => {
         const errorType = error instanceof Error ? error.name : 'unknown'
@@ -117,9 +125,17 @@ function apiRoutes({
     ])
     trees.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
     // The admin is told so, for the menu; it adds nothing to their trees.
-    const me: Me = { userId, trees, ...(c.var.isAdmin && { admin: true as const }) }
+    const me: Me = {
+      userId,
+      trees,
+      ...(c.var.isAdmin && { admin: true as const }),
+      ...(name !== undefined && { name }),
+    }
     return c.json(me)
   })
+
+  // Your own display name, for you alone (#171).
+  api.route('/', nameRoutes(names))
 
   // Deleting your own account acts only on the caller's own memberships (ADR 0012).
   api.route('/', accountRoutes({ memberships, trees, accounts, clears, starter: clearStarter }))

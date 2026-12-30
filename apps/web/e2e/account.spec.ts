@@ -56,6 +56,45 @@ test('the last owner of a tree with other members is told what to do first', asy
   await expect(heading(page, 'Members')).toBeVisible()
 })
 
+test('a member sets their name, which stays after a reload, then clears it (#171)', async ({
+  page,
+  request,
+}) => {
+  const userId = await invite(request, 'viewer')
+  await signInAsUser(page, userId)
+  await page.goto('/account')
+  const field = page.getByRole('textbox', { name: 'Your name' })
+
+  await test.step('saving the name says so and passes axe', async () => {
+    await expect(field).toHaveValue('')
+    await field.fill('  Wren Juniper ')
+    await page.getByRole('button', { name: 'Save your name' }).click()
+    await expect(page.getByText('Your name is saved.')).toBeVisible()
+    await expect(field).toHaveValue('Wren Juniper')
+    await expectAccessible(page)
+  })
+
+  await test.step('it comes back after a reload, from the API', async () => {
+    await page.reload()
+    await expect(field).toHaveValue('Wren Juniper')
+    const me = await request.get(`${API_URL}/api/me`, { headers: { 'x-test-user': userId } })
+    expect(((await me.json()) as { name?: string }).name).toBe('Wren Juniper')
+  })
+
+  await test.step('a name too long is explained, and emptying the field clears it', async () => {
+    await field.fill('a'.repeat(81))
+    await page.getByRole('button', { name: 'Save your name' }).click()
+    await expect(page.getByText('Use 80 characters or fewer.')).toBeVisible()
+    await expect(field).toBeFocused()
+    await expectAccessible(page)
+    await field.fill('')
+    await page.getByRole('button', { name: 'Save your name' }).click()
+    await expect(page.getByText('Your name is cleared.')).toBeVisible()
+    await page.reload()
+    await expect(field).toHaveValue('')
+  })
+})
+
 test('an invited member deletes their account, leaving the tree', async ({ page, request }) => {
   const userId = await invite(request, 'viewer')
   await signInAsUser(page, userId)

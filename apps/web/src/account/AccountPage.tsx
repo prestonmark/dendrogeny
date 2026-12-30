@@ -9,6 +9,7 @@ import { SitePage } from '../shell/Header.tsx'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
+import { NameSection } from './NameSection.tsx'
 import { Alert, Button, CARD, FIELD, LABEL, LINK, SESSION_ENDED } from '../ui.tsx'
 
 const deletionPlanKey = ['account-deletion'] as const
@@ -38,8 +39,8 @@ function deleteFailure(error: unknown): string {
 }
 
 /**
- * The signed-in person's own page (#121): who they're signed in as, and deleting their
- * account. The API says what deleting would do to each tree; the page only shows it.
+ * The signed-in person's own page (#121): who they're signed in as, their name (#171), and
+ * deleting their account. The API says what deleting would do to each tree; the page only shows it.
  */
 export function AccountPage() {
   usePageTitle('Your account')
@@ -61,6 +62,7 @@ export function AccountPage() {
     <SitePage>
       <PageHeading>Your account</PageHeading>
       {user.email !== undefined && <p className="text-ink">Signed in as {user.email}</p>}
+      {me.data && <NameSection current={me.data.name} />}
       <section aria-labelledby="delete-account" className={CARD}>
         <h2 id="delete-account" className="text-xl font-semibold">
           Delete my account
