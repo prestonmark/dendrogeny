@@ -1,6 +1,7 @@
 {
   "siteName": "Example Family Tree",
   "contactEmail": "privacy@example.com",
+  "creatorName": "Avery Example",
   "signInUrl": "https://auth.dev.example.com",
   "clientId": "<web client ID from Terraform>",
   "issuer": "https://cognito-idp.us-east-2.amazonaws.com/<user pool ID>"

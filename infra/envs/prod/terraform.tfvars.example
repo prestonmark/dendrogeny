@@ -1,3 +1,5 @@
-# Copy to terraform.tfvars (git ignores it), or set TF_VAR_domain and TF_VAR_site_name instead.
-domain    = "example.com"
-site_name = "Our Family Tree"
+# Copy to terraform.tfvars (git ignores it), or set TF_VAR_domain, TF_VAR_site_name and
+# TF_VAR_creator_name instead.
+domain       = "example.com"
+site_name    = "Our Family Tree"
+creator_name = "Your Name"

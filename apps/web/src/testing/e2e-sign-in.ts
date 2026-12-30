@@ -23,6 +23,7 @@ export const E2E_ADMIN = 'local-admin'
 export const TEST_SITE = {
   siteName: 'Test family site',
   contactEmail: 'privacy@example.com',
+  creatorName: 'Robin Example',
 }
 
 function userOf(name: string): SignedInUser {

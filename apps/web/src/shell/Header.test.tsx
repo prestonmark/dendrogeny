@@ -49,6 +49,7 @@ function renderAt(path: string, me: Me, options: { email?: string } = {}) {
     <App
       siteName="Example Family Tree"
       contactEmail="privacy@example.com"
+      creatorName="Avery Example"
       auth={auth}
       api={api}
       history={history}
@@ -124,7 +125,7 @@ describe('the profile button', () => {
     expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
   })
 
-  it('opens Signed in as, Your account, Add a passkey, Help and Sign out', async () => {
+  it('opens Signed in as, Your account, Add a passkey, Help, About and Sign out', async () => {
     await renderPage('/', meWith([ASH], { name: 'Rowan Quince' }))
     const menu = await openProfile()
     expect(itemsOf(menu)).toEqual([
@@ -132,6 +133,7 @@ describe('the profile button', () => {
       'Your account',
       'Add a passkey',
       'Help',
+      'About',
       'Sign out',
     ])
     const inMenu = within(menu as HTMLElement)
@@ -140,6 +142,7 @@ describe('the profile button', () => {
       PASSKEY_URL,
     )
     expect(inMenu.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help')
+    expect(inMenu.getByRole('link', { name: 'About' }).getAttribute('href')).toBe('/about')
     expect(inMenu.getByRole('button', { name: 'Sign out' })).toBeDefined()
   })
 
@@ -223,7 +226,7 @@ describe('the Tree menu', () => {
   it('leaves the account items to the profile menu', async () => {
     await renderPage(`/trees/${ASH.treeId}`, meWith([ASH, BIRCH]))
     const menu = await openTree()
-    for (const name of ['Your account', 'Add a passkey', 'Help']) {
+    for (const name of ['Your account', 'Add a passkey', 'Help', 'About']) {
       expect(within(menu as HTMLElement).queryByRole('link', { name })).toBeNull()
     }
   })
@@ -264,6 +267,7 @@ describe('the Admin menu', () => {
       'Your account',
       'Add a passkey',
       'Help',
+      'About',
       'Sign out',
     ])
     const group = within(menu as HTMLElement).getByRole('list', { name: 'Admin' })

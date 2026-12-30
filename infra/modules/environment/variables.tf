@@ -44,6 +44,16 @@ variable "contact_email" {
   }
 }
 
+variable "creator_name" {
+  description = "Who built the site, named on the public About page (#179)."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.creator_name)) > 0 && length(var.creator_name) <= 80 && trimspace(var.creator_name) == var.creator_name
+    error_message = "Use a name of 1 to 80 characters, without spaces at either end. Set the CREATOR_NAME repository variable in GitHub."
+  }
+}
+
 variable "google_client_id" {
   description = "This environment's Google OAuth client ID."
   type        = string

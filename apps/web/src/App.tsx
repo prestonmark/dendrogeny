@@ -14,6 +14,8 @@ export interface AppProps {
   siteName: string
   /** Shown in the privacy policy. */
   contactEmail: string
+  /** Named on the About page (#179). */
+  creatorName: string
   auth: AuthClient
   api: Api
   /** The browser's history by default; tests pass one in memory. */
@@ -27,6 +29,7 @@ export interface AppProps {
 export function App({
   siteName,
   contactEmail,
+  creatorName,
   auth,
   api,
   history,
@@ -50,6 +53,7 @@ export function App({
     () => ({
       siteName,
       contactEmail,
+      creatorName,
       auth,
       api,
       sessionStore,
@@ -59,7 +63,7 @@ export function App({
         return take
       },
     }),
-    [siteName, contactEmail, auth, api, sessionStore],
+    [siteName, contactEmail, creatorName, auth, api, sessionStore],
   )
 
   return (

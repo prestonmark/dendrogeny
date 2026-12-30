@@ -4,6 +4,7 @@ import { loadConfig } from './config.ts'
 const CONFIG = {
   siteName: 'Example Family Tree',
   contactEmail: 'privacy@example.com',
+  creatorName: 'Avery Example',
   signInUrl: 'https://auth.example.com',
   clientId: 'client-1',
   issuer: 'https://cognito-idp.us-east-2.amazonaws.com/us-east-2_example',
@@ -25,6 +26,8 @@ describe('loadConfig', () => {
   it.each([
     ['a missing client ID', { ...CONFIG, clientId: undefined }],
     ['a contact that is not an email address', { ...CONFIG, contactEmail: 'privacy' }],
+    ['a missing creator name (#179)', { ...CONFIG, creatorName: undefined }],
+    ['a blank creator name (#179)', { ...CONFIG, creatorName: '   ' }],
     ['a sign-in address without https', { ...CONFIG, signInUrl: 'http://auth.example.com' }],
     ['an issuer that is not an address', { ...CONFIG, issuer: 'not a url' }],
   ])('rejects %s', async (_case, body) => {

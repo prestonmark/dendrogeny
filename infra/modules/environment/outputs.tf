@@ -8,6 +8,11 @@ output "contact_email" {
   value       = var.contact_email
 }
 
+output "creator_name" {
+  description = "Who built the site, for the About page, written into the web app's config.json."
+  value       = var.creator_name
+}
+
 output "site_address" {
   description = "Host name of the web app and API."
   value       = local.site_address

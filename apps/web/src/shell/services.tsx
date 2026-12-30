@@ -8,6 +8,8 @@ export type SessionStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export interface Services {
   siteName: string
   contactEmail: string
+  /** Who built the site, named on the About page (#179). */
+  creatorName: string
   auth: AuthClient
   api: Api
   sessionStore: SessionStore

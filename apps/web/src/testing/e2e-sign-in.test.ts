@@ -119,6 +119,7 @@ describe('the test site', () => {
     expect(TEST_SITE).toEqual({
       siteName: expect.any(String) as unknown,
       contactEmail: expect.stringMatching(/@example\.com$/) as unknown,
+      creatorName: 'Robin Example',
     })
   })
 })

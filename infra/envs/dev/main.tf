@@ -10,6 +10,7 @@ module "environment" {
   domain        = var.domain
   site_name     = var.site_name
   contact_email = var.contact_email
+  creator_name  = var.creator_name
 
   google_client_id     = var.google_client_id
   google_client_secret = var.google_client_secret

@@ -69,6 +69,7 @@ The deploy workflow (`.github/workflows/deploy.yml`) passes the same settings wi
 
 - `-backend-config` values built from the `TF_STATE_BUCKET` repository secret.
 - `TF_VAR_domain`, `TF_VAR_site_name` and `TF_VAR_contact_email` from the `DOMAIN`, `SITE_NAME` and `CONTACT_EMAIL` repository secrets.
+- `TF_VAR_creator_name` from the `CREATOR_NAME` repository variable: the name on the public About page, so it needn't be hidden.
 - `TF_VAR_google_client_id` from the environment variable `GOOGLE_CLIENT_ID`.
 - `CLOUDFLARE_API_TOKEN`, `TF_VAR_google_client_secret` and the deploy role from the environment secrets `CLOUDFLARE_API_TOKEN`, `GOOGLE_CLIENT_SECRET` and `AWS_DEPLOY_ROLE_ARN`.
 
