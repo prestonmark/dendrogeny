@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { Alert, Button, PILL } from '../ui.tsx'
+import { Alert, Button } from '../ui.tsx'
 import { isConflict, saveFailure } from './failures.ts'
 import { storeLink } from './links.ts'
 
@@ -59,40 +59,18 @@ export function deletionSentences(
   return sentences
 }
 
-/** The person page's Delete button, and the dialog that confirms it. */
-export function DeletePerson({ personId }: { personId: string }) {
-  const [open, setOpen] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
-  return (
-    <>
-      <button
-        ref={button}
-        type="button"
-        className={PILL}
-        onClick={() => {
-          setOpen(true)
-        }}
-      >
-        Delete
-      </button>
-      {open && (
-        <DeleteDialog
-          personId={personId}
-          onClose={() => {
-            setOpen(false)
-            button.current?.focus()
-          }}
-        />
-      )}
-    </>
-  )
-}
-
 /**
  * A native modal dialog (ADR 0010) listing what else changes, then deleting the person at the
- * version loaded and opening the tree, which says they've gone.
+ * version loaded and opening the tree, which says they've gone. Opened from the person page's
+ * More menu (#176).
  */
-function DeleteDialog({ personId, onClose }: { personId: string; onClose: () => void }) {
+export function DeletePersonDialog({
+  personId,
+  onClose,
+}: {
+  personId: string
+  onClose: () => void
+}) {
   const { api } = useServices()
   const { user } = useSession()
   const { tree, graph } = useTree()

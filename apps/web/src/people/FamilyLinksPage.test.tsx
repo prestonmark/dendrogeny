@@ -150,17 +150,25 @@ afterEach(() => {
 })
 
 describe('on the person page', () => {
+  // Under the person page's More menu (#176).
+  const openMore = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    return screen.getByRole('list', { name: 'More actions' })
+  }
+
   it.each<Role>(['owner', 'editor'])('offers an %s the family links', async (role) => {
     renderAt(`/trees/${TREE}/people/${HAZEL}`, linksApi(role))
-    expect((await screen.findByRole('link', { name: 'Family links' })).getAttribute('href')).toBe(
-      LINKS_PAGE,
-    )
+    expect(
+      within(await openMore())
+        .getByRole('link', { name: 'Family links' })
+        .getAttribute('href'),
+    ).toBe(LINKS_PAGE)
   })
 
   it('offers a viewer no link or unlink controls', async () => {
     renderAt(`/trees/${TREE}/people/${HAZEL}`, linksApi('viewer'))
     await screen.findByRole('link', { name: 'Show in tree' })
-    expect(screen.queryByRole('link', { name: 'Family links' })).toBeNull()
+    expect(within(await openMore()).queryByRole('link', { name: 'Family links' })).toBeNull()
   })
 })
 

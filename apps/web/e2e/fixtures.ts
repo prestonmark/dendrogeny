@@ -51,6 +51,14 @@ export function heading(page: Page, name: string | RegExp) {
   return page.getByRole('heading', { level: 1, name })
 }
 
+/** Opens the person page's More menu (#176) and gives its list. */
+export async function openMore(page: Page) {
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  const list = page.getByRole('list', { name: 'More actions' })
+  await expect(list).toBeVisible()
+  return list
+}
+
 /**
  * Checks the page with axe for WCAG 2.2 A and AA problems, failing on serious or critical
  * ones, in whichever colour scheme the project uses (ADR 0010).

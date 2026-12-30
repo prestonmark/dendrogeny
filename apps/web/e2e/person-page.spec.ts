@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { emptyTree, expectAccessible, heading, importSample, signInAs, TREE } from './fixtures.ts'
+import {
+  emptyTree,
+  expectAccessible,
+  heading,
+  importSample,
+  openMore,
+  signInAs,
+  TREE,
+} from './fixtures.ts'
 
 let ids: Map<string, string>
 
@@ -40,13 +48,18 @@ test('a member opens a person from the tree, follows a family link and says "Thi
     await expect(heading(page, 'Abel Quillfeather')).toBeVisible()
   })
 
-  await test.step('"This is me" links the member to them, and stays after a reload', async () => {
-    await page.getByRole('button', { name: 'This is me' }).click()
+  await test.step('"This is me" under More links the member to them, and stays after a reload', async () => {
+    await (await openMore(page)).getByRole('button', { name: 'This is me' }).click()
     await expect(page.getByText('This is you.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
     await page.reload()
     await expect(heading(page, 'Abel Quillfeather')).toBeVisible()
     await expect(page.getByText('This is you.')).toBeVisible()
-    await expect(page.getByRole('button', { name: "This isn't me" })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+    await expect(
+      (await openMore(page)).getByRole('button', { name: "This isn't me" }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
   })
 
   await test.step('it fits a 360 pixel wide screen', async () => {
@@ -54,5 +67,62 @@ test('a member opens a person from the tree, follows a family link and says "Thi
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     expect(width).toBeLessThanOrEqual(360)
     await expectAccessible(page)
+  })
+})
+
+test("an owner's actions fit two lines on a phone, with the rest under More (#176)", async ({
+  page,
+}) => {
+  await signInAs(page, 'owner')
+  await page.goto(`/trees/${TREE.treeId}/people/${ids.get('Silas Quillfeather') ?? ''}`)
+  await expect(heading(page, 'Silas Quillfeather')).toBeVisible()
+  const more = page.getByRole('button', { name: 'More', exact: true })
+  const row = page.locator('[data-actions-row]')
+
+  for (const width of [1280, 360]) {
+    await test.step(`at ${String(width)} pixels the row holds four actions on at most two lines`, async () => {
+      await page.setViewportSize({ width, height: 780 })
+      const tops = await row.evaluate((element) =>
+        Array.from(element.children, (child) => Math.round(child.getBoundingClientRect().top)),
+      )
+      expect(tops).toHaveLength(4)
+      expect(new Set(tops).size).toBeLessThanOrEqual(2)
+    })
+
+    await test.step(`at ${String(width)} pixels More opens a list that stays on the screen`, async () => {
+      const list = await openMore(page)
+      await expect(list.getByRole('listitem')).toHaveText([
+        'This is me',
+        'Make home person',
+        'Family links',
+        'Delete',
+      ])
+      const box = await list.boundingBox()
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width)
+      await expectAccessible(page)
+    })
+
+    await test.step(`at ${String(width)} pixels Escape closes it and returns to More`, async () => {
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('list', { name: 'More actions' })).toBeHidden()
+      await expect(more).toBeFocused()
+    })
+  }
+
+  await test.step('a click outside closes it', async () => {
+    await openMore(page)
+    await heading(page, 'Silas Quillfeather').click()
+    await expect(page.getByRole('list', { name: 'More actions' })).toBeHidden()
+  })
+
+  await test.step('Make home person from More says so under the name', async () => {
+    await (await openMore(page)).getByRole('button', { name: 'Make home person' }).click()
+    await expect(page.getByText("This is the tree's home person.")).toBeVisible()
+    await expect((await openMore(page)).getByRole('listitem')).toHaveText([
+      'This is me',
+      'Family links',
+      'Delete',
+    ])
   })
 })

@@ -175,12 +175,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** Opens the person page's More menu (#176). */
+async function openMore() {
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  return screen.getByRole('list', { name: 'More actions' })
+}
+
 describe('on the person page', () => {
-  it.each<Role>(['owner', 'editor'])('offers an %s Edit and Delete', async (role) => {
+  it.each<Role>(['owner', 'editor'])('offers an %s Edit, and Delete under More', async (role) => {
     renderAt(PERSON_PAGE, personApi(role))
     await screen.findByRole('heading', { level: 1, name: 'Hazel Brightwater' })
     expect((await screen.findByRole('link', { name: 'Edit' })).getAttribute('href')).toBe(EDIT_PAGE)
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeDefined()
+    expect(within(await openMore()).getByRole('button', { name: 'Delete' })).toBeDefined()
   })
 
   it('offers a viewer neither', async () => {
@@ -188,7 +194,7 @@ describe('on the person page', () => {
     await screen.findByRole('heading', { level: 1, name: 'Hazel Brightwater' })
     await screen.findByRole('link', { name: 'Show in tree' })
     expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect(within(await openMore()).queryByRole('button', { name: 'Delete' })).toBeNull()
   })
 })
 
@@ -347,7 +353,7 @@ describe('deleting', () => {
   async function openDelete(api: ReturnType<typeof personApi>) {
     const rendered = renderAt(PERSON_PAGE, api)
     await screen.findByRole('heading', { level: 1, name: 'Hazel Brightwater' })
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(await openMore()).getByRole('button', { name: 'Delete' }))
     return {
       ...rendered,
       dialog: await screen.findByRole('dialog', { name: 'Delete Hazel Brightwater?' }),

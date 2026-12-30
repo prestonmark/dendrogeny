@@ -1,5 +1,14 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { API_URL, emptyTree, expectAccessible, heading, signInAs, TREE, USERS } from './fixtures.ts'
+import {
+  API_URL,
+  emptyTree,
+  expectAccessible,
+  heading,
+  openMore,
+  signInAs,
+  TREE,
+  USERS,
+} from './fixtures.ts'
 
 const MOTHER = '92000000-0000-4000-8000-000000000001'
 const CHILD = '92000000-0000-4000-8000-000000000002'
@@ -31,7 +40,7 @@ test('an editor links two people as parent and child, marks the child adopted, t
   await expect(heading(page, 'Hazel Brightwater')).toBeVisible()
 
   await test.step('Family links links an existing person as a child', async () => {
-    await page.getByRole('link', { name: 'Family links' }).click()
+    await (await openMore(page)).getByRole('link', { name: 'Family links' }).click()
     await expect(heading(page, 'Family links for Hazel Brightwater')).toBeVisible()
     await page
       .getByRole('group', { name: "How they're related" })
@@ -77,5 +86,5 @@ test('a viewer has no family links', async ({ page }) => {
   await signInAs(page, 'viewer')
   await page.goto(`/trees/${TREE.treeId}/people/${MOTHER}`)
   await expect(heading(page, 'Hazel Brightwater')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Family links' })).toHaveCount(0)
+  await expect((await openMore(page)).getByRole('link', { name: 'Family links' })).toHaveCount(0)
 })

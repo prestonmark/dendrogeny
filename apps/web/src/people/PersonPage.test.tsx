@@ -11,12 +11,13 @@ import {
 } from '@dendrogeny/domain'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api } from '../api.ts'
 import { App } from '../App.tsx'
 import type { AuthClient } from '../auth/auth-client.ts'
 import { createQueryClient } from '../query-client.ts'
 import { fakeApi, inTurn, pending } from '../testing/fake-api.ts'
+import { stubBrowser } from '../testing/render-app.tsx'
 
 // The person page (#86), in the whole app, with made-up records.
 
@@ -195,7 +196,12 @@ const heading = (name: string) => screen.findByRole('heading', { level: 1, name 
 const section = (name: string) => screen.findByRole('region', { name })
 const itemOf = (element: HTMLElement) => element.closest('li') as HTMLElement
 
-afterEach(cleanup)
+beforeEach(stubBrowser)
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('the person page', () => {
   it('shows the name and life years from the tree straight away, while the rest loads', async () => {
@@ -385,7 +391,60 @@ describe('the person page', () => {
     ).toEqual(['Names', 'Life events', 'Facts', 'Family', 'Notes', 'Sources'])
   })
 
-  describe('buttons', () => {
+  describe('actions (#176)', () => {
+    const EDIT_PAGE = `/trees/${TREE}/people/${HAZEL}/edit`
+    const LINKS_PAGE = `/trees/${TREE}/people/${HAZEL}/family`
+    const more = () => screen.getByRole('button', { name: 'More' })
+    const menu = () => screen.queryByRole('list', { name: 'More actions' })
+
+    /** The main row's links and buttons, in order, while the menu is closed. */
+    function row(): string[] {
+      const element = document.querySelector('[data-actions-row]')
+      if (!element) throw new Error('no actions row')
+      return Array.from(element.children, (child) => child.textContent)
+    }
+
+    async function openMore(): Promise<HTMLElement> {
+      fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+      const list = menu()
+      if (!list) throw new Error('the More menu did not open')
+      return list
+    }
+
+    const itemsOf = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+
+    it('gives a viewer Show in tree, How are we related? and More, with This is me in More', async () => {
+      renderPerson(HAZEL)
+      await heading('Hazel Brightwater')
+      expect(row()).toEqual(['Show in tree', 'How are we related?', 'More'])
+      expect(more().getAttribute('aria-expanded')).toBe('false')
+      expect(itemsOf(await openMore())).toEqual(['This is me'])
+    })
+
+    it('gives an editor Edit in the row, and Family links and Delete in More', async () => {
+      renderPerson(HAZEL, meWith({}, 'editor'))
+      await heading('Hazel Brightwater')
+      expect(row()).toEqual(['Show in tree', 'How are we related?', 'Edit', 'More'])
+      expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe(EDIT_PAGE)
+      const list = await openMore()
+      expect(itemsOf(list)).toEqual(['This is me', 'Family links', 'Delete'])
+      expect(within(list).getByRole('link', { name: 'Family links' }).getAttribute('href')).toBe(
+        LINKS_PAGE,
+      )
+    })
+
+    it('gives an owner Make home person too, with Delete set apart at the end', async () => {
+      renderPerson(HAZEL, meWith({}, 'owner'))
+      await heading('Hazel Brightwater')
+      expect(row()).toEqual(['Show in tree', 'How are we related?', 'Edit', 'More'])
+      const list = await openMore()
+      expect(itemsOf(list)).toEqual(['This is me', 'Make home person', 'Family links', 'Delete'])
+      expect(within(list).getAllByRole('listitem').at(-1)?.hasAttribute('data-apart')).toBe(true)
+    })
+
     it('shows the person in the tree', async () => {
       renderPerson(HAZEL)
       await heading('Hazel Brightwater')
@@ -410,64 +469,99 @@ describe('the person page', () => {
       )
     })
 
-    it('says "This is me" to link you to the person, then "This is you" with undo', async () => {
+    it('says "This is me" from More, then "This is you" under the name with Undo beside it', async () => {
       const { api } = renderPerson(HAZEL, meWith({ personId: BIRCH }))
-      fireEvent.click(await screen.findByRole('button', { name: 'This is me' }))
+      await heading('Hazel Brightwater')
+      fireEvent.click(within(await openMore()).getByRole('button', { name: 'This is me' }))
+      expect(menu()).toBeNull()
       await waitFor(() => {
         expect(api.setMyPerson).toHaveBeenCalledWith(TOKEN, TREE, HAZEL)
       })
-      expect((await screen.findByText('This is you.')).closest('[role="status"]')).not.toBeNull()
+      const status = (await screen.findByText('This is you.')).closest('[role="status"]')
+      if (!(status instanceof HTMLElement)) throw new Error('no status')
+      expect(within(status).getByRole('button', { name: 'Undo' })).toBeDefined()
+      await waitFor(() => {
+        expect(document.activeElement).toBe(status)
+      })
       expect(screen.queryByRole('link', { name: 'How are we related?' })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+      fireEvent.click(within(status).getByRole('button', { name: 'Undo' }))
       await waitFor(() => {
         expect(api.setMyPerson).toHaveBeenLastCalledWith(TOKEN, TREE, BIRCH)
       })
-      expect(await screen.findByRole('button', { name: 'This is me' })).toBeDefined()
+      await waitFor(() => {
+        expect(screen.queryByText('This is you.')).toBeNull()
+      })
+      expect(document.activeElement).toBe(more())
+      expect(itemsOf(await openMore())).toEqual(['This is me'])
     })
 
     it('undoes to no one when you had not said who you are', async () => {
       const { api } = renderPerson(HAZEL)
-      fireEvent.click(await screen.findByRole('button', { name: 'This is me' }))
+      await heading('Hazel Brightwater')
+      fireEvent.click(within(await openMore()).getByRole('button', { name: 'This is me' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
       await waitFor(() => {
         expect(api.setMyPerson).toHaveBeenLastCalledWith(TOKEN, TREE, null)
       })
     })
 
-    it('on your own page, says "This is you" and lets you say it is not', async () => {
+    it('on your own page, says "This is you" without Undo, and offers "This isn\'t me" in More', async () => {
       const { api } = renderPerson(HAZEL, meWith({ personId: HAZEL }))
       expect(await screen.findByText('This is you.')).toBeDefined()
-      fireEvent.click(screen.getByRole('button', { name: "This isn't me" }))
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+      expect(row()).toEqual(['Show in tree', 'More'])
+      fireEvent.click(within(await openMore()).getByRole('button', { name: "This isn't me" }))
       await waitFor(() => {
         expect(api.setMyPerson).toHaveBeenCalledWith(TOKEN, TREE, null)
       })
-      expect(await screen.findByRole('button', { name: 'This is me' })).toBeDefined()
+      await waitFor(() => {
+        expect(screen.queryByText('This is you.')).toBeNull()
+      })
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+      expect(document.activeElement).toBe(more())
+      expect(itemsOf(await openMore())).toEqual(['This is me'])
     })
 
     it('explains when the tree is busy', async () => {
       renderPerson(HAZEL, meWith(), {
         setMyPerson: () => Promise.reject(new ApiError(409, 'busy', 'import_in_progress')),
       })
-      fireEvent.click(await screen.findByRole('button', { name: 'This is me' }))
+      await heading('Hazel Brightwater')
+      fireEvent.click(within(await openMore()).getByRole('button', { name: 'This is me' }))
       expect((await screen.findByRole('alert')).textContent).toBe(
         'The tree is busy with an import. Try again when it has finished.',
       )
     })
 
-    it('offers "Make home person" to the owner only', async () => {
-      renderPerson(HAZEL, meWith({}, 'editor'))
-      await screen.findByRole('button', { name: 'This is me' })
-      expect(screen.queryByRole('button', { name: 'Make home person' })).toBeNull()
-    })
-
-    it('makes the person the home person for the owner', async () => {
+    it('makes the person the home person for the owner, from More', async () => {
       const { api } = renderPerson(HAZEL, meWith({}, 'owner'))
-      fireEvent.click(await screen.findByRole('button', { name: 'Make home person' }))
+      await heading('Hazel Brightwater')
+      fireEvent.click(within(await openMore()).getByRole('button', { name: 'Make home person' }))
+      expect(menu()).toBeNull()
       await waitFor(() => {
         expect(api.setHomePerson).toHaveBeenCalledWith(TOKEN, TREE, HAZEL)
       })
-      expect(await screen.findByText("This is the tree's home person.")).toBeDefined()
-      expect(screen.queryByRole('button', { name: 'Make home person' })).toBeNull()
+      const status = (await screen.findByText("This is the tree's home person.")).closest(
+        '[role="status"]',
+      )
+      await waitFor(() => {
+        expect(document.activeElement).toBe(status)
+      })
+      expect(itemsOf(await openMore())).not.toContain('Make home person')
+    })
+
+    it('opens Delete from More, and Cancel gives focus back to More', async () => {
+      renderPerson(HAZEL, meWith({}, 'editor'))
+      await heading('Hazel Brightwater')
+      fireEvent.click(within(await openMore()).getByRole('button', { name: 'Delete' }))
+      expect(menu()).toBeNull()
+      const dialog = await screen.findByRole('dialog', { name: 'Delete Hazel Brightwater?' })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull()
+      })
+      expect(document.activeElement).toBe(more())
     })
   })
 })

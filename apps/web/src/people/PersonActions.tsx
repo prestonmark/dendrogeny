@@ -3,10 +3,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api.ts'
+import { MENU_ITEM, MenuButton } from '../shell/MenuButton.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { Alert, PILL, SESSION_ENDED } from '../ui.tsx'
-import { DeletePerson } from './DeletePerson.tsx'
+import { Alert, LINK, PILL, SESSION_ENDED } from '../ui.tsx'
+import { DeletePersonDialog } from './DeletePerson.tsx'
 import { BUSY } from './failures.ts'
 import { storeLink, type LinkField } from './links.ts'
 
@@ -24,10 +25,15 @@ export function failureMessage(error: unknown): string {
   return "We couldn't save that. Please try again."
 }
 
+/** Where focus goes once a change shows: the line under the name, or the More button. */
+type FocusTarget = 'status' | 'more'
+
 /**
- * Show in tree, How are we related?, This is me, for the owner Make home person, and for
- * editors and owners Edit and Delete. Saying who you are can be undone at once, back to
- * whoever you said before.
+ * A short row of Show in tree, How are we related? and, for editors and owners, Edit, then a
+ * More menu (#176) holding This is me or This isn't me, for the owner Make home person, and
+ * for editors and owners Family links and, set apart at the end, Delete. "This is you" and
+ * "This is the tree's home person" show under the name; saying who you are can be undone at
+ * once, back to whoever you said before.
  */
 export function PersonActions({ personId }: { personId: string }) {
   const { api } = useServices()
@@ -39,15 +45,19 @@ export function PersonActions({ personId }: { personId: string }) {
   /** Who "Undo" links you back to, or undefined when there's nothing to undo. */
   const [undoTo, setUndoTo] = useState<string | null>()
   const [failure, setFailure] = useState<string>()
-  /** After a change, focus goes to the button that replaced the one pressed. */
-  const moveFocus = useRef(false)
-  const meButton = useRef<HTMLButtonElement>(null)
+  const [deleting, setDeleting] = useState(false)
+  /** Set by a change, and used once the page shows it. */
+  const focusNext = useRef<FocusTarget>(undefined)
+  const moreButton = useRef<HTMLButtonElement>(null)
   const status = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!moveFocus.current) return
-    moveFocus.current = false
-    meButton.current?.focus()
+    const target = focusNext.current
+    if (target === undefined) return
+    const element = target === 'status' ? status.current : moreButton.current
+    if (!element) return
+    focusNext.current = undefined
+    element.focus()
   })
 
   const store = (link: LinkField, linked: string | null) => {
@@ -74,7 +84,7 @@ export function PersonActions({ personId }: { personId: string }) {
     },
     onSuccess: (link) => {
       store('homePersonId', link.personId)
-      status.current?.focus()
+      focusNext.current = 'status'
     },
     onError: (error) => {
       setFailure(failureMessage(error))
@@ -83,32 +93,47 @@ export function PersonActions({ personId }: { personId: string }) {
 
   const isMe = tree.personId === personId
   const isHome = tree.homePersonId === personId
+  const canEdit = hasAtLeastRole(tree.role, 'editor')
   const busy = mine.isPending || home.isPending
 
-  const linkMe = (target: string | null, nextUndo: string | null | undefined) => {
+  const linkMe = (
+    target: string | null,
+    nextUndo: string | null | undefined,
+    then: FocusTarget,
+  ) => {
     mine.mutate(target, {
       onSuccess: () => {
-        moveFocus.current = true
+        focusNext.current = then
         setUndoTo(nextUndo)
       },
     })
   }
 
-  const messages = [
-    ...(isMe ? ['This is you.'] : []),
-    ...(isHome ? ["This is the tree's home person."] : []),
-  ]
-
   return (
     <div className="flex flex-col gap-3">
-      {messages.length > 0 && (
+      {(isMe || isHome) && (
         <div ref={status} role="status" tabIndex={-1} className="text-ink focus:outline-none">
-          {messages.map((message) => (
-            <p key={message}>{message}</p>
-          ))}
+          {isMe && (
+            <p className="flex flex-wrap items-center gap-x-3">
+              <span>This is you.</span>
+              {undoTo !== undefined && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={`inline-flex min-h-11 items-center ${LINK} disabled:cursor-not-allowed disabled:opacity-50`}
+                  onClick={() => {
+                    linkMe(undoTo, undefined, 'more')
+                  }}
+                >
+                  Undo
+                </button>
+              )}
+            </p>
+          )}
+          {isHome && <p>This is the tree&apos;s home person.</p>}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div data-actions-row className="flex flex-wrap gap-2">
         <Link
           to="/trees/$treeId"
           params={{ treeId }}
@@ -127,76 +152,100 @@ export function PersonActions({ personId }: { personId: string }) {
             How are we related?
           </Link>
         )}
-        {!isMe ? (
-          <button
-            ref={meButton}
-            type="button"
-            disabled={busy}
+        {canEdit && (
+          <Link
+            to="/trees/$treeId/people/$personId/edit"
+            params={{ treeId, personId }}
             className={PILL}
-            onClick={() => {
-              linkMe(personId, tree.personId ?? null)
-            }}
           >
-            This is me
-          </button>
-        ) : undoTo !== undefined ? (
-          <button
-            ref={meButton}
-            type="button"
-            disabled={busy}
-            className={PILL}
-            onClick={() => {
-              linkMe(undoTo, undefined)
-            }}
-          >
-            Undo
-          </button>
-        ) : (
-          <button
-            ref={meButton}
-            type="button"
-            disabled={busy}
-            className={PILL}
-            onClick={() => {
-              linkMe(null, undefined)
-            }}
-          >
-            This isn&apos;t me
-          </button>
+            Edit
+          </Link>
         )}
-        {tree.role === 'owner' && !isHome && (
-          <button
-            type="button"
-            disabled={busy}
-            className={PILL}
-            onClick={() => {
-              home.mutate()
-            }}
-          >
-            Make home person
-          </button>
-        )}
-        {hasAtLeastRole(tree.role, 'editor') && (
-          <>
-            <Link
-              to="/trees/$treeId/people/$personId/edit"
-              params={{ treeId, personId }}
-              className={PILL}
-            >
-              Edit
-            </Link>
-            <Link
-              to="/trees/$treeId/people/$personId/family"
-              params={{ treeId, personId }}
-              className={PILL}
-            >
-              Family links
-            </Link>
-            <DeletePerson personId={personId} />
-          </>
-        )}
+        <MenuButton label="More" listLabel="More actions" buttonRef={moreButton}>
+          {(close) => (
+            <>
+              <li>
+                {isMe ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      close()
+                      linkMe(null, undefined, 'more')
+                    }}
+                  >
+                    This isn&apos;t me
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      close()
+                      linkMe(personId, tree.personId ?? null, 'status')
+                    }}
+                  >
+                    This is me
+                  </button>
+                )}
+              </li>
+              {tree.role === 'owner' && !isHome && (
+                <li>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      close()
+                      home.mutate()
+                    }}
+                  >
+                    Make home person
+                  </button>
+                </li>
+              )}
+              {canEdit && (
+                <li>
+                  <Link
+                    to="/trees/$treeId/people/$personId/family"
+                    params={{ treeId, personId }}
+                    onClick={close}
+                    className={MENU_ITEM}
+                  >
+                    Family links
+                  </Link>
+                </li>
+              )}
+              {canEdit && (
+                <li data-apart className="mt-1.5 border-t border-line pt-1.5">
+                  <button
+                    type="button"
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      close()
+                      setDeleting(true)
+                    }}
+                  >
+                    Delete
+                  </button>
+                </li>
+              )}
+            </>
+          )}
+        </MenuButton>
       </div>
       {failure !== undefined && <Alert>{failure}</Alert>}
+      {deleting && (
+        <DeletePersonDialog
+          personId={personId}
+          onClose={() => {
+            setDeleting(false)
+            moreButton.current?.focus()
+          }}
+        />
+      )}
     </div>
   )
 }

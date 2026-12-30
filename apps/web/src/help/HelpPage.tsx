@@ -38,10 +38,13 @@ export function HelpPage() {
 
       <Section title="Finding yourself">
         <p>
-          Search for your name, open your page and choose This is me. The tree then opens on you,
-          and How are we related? starts from you.
+          Search for your name, open your page, then choose More and This is me. The tree then opens
+          on you, and How are we related? starts from you.
         </p>
-        <p>If you choose the wrong person, choose Undo, or This isn&apos;t me on their page.</p>
+        <p>
+          If you choose the wrong person, choose Undo, or This isn&apos;t me under More on their
+          page.
+        </p>
       </Section>
 
       <Section title="Reading the tree">
@@ -112,7 +115,8 @@ export function HelpPage() {
         </p>
         <p>
           To correct someone&apos;s details, choose Edit on their page. If a relative is already in
-          the tree but not linked, choose Family links to link them instead of adding them again.
+          the tree but not linked, choose More, then Family links to link them instead of adding
+          them again.
         </p>
       </Section>
 

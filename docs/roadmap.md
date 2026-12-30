@@ -133,7 +133,7 @@ Done when the person page is easier to read and use, the header's menus are sort
 - [x] Logo, favicon and loading animations (#178)
 - [x] Edit form: line up the date and place boxes (#174)
 - [x] Family section: partners with their children, and adding relatives in place (#175)
-- [ ] Person page actions: a main row and a More menu (#176)
+- [x] Person page actions: a main row and a More menu (#176)
 - [ ] Life events as a timeline (#177)
 - [ ] Display name on your account (#171)
 - [ ] Header: profile, Tree and Admin menus (#172)
