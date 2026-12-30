@@ -45,6 +45,10 @@ export function PrivacyPolicy({
             were invited and first signed in. If you add a passkey, the sign-in service keeps its
             public key.
           </li>
+          <li>
+            A history of each tree: who changed which records, and when. It&apos;s kept as long as
+            the tree is, even if it&apos;s cleared, and deleted with it.
+          </li>
         </ul>
       </Section>
 
@@ -61,6 +65,8 @@ export function PrivacyPolicy({
           Only invited members of the tree. Owners and editors can change it; viewers can only look.
           Owners of a tree see the email address and role of each of its members. Any member can
           download the whole tree as a GEDCOM file, for other genealogy programs or as a backup.
+          Every member of a tree can see its history, with the name each member chose on Your
+          account.
         </p>
         <p>
           The person who runs {siteName} can see every member&apos;s email address and which trees

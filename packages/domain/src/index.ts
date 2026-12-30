@@ -199,6 +199,19 @@ export {
   type ParsedChanges,
 } from './changes.ts'
 export {
+  HISTORY_ACTIONS,
+  HISTORY_PAGE_SIZE,
+  historyActorSchema,
+  historyEntrySchema,
+  historyPageSchema,
+  historyRecordSchema,
+  type HistoryAction,
+  type HistoryActor,
+  type HistoryEntry,
+  type HistoryPage,
+  type HistoryRecord,
+} from './history.ts'
+export {
   IMPORT_FAILURES,
   IMPORT_STATES,
   MAX_IMPORT_BYTES,

@@ -4,6 +4,7 @@ import type { AccountDirectory } from '../accounts/directory.ts'
 import type { Site } from '../email/invitation.ts'
 import type { Mailer } from '../email/mailer.ts'
 import type { ExportStore } from '../exports/files.ts'
+import type { HistoryRepository } from '../history/repository.ts'
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
 import type { PersonLinkRepository } from '../links/repository.ts'
@@ -48,6 +49,7 @@ export function unusedDependencies(): {
   accounts: AccountDirectory
   signIns: SignInRepository
   names: NameRepository
+  history: HistoryRepository
   mailer: Mailer
   site: Site
 } {
@@ -87,6 +89,7 @@ export function unusedDependencies(): {
     // Everyone's sign-in is on.
     signIns: createMemorySignInRepository(),
     names: createMemoryNameRepository(),
+    history: { list: unused, get: unused },
     mailer: { send: unused },
     site: { name: 'Unused site', url: 'https://unused.example.com' },
   }

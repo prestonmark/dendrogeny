@@ -37,11 +37,19 @@ export interface WriteOptions {
    * write that only loses a race with another write to the same tree is retried.
    */
   treeVersion?: number
+  /**
+   * The user making the edit. The write then records it in the tree's history, in the same
+   * transaction, and marks each record it puts with the entry's ID (ADR 0014). The changes
+   * endpoint always gives it.
+   */
+  by?: string
 }
 
 /** What a successful write did: the new tree version, and each record's new version. */
 export interface WriteResult {
   treeVersion: number
+  /** The history entry recording the write, when it was made with `by`. */
+  entryId?: string
   records: (RecordKey & ({ version: number } | { deleted: true }))[]
 }
 

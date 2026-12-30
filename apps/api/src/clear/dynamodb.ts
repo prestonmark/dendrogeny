@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/lib-dynamodb'
 import { clearJobSchema } from '@dendrogeny/domain'
 import { z } from 'zod'
+import { historyKey } from '../history/dynamodb.ts'
 import { JOB_KEPT_DAYS } from '../imports/dynamodb.ts'
 import {
   InvalidStoredClearError,
@@ -148,15 +149,24 @@ export function createDynamoClearRepository({
   }
 
   /** The keys of every item under the tree whose sort key starts with the prefix. */
-  async function keysUnder(treeId: string, prefix: string): Promise<{ PK: string; SK: string }[]> {
+  function keysUnder(treeId: string, prefix: string): Promise<{ PK: string; SK: string }[]> {
+    return keysIn(`TREE#${treeId}`, prefix)
+  }
+
+  /** The keys of every item under the partition key, or those whose sort key has the prefix. */
+  async function keysIn(partition: string, prefix?: string): Promise<{ PK: string; SK: string }[]> {
     const keys: { PK: string; SK: string }[] = []
     let startKey: Record<string, unknown> | undefined
     do {
       const page = await client.send(
         new QueryCommand({
           TableName: tableName,
-          KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
-          ExpressionAttributeValues: { ':tree': `TREE#${treeId}`, ':prefix': prefix },
+          KeyConditionExpression:
+            prefix === undefined ? 'PK = :pk' : 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: {
+            ':pk': partition,
+            ...(prefix !== undefined && { ':prefix': prefix }),
+          },
           ProjectionExpression: 'PK, SK',
           ConsistentRead: true,
           ...(startKey && { ExclusiveStartKey: startKey }),
@@ -254,14 +264,17 @@ export function createDynamoClearRepository({
     },
 
     async finishDeletion(treeId, clearId, deleted, finishedAt) {
-      const [jobs, members] = await Promise.all([
+      // The tree's history has its own partition (ADR 0014), and goes with the tree.
+      const [jobs, members, history] = await Promise.all([
         keysUnder(treeId, 'CLEAR#'),
         keysUnder(treeId, 'MEMBER#'),
+        keysIn(historyKey(treeId)),
       ])
       const ownJob = jobKey(treeId, clearId).SK
       // The job's own update and META's delete leave room for this many members.
       const inTransaction = members.slice(0, TRANSACTION_LIMIT - 2)
       await batchDelete([
+        ...history,
         ...jobs.filter((key) => key.SK !== ownJob),
         ...members.slice(TRANSACTION_LIMIT - 2),
       ])

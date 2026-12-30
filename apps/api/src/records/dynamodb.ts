@@ -16,10 +16,14 @@ import {
   personSchema,
   rawGedcomSchema,
   sourceSchema,
+  type HistoryRecord,
   type RawGedcom,
   type RecordType,
 } from '@dendrogeny/domain'
 import { z } from 'zod'
+import { entryItem } from '../history/dynamodb.ts'
+import { newEntryId } from '../history/ids.ts'
+import type { StoredHistoryEntry } from '../history/repository.ts'
 import {
   ChangeTooLargeError,
   ConflictError,
@@ -206,6 +210,7 @@ type ItemRole =
   | { kind: 'create' | 'update' | 'delete'; key: RecordKey }
   | { kind: 'check'; key: RecordKey }
   | { kind: 'link' }
+  | { kind: 'history' }
   | { kind: 'tree' }
 
 export function createDynamoRecordRepository({
@@ -288,8 +293,17 @@ export function createDynamoRecordRepository({
     return keys
   }
 
-  /** Builds the transaction items for the writes, and what each one is. */
-  function transactionFor(treeId: string, writes: RecordWrite[], requireExisting: RecordKey[]) {
+  /**
+   * Builds the transaction items for the writes, and what each one is. With a history entry,
+   * each record put is marked with its ID; without one, an update takes off any earlier mark,
+   * so the history never joins a later write to an older entry.
+   */
+  function transactionFor(
+    treeId: string,
+    writes: RecordWrite[],
+    requireExisting: RecordKey[],
+    changeId: string | undefined,
+  ) {
     const written = new Set<string>()
     for (const write of writes) {
       const key = { type: write.type, id: write.action === 'delete' ? write.id : write.record.id }
@@ -300,7 +314,9 @@ export function createDynamoRecordRepository({
       const text = keyText(key)
       return !written.has(text) && all.findIndex((other) => keyText(other) === text) === index
     })
-    if (writes.length + checks.length + 1 > MAX_TRANSACTION_ITEMS) {
+    // The tree's version, and the history entry if there is one, take an item each.
+    const extra = changeId === undefined ? 1 : 2
+    if (writes.length + checks.length + extra > MAX_TRANSACTION_ITEMS) {
       throw new ChangeTooLargeError(
         `A write of ${String(writes.length)} record(s) and ${String(checks.length)} check(s) needs more than ${String(MAX_TRANSACTION_ITEMS)} transaction items`,
       )
@@ -339,6 +355,7 @@ export function createDynamoRecordRepository({
               data: encoded.data,
               createdAt: timestamp,
               updatedAt: timestamp,
+              ...(changeId !== undefined && { changeId }),
             },
             ConditionExpression: 'attribute_not_exists(PK)',
             ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
@@ -352,7 +369,10 @@ export function createDynamoRecordRepository({
           Update: {
             TableName: tableName,
             Key: recordKey(treeId, encoded.key),
-            UpdateExpression: 'SET #data = :data, #version = :next, updatedAt = :now',
+            UpdateExpression:
+              changeId === undefined
+                ? 'SET #data = :data, #version = :next, updatedAt = :now REMOVE changeId'
+                : 'SET #data = :data, #version = :next, updatedAt = :now, changeId = :change',
             ConditionExpression: '#version = :expected',
             ExpressionAttributeNames: { '#data': 'data', '#version': 'version' },
             ExpressionAttributeValues: {
@@ -360,6 +380,7 @@ export function createDynamoRecordRepository({
               ':next': write.version + 1,
               ':expected': write.version,
               ':now': timestamp,
+              ...(changeId !== undefined && { ':change': changeId }),
             },
             ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
           },
@@ -394,7 +415,29 @@ export function createDynamoRecordRepository({
           },
     )
 
-    return { items, roles, results }
+    const historyRecords: HistoryRecord[] = writes.map((write) =>
+      write.action === 'delete'
+        ? { type: write.type, id: write.id, action: 'delete', version: write.version }
+        : {
+            type: write.type,
+            id: write.record.id,
+            action: write.action,
+            version: write.action === 'create' ? 1 : write.version + 1,
+          },
+    )
+
+    return { items, roles, results, historyRecords, timestamp }
+  }
+
+  /** The history entry for a write, put only if its ID is new. */
+  function historyPut(treeId: string, entry: StoredHistoryEntry): TransactItem {
+    return {
+      Put: {
+        TableName: tableName,
+        Item: entryItem(treeId, entry),
+        ConditionExpression: 'attribute_not_exists(PK)',
+      },
+    }
   }
 
   /**
@@ -456,7 +499,7 @@ export function createDynamoRecordRepository({
   function conflictsFrom(reasons: CancellationReason[], roles: ItemRole[]): Conflict[] {
     return roles.flatMap((role, index): Conflict[] => {
       const reason = reasons[index]
-      if (role.kind === 'tree' || role.kind === 'link') return []
+      if (role.kind === 'tree' || role.kind === 'link' || role.kind === 'history') return []
       if (reason?.Code !== 'ConditionalCheckFailed') return []
       const currentVersion = versionOf(reason.Item)
       const withVersion = currentVersion === undefined ? {} : { currentVersion }
@@ -612,10 +655,13 @@ export function createDynamoRecordRepository({
 
     async write(treeId, writes, options = {}) {
       if (writes.length === 0) throw new RangeError('A write needs at least one record')
-      const { items, roles, results } = transactionFor(
+      const by = options.by
+      const entryId = by === undefined ? undefined : newEntryId(now())
+      const { items, roles, results, historyRecords, timestamp } = transactionFor(
         treeId,
         writes,
         options.requireExisting ?? [],
+        entryId,
       )
       // Deleting a person also unlinks them as home person and as members' own (ADR 0010).
       const deletedPeople = writes.flatMap((write) =>
@@ -636,7 +682,18 @@ export function createDynamoRecordRepository({
           homePersonId = meta.homePersonId
         }
         const linked = deletedPeople.length > 0 ? await membersLinkedTo(treeId, deletedPeople) : []
-        if (items.length + linked.length + 1 > MAX_TRANSACTION_ITEMS) {
+        const entry: StoredHistoryEntry | undefined =
+          by === undefined || entryId === undefined
+            ? undefined
+            : {
+                entryId,
+                at: timestamp,
+                kind: 'edit',
+                userId: by,
+                treeVersion: read + 1,
+                records: historyRecords,
+              }
+        if (items.length + linked.length + (entry ? 2 : 1) > MAX_TRANSACTION_ITEMS) {
           throw new ChangeTooLargeError(
             `A write of ${String(items.length)} item(s) and ${String(linked.length)} member link(s) needs more than ${String(MAX_TRANSACTION_ITEMS)} transaction items`,
           )
@@ -644,6 +701,7 @@ export function createDynamoRecordRepository({
         const allRoles: ItemRole[] = [
           ...roles,
           ...linked.map((): ItemRole => ({ kind: 'link' })),
+          ...(entry ? [{ kind: 'history' } as const] : []),
           { kind: 'tree' },
         ]
         try {
@@ -652,11 +710,16 @@ export function createDynamoRecordRepository({
               TransactItems: [
                 ...items,
                 ...linked.map(unlinkMember),
+                ...(entry ? [historyPut(treeId, entry)] : []),
                 treeUpdate(treeId, read, deletedPeople, homePersonId),
               ],
             }),
           )
-          return { treeVersion: read + 1, records: results }
+          return {
+            treeVersion: read + 1,
+            ...(entryId !== undefined && { entryId }),
+            records: results,
+          }
         } catch (error) {
           const reasons = cancellationReasons(error)
           if (!reasons) throw error

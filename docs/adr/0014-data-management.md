@@ -46,18 +46,19 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 
 | Item  | SK                                    | Holds                                                                       |
 | ----- | ------------------------------------- | --------------------------------------------------------------------------- |
-| Entry | `ENTRY#<time>#<entryId>`              | Who, when, the kind, and the records or counts. Never names or family data. |
+| Entry | `ENTRY#<entryId>`                     | Who, when, the kind, and the records or counts. Never names or family data. |
 | Copy  | `RECORD#<type>#<id>#<time>#<entryId>` | The record before and after that entry, compressed.                         |
 
+- **Entry IDs are UUIDv7** (RFC 9562), which start with the time in milliseconds. So entries sort by time, a range of times is a range of sort keys, and an entry is read by its ID alone. Entries made in the same millisecond sort in no particular order.
 - History is kept for the life of the tree. A clear keeps it, and the clear itself is an entry.
 - Deleting a tree deletes the whole `HIST#<treeId>` partition, in the clear function, before the tree's last transaction (ADR 0011).
 
 #### Entries (#195)
 
-- **Every changes request writes one entry in its own transaction.** It holds the request's records (type, ID, action and new version), cascades included, so the transaction now has room for 99 other items. A request that fails writes no entry.
-- **Each record written carries the entry's ID** as `changeId`, so the history function (below) can join copies to the entry.
+- **Every changes request writes one entry in its own transaction.** It holds the caller's user ID, the time, the tree version the edit made, and the request's records (type, ID, action and version), cascades included. A deletion names the version deleted; the others, the version written. The transaction now has room for 98 records, checks and member links, besides the entry and the tree's version. A request that fails writes no entry. The answer gives the entry's ID, so the web app can offer to undo it.
+- **Each record written carries the entry's ID** as `changeId`, so the history function (below) can join copies to the entry. A write without an entry, which only tests make, takes `changeId` off what it updates, so a later write is never joined to an older entry.
 - **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now.
-- **Other actions write one summary entry**, in their own transaction where they have one:
+- **Other actions write one summary entry** (#209), in their own transaction where they have one:
   - home person;
   - renaming the tree;
   - member changes: invite, role, removal and leaving, by user ID;
@@ -82,19 +83,23 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 The API puts names to user IDs when history is read, from the tree's members and their accounts:
 
 - a current member with a display name: that name;
-- a current member without one: "A member", and owners also see the email, as on the Members page;
+- a current member without one: "A member";
+- owners also see each current member's email, as on the Members page;
+- the caller's own entries are marked, so the web app can say "You";
 - anyone no longer a member, because they left, were removed or deleted their account: "A former member";
 - the site admin acting from the admin pages: "The site admin".
 
 Display names were seen only by their owner (ADR 0012). Now the members of a tree see them in its history. Your account says so, and the privacy page explains the history.
 
-#### Reading history (#195, #197)
+#### Reading history (#195, #196, #197)
 
-| Route                                       | Role   | Gives                                                                           |
-| ------------------------------------------- | ------ | ------------------------------------------------------------------------------- |
-| `GET /api/trees/:treeId/history`            | viewer | Entries, newest first, 50 a page, with who made each one                        |
-| `GET /api/trees/:treeId/history/:entryId`   | viewer | One entry with its copies                                                       |
-| `GET /api/trees/:treeId/people/:id/history` | viewer | A person's copies, newest first, with their entries; families and sources alike |
+| Route                                       | Role   | Gives                                                                                  |
+| ------------------------------------------- | ------ | -------------------------------------------------------------------------------------- |
+| `GET /api/trees/:treeId/history`            | viewer | Entries, newest first, 50 a page, with who made each one (#195)                        |
+| `GET /api/trees/:treeId/history/:entryId`   | viewer | One entry (#195), with its copies (#196)                                               |
+| `GET /api/trees/:treeId/people/:id/history` | viewer | A person's copies, newest first, with their entries; families and sources alike (#196) |
+
+- **Paging** uses an opaque cursor naming only the last entry's ID, so a page can't leave the tree's history. A cursor the API didn't give gets 400 `invalid_cursor`.
 
 - **The web app names people** from the graph it already has. For people no longer in the tree, the API adds the name from the latest copy.
 - **Differences between two copies** are pure functions in `packages/domain`, field by field: names, events, attributes, notes, citations, partners, children and each child's relationship to each parent.
@@ -226,7 +231,7 @@ Importing into an empty tree works as before. A tree with data takes a merged im
 | -------------------------------------------------------------- | ---------------------- | -------------------------------------------------------- |
 | `GET /api/trees/:treeId/history`                               | viewer                 | The tree's history (#195)                                |
 | `GET /api/trees/:treeId/history/:entryId`                      | viewer                 | One entry and its copies (#195, #196)                    |
-| `GET /api/trees/:treeId/{people,families,sources}/:id/history` | viewer                 | One record's history (#195)                              |
+| `GET /api/trees/:treeId/{people,families,sources}/:id/history` | viewer                 | One record's history (#196)                              |
 | `POST /api/trees/:treeId/changes`                              | editor                 | Gains `about`, for merges, undo and restore (#198, #201) |
 | `POST /api/trees/:treeId/clones`                               | viewer who owns a tree | Starts a clone into a new tree (#199)                    |
 | `GET /api/trees/:treeId/clones/:id`                            | owner of the new tree  | A clone's state (#199)                                   |

@@ -124,6 +124,7 @@ describe('creating, updating and deleting', () => {
     )
     expect(created).toEqual({
       treeVersion: 1,
+      entryId: expect.any(String) as string,
       records: [
         { type: 'person', id: ada.id, version: 1 },
         { type: 'source', id: register.id, version: 1 },
@@ -139,6 +140,7 @@ describe('creating, updating and deleting', () => {
     )
     expect(updated).toEqual({
       treeVersion: 2,
+      entryId: expect.any(String) as string,
       records: [{ type: 'person', id: ada.id, version: 2 }],
     })
     expect(await records.get(world.tree.treeId, 'person', ada.id)).toEqual({ ...cited, version: 2 })
@@ -150,6 +152,7 @@ describe('creating, updating and deleting', () => {
     )
     expect(deleted).toEqual({
       treeVersion: 3,
+      entryId: expect.any(String) as string,
       records: [{ type: 'family', id: union.id, deleted: true }],
     })
     expect(await records.get(world.tree.treeId, 'family', union.id)).toBeUndefined()
