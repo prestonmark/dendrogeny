@@ -226,9 +226,34 @@ resource "aws_cognito_user_pool_client" "web" {
   }
 }
 
-# Managed login (version 2) needs a style for each client; this uses Cognito's defaults.
+locals {
+  # The oak as the form logo and favicon, in each mode's accent colour (#180). branding.test.ts
+  # checks they match the app's drawings and that every file here is uploaded.
+  branding_assets = [
+    { category = "FORM_LOGO", color_mode = "LIGHT", extension = "SVG", file = "form-logo-light.svg" },
+    { category = "FORM_LOGO", color_mode = "DARK", extension = "SVG", file = "form-logo-dark.svg" },
+    { category = "FAVICON_SVG", color_mode = "LIGHT", extension = "SVG", file = "favicon-light.svg" },
+    { category = "FAVICON_SVG", color_mode = "DARK", extension = "SVG", file = "favicon-dark.svg" },
+    { category = "FAVICON_ICO", color_mode = "LIGHT", extension = "ICO", file = "favicon.ico" },
+    { category = "FAVICON_ICO", color_mode = "DARK", extension = "ICO", file = "favicon.ico" },
+  ]
+}
+
+# Managed login (version 2) needs a style for each client. This one is the app's look (#180):
+# its colours in light and dark mode, following the device, with the oak above the form.
+# Fonts can't be changed (ADR 0003).
 resource "aws_cognito_managed_login_branding" "web" {
-  user_pool_id                = aws_cognito_user_pool.this.id
-  client_id                   = aws_cognito_user_pool_client.web.id
-  use_cognito_provided_values = true
+  user_pool_id = aws_cognito_user_pool.this.id
+  client_id    = aws_cognito_user_pool_client.web.id
+  settings     = file("${path.module}/branding/settings.json")
+
+  dynamic "asset" {
+    for_each = local.branding_assets
+    content {
+      category   = asset.value.category
+      color_mode = asset.value.color_mode
+      extension  = asset.value.extension
+      bytes      = filebase64("${path.module}/branding/${asset.value.file}")
+    }
+  }
 }
