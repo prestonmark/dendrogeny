@@ -189,11 +189,13 @@ export {
 } from './api.ts'
 export {
   MAX_CHANGES,
+  changeAboutSchema,
   changeSchema,
   changesRequestSchema,
   changesResponseSchema,
   parseChangesRequest,
   type Change,
+  type ChangeAbout,
   type ChangesRequest,
   type ChangesResponse,
   type ParsedChanges,
@@ -229,6 +231,13 @@ export {
   type RecordChange,
   type RecordHistoryPage,
 } from './history.ts'
+export {
+  restoreRequest,
+  undoRequest,
+  type RestoreFrom,
+  type Undo,
+  type UndoRefusal,
+} from './undo.ts'
 export {
   IMPORT_FAILURES,
   IMPORT_STATES,

@@ -151,7 +151,7 @@ function apiRoutes({
   api.route('/', treeRoutes({ trees, memberships, accounts, clears, starter: clearStarter }, auth))
   api.route('/', graphRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
-  api.route('/', changeRoutes(records, auth))
+  api.route('/', changeRoutes({ records, history }, auth))
   api.route('/', historyRoutes({ history, memberships, names }, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))

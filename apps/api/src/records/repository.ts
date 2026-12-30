@@ -1,4 +1,12 @@
-import type { ClearCounts, Family, Person, RawGedcom, RecordType, Source } from '@dendrogeny/domain'
+import type {
+  ChangeAbout,
+  ClearCounts,
+  Family,
+  Person,
+  RawGedcom,
+  RecordType,
+  Source,
+} from '@dendrogeny/domain'
 
 /*
  * Storage for a tree's people, families and sources (ADR 0002, ADR 0009). Route handlers and
@@ -17,7 +25,13 @@ export type Unversioned<T> = Omit<T, 'version'>
 /** One record to create, update or delete. Updates replace the whole record. */
 export type RecordWrite = {
   [T in RecordType]:
-    | { action: 'create'; type: T; record: Unversioned<RecordsByType[T]> }
+    /** `deletedVersion` is where a record made again left off; the new one gets the next. */
+    | {
+        action: 'create'
+        type: T
+        record: Unversioned<RecordsByType[T]>
+        deletedVersion?: number | undefined
+      }
     /** `version` is the one the editor started from; the stored record gets the next. */
     | { action: 'update'; type: T; version: number; record: Unversioned<RecordsByType[T]> }
     | { action: 'delete'; type: T; id: string; version: number }
@@ -43,6 +57,8 @@ export interface WriteOptions {
    * endpoint always gives it.
    */
   by?: string
+  /** What the edit undoes or restores, to label its entry (#198). Only with `by`. */
+  about?: ChangeAbout
 }
 
 /** What a successful write did: the new tree version, and each record's new version. */

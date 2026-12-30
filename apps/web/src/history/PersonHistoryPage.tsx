@@ -1,15 +1,23 @@
-import type { HistoryCopy, RecordChange, RecordHistoryPage } from '@dendrogeny/domain'
+import {
+  hasAtLeastRole,
+  type HistoryCopy,
+  type Person,
+  type RecordChange,
+  type RecordHistoryPage,
+  type RestoreFrom,
+} from '@dendrogeny/domain'
 import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Loading } from '../brand/Loading.tsx'
 import { NO_NAME } from '../people/relative-words.ts'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { Button, LINK } from '../ui.tsx'
+import { Button, CARD, LINK, Status } from '../ui.tsx'
 import { copyLines, type NameLookup } from './difference-words.ts'
 import { copiedPersonName, useNameLookup } from './record-lookup.ts'
+import { RestoreDialog, type PersonVersion } from './RestoreVersion.tsx'
 import { Summary } from './Summary.tsx'
 import { actorWords, entrySummary, formatWhen, memberWords } from './words.ts'
 
@@ -23,13 +31,19 @@ const SAVING_MS = 2 * 60 * 1000
 /** How often to look again while waiting. */
 const SAVING_CHECK_MS = 2000
 
+/** The person as a change left them, or as they were when it deleted them. */
+function versionIn(change: RecordChange | undefined): Person | undefined {
+  // A person's history holds only people.
+  return (change?.after ?? change?.before) as Person | undefined
+}
+
 /** Whether the person's current version is newer than the latest change listed. */
 function isBehind(
   data: InfiniteData<RecordHistoryPage> | undefined,
   version: number | undefined,
 ): boolean {
   if (data === undefined || version === undefined) return false
-  return version > (data.pages[0]?.changes[0]?.after?.version ?? 1)
+  return version > (versionIn(data.pages[0]?.changes[0])?.version ?? 1)
 }
 
 /**
@@ -47,6 +61,7 @@ export function PersonHistoryPage() {
   const { api } = useServices()
   const { user } = useSession()
   const { treeId } = tree
+  const originalId = useId()
   const now = graph.people.find((person) => person.id === personId)
 
   const current = useQuery({
@@ -101,6 +116,27 @@ export function PersonHistoryPage() {
   )
   const lookup = useNameLookup(copies, graph)
 
+  const [restoring, setRestoring] = useState<PersonVersion>()
+  const [restored, setRestored] = useState(false)
+  const canEdit = hasAtLeastRole(tree.role, 'editor')
+  let from: RestoreFrom | undefined
+  if (now) {
+    if (version !== undefined) from = { version }
+  } else if (latest) {
+    const last = versionIn(latest)
+    if (last) from = { deletedVersion: last.version }
+  }
+  const offerRestore =
+    canEdit && from
+      ? (restorable: PersonVersion) => {
+          setRestored(false)
+          setRestoring(restorable)
+        }
+      : undefined
+  // How they were before the first change kept: for someone imported, as the file had them.
+  const oldest = history.hasNextPage ? undefined : changes.at(-1)
+  const original = oldest?.after ? (oldest.before as Person | undefined) : undefined
+
   const notFound = now === undefined && history.isSuccess && changes.length === 0
   usePageTitle(notFound ? 'Person not found' : 'History')
 
@@ -120,8 +156,7 @@ export function PersonHistoryPage() {
   if (now) {
     name = now.name || NO_NAME
   } else if (latest) {
-    const record = latest.after ?? latest.before
-    name = `${copiedPersonName(record && 'names' in record ? record.names : undefined)} (deleted)`
+    name = `${copiedPersonName(versionIn(latest)?.names)} (deleted)`
   }
 
   return (
@@ -149,6 +184,7 @@ export function PersonHistoryPage() {
         </>
       ) : (
         <>
+          {restored && <Status>The earlier version is now the current one.</Status>}
           {waiting && <Loading>The latest change is still being saved…</Loading>}
           {behind && gaveUp && (
             <p className="text-quiet">
@@ -166,9 +202,29 @@ export function PersonHistoryPage() {
                   change={change}
                   copy={copies[index]}
                   lookup={lookup}
+                  currentVersion={version}
+                  onRestore={offerRestore}
                 />
               ))}
             </ul>
+          )}
+          {oldest && original && offerRestore && (
+            <section aria-labelledby={originalId} className={CARD}>
+              <h2 id={originalId} className="font-semibold text-ink">
+                Before these changes
+              </h2>
+              <p className="text-ink">How they were before the first change listed here.</p>
+              <div className="self-start">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    offerRestore({ entryId: oldest.entry.entryId, copy: original })
+                  }}
+                >
+                  Restore this version
+                </Button>
+              </div>
+            </section>
           )}
           {history.isFetchNextPageError && (
             <LoadError
@@ -189,6 +245,22 @@ export function PersonHistoryPage() {
             </div>
           )}
         </>
+      )}
+      {restoring && (
+        <RestoreDialog
+          version={restoring}
+          name={now ? now.name || NO_NAME : copiedPersonName(versionIn(latest)?.names)}
+          from={from}
+          deletedBy={latest && !latest.after ? latest.entry.entryId : undefined}
+          onRestored={() => {
+            setRestoring(undefined)
+            setRestored(true)
+            setGaveUp(false)
+          }}
+          onClose={() => {
+            setRestoring(undefined)
+          }}
+        />
       )}
       {now ? (
         <Link
@@ -212,13 +284,21 @@ function Change({
   change,
   copy,
   lookup,
+  currentVersion,
+  onRestore,
 }: {
   change: RecordChange
   copy: HistoryCopy | undefined
   lookup: NameLookup
+  /** The person's version now, or undefined for someone deleted. */
+  currentVersion: number | undefined
+  /** Asks to restore a version; undefined for anyone who can't. */
+  onRestore: ((version: PersonVersion) => void) | undefined
 }) {
   const { tree, graph } = useTree()
   const { entry } = change
+  const version = versionIn(change)
+  const isCurrent = change.after !== undefined && change.after.version === currentVersion
   const lines = copy ? copyLines(copy, lookup) : []
   return (
     <li className="flex flex-col gap-1 rounded-2xl border border-line bg-surface p-4">
@@ -244,6 +324,19 @@ function Change({
           <time dateTime={entry.at}>{formatWhen(entry.at)}</time>
         </Link>
       </p>
+      {onRestore && version && !isCurrent && (
+        <div className="mt-2 self-start">
+          <Button
+            variant="secondary"
+            aria-label={`Restore this version, from ${formatWhen(entry.at)}`}
+            onClick={() => {
+              onRestore({ entryId: entry.entryId, copy: version })
+            }}
+          >
+            Restore this version
+          </Button>
+        </div>
+      )}
     </li>
   )
 }

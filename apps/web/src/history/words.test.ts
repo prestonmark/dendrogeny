@@ -212,3 +212,39 @@ describe('entrySummary of other changes', () => {
     expect(summaryText(gone)).toBe('Set the home person to someone no longer in the tree')
   })
 })
+
+// Undo and restore (#198).
+
+describe('an edit that put something back', () => {
+  const undo = (records: HistoryRecord[]) =>
+    text({ ...edit(records), about: { kind: 'undo', entryId: ENTRY } } as HistoryEntry)
+
+  it('says it undid a change, to the people, family or source it put back', () => {
+    expect(undo([record('person', IVY, 'create'), record('family', FAMILY, 'update')])).toBe(
+      'Undid a change to Ivy Larkspur',
+    )
+    expect(undo([record('family', FAMILY, 'update')])).toBe(
+      'Undid a change to the family of Ivy Larkspur and Rowan Larkspur',
+    )
+    expect(undo([record('source', SOURCE, 'update')])).toBe('Undid a change to a source')
+  })
+
+  it('says when undoing took someone out of the tree', () => {
+    expect(undo([record('person', GONE, 'delete')])).toBe('Undid adding a person')
+    expect(undo([record('person', GONE, 'delete'), record('person', id(8), 'delete')])).toBe(
+      'Undid adding 2 people',
+    )
+  })
+
+  it('says whose earlier version was restored, linking to them', () => {
+    const parts = entrySummary(
+      {
+        ...edit([record('person', IVY, 'update')]),
+        about: { kind: 'restore', entryId: ENTRY, type: 'person', id: IVY },
+      } as HistoryEntry,
+      GRAPH,
+    )
+    expect(summaryText(parts)).toBe('Restored an earlier version of Ivy Larkspur')
+    expect(parts).toContainEqual({ personId: IVY, name: 'Ivy Larkspur' })
+  })
+})

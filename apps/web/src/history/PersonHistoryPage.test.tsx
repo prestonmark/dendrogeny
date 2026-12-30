@@ -308,3 +308,144 @@ describe('a person since deleted', () => {
     expect(document.title).toBe('Person not found · Example Family Tree')
   })
 })
+
+// Restoring a version (#198).
+
+describe('restoring a version', () => {
+  const EDITOR: Me = {
+    userId: 'user-1',
+    trees: [{ treeId: TREE, name: 'Larkspur Family', role: 'editor' }],
+  }
+  const asEditor = (overrides: Partial<Api> = {}): Partial<Api> => ({
+    fetchMe: inTurn(EDITOR),
+    saveChanges: () => Promise.resolve({ treeVersion: 9, entryId: entryId(9), records: [] }),
+    ...overrides,
+  })
+  const RESTORE = { name: /^Restore this version/ }
+
+  /** Confirms in the dialog that's open. */
+  function confirm() {
+    const dialog = screen.getByRole('dialog', { name: 'Restore this version?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore this version' }))
+    return dialog
+  }
+  /** What a change carries: the record without its version. */
+  const content = (person: Person) => {
+    const record: Partial<Person> = { ...person }
+    delete record.version
+    return record
+  }
+
+  it('is offered on each version but the current one, to editors only', async () => {
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [EDITED, ADDED] }], asEditor()))
+    await screen.findByRole('button', RESTORE)
+    const [edited, added] = await listed()
+    if (!edited || !added) throw new Error('expected two changes')
+    expect(within(edited).queryByRole('button', RESTORE)).toBeNull()
+    expect(within(added).getByRole('button', RESTORE)).toBeDefined()
+    cleanup()
+
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [EDITED, ADDED] }]))
+    await listed()
+    expect(screen.queryByRole('button', RESTORE)).toBeNull()
+  })
+
+  it('asks first, then makes that copy the current version and says so', async () => {
+    const api = historyApi([{ changes: [EDITED, ADDED] }], asEditor())
+    renderApp(pageOf(PARENT_A), api)
+    fireEvent.click(await screen.findByRole('button', RESTORE))
+    expect(api.saveChanges).not.toHaveBeenCalled()
+    const dialog = confirm()
+    expect(dialog.textContent).toContain('Their family links stay as they are.')
+
+    expect(await screen.findByText('The earlier version is now the current one.')).toBeDefined()
+    expect(api.saveChanges).toHaveBeenCalledWith(
+      TOKEN,
+      TREE,
+      [{ action: 'update', type: 'person', version: 2, record: content(ivy({ version: 1 })) }],
+      { kind: 'restore', entryId: entryId(1), type: 'person', id: PARENT_A },
+    )
+    expect(api.fetchGraph.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('offers how they were before the first change kept, once every change is listed', async () => {
+    // Ivy was imported, so only her first edit has the version that came with the file.
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [EDITED] }], asEditor()))
+    const first = await screen.findByRole('region', { name: 'Before these changes' })
+    fireEvent.click(within(first).getByRole('button', RESTORE))
+    confirm()
+    expect(await screen.findByText('The earlier version is now the current one.')).toBeDefined()
+    cleanup()
+
+    renderApp(
+      pageOf(PARENT_A),
+      historyApi([{ changes: [EDITED], nextCursor: '1' }, { changes: [ADDED] }], asEditor()),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }))
+    await waitFor(async () => {
+      expect(await listed()).toHaveLength(2)
+    })
+    expect(screen.queryByRole('region', { name: 'Before these changes' })).toBeNull()
+  })
+
+  it('makes a deleted person again, saying how to put back their family links too', async () => {
+    const deleted: RecordChange = {
+      entry: entry(4, AT_2, [{ type: 'person', id: GONE, action: 'delete', version: 2 }]),
+      before: bram(),
+    }
+    const api = historyApi([{ changes: [deleted] }], asEditor())
+    renderApp(pageOf(GONE), api)
+    fireEvent.click(await screen.findByRole('button', RESTORE))
+    const dialog = confirm()
+    expect(dialog.textContent).toContain('without their family links')
+    expect(
+      within(dialog)
+        .getByRole('link', { name: 'the change that deleted them' })
+        .getAttribute('href'),
+    ).toBe(`/trees/${TREE}/history/${entryId(4)}`)
+    await waitFor(() => {
+      expect(api.saveChanges).toHaveBeenCalledWith(
+        TOKEN,
+        TREE,
+        [{ action: 'create', type: 'person', deletedVersion: 2, record: content(bram()) }],
+        { kind: 'restore', entryId: entryId(4), type: 'person', id: GONE },
+      )
+    })
+  })
+
+  it('says when they have changed since the page was loaded, and restores nothing', async () => {
+    const api = historyApi(
+      [{ changes: [EDITED, ADDED] }],
+      asEditor({
+        saveChanges: () =>
+          Promise.reject(
+            new ApiError(409, 'conflict', 'conflict', [
+              { type: 'person', id: PARENT_A, reason: 'changed', currentVersion: 3 },
+            ]),
+          ),
+      }),
+    )
+    renderApp(pageOf(PARENT_A), api)
+    fireEvent.click(await screen.findByRole('button', RESTORE))
+    const dialog = confirm()
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Someone else changed this person just now. Check their history, then restore the version again if you still want to.',
+    )
+  })
+
+  it('waits for the change that brought a deleted person back', async () => {
+    // Ivy was deleted at version 2 and is back at 3, but the history so far ends with the deletion.
+    const deleted: RecordChange = {
+      entry: entry(3, AT_2, [{ type: 'person', id: PARENT_A, action: 'delete', version: 2 }]),
+      before: ivy(),
+    }
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [deleted] }], {}, ivy({ version: 3 })))
+    expect(await screen.findByText('The latest change is still being saved…')).toBeDefined()
+    cleanup()
+
+    // Deleted since the graph was read: the history already has the latest.
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [deleted] }], {}, ivy()))
+    await listed()
+    expect(screen.queryByText('The latest change is still being saved…')).toBeNull()
+  })
+})

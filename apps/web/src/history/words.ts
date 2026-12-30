@@ -1,4 +1,5 @@
 import type {
+  ChangeAbout,
   HistoryActor,
   HistoryCounts,
   HistoryEntry,
@@ -188,11 +189,61 @@ function editSummary(records: readonly HistoryRecord[], graph: TreeGraph): Summa
   return ['Changed the tree']
 }
 
+/** The summary of an edit that put something back (#198). */
+function putBackSummary(
+  about: ChangeAbout,
+  records: readonly HistoryRecord[],
+  graph: TreeGraph,
+): SummaryPart[] {
+  if (about.kind === 'restore') {
+    return [
+      'Restored an earlier version of ',
+      about.type === 'person' ? personPart(graph, about.id) : `a ${about.type}`,
+    ]
+  }
+  const people = records.filter((record) => record.type === 'person')
+  const back = people.filter((record) => record.action !== 'delete')
+  if (back.length > 0) {
+    return [
+      'Undid a change to ',
+      ...peopleParts(
+        graph,
+        back.map((record) => record.id),
+      ),
+    ]
+  }
+  // Undoing an addition deletes them, so their names have gone.
+  if (people.length > 0) {
+    return [
+      people.length === 1
+        ? 'Undid adding a person'
+        : `Undid adding ${count(people.length, 'person', 'people')}`,
+    ]
+  }
+  const families = records.filter((record) => record.type === 'family')
+  if (families.length > 1) {
+    return [`Undid a change to ${count(families.length, 'family', 'families')}`]
+  }
+  if (families.length === 1) {
+    const family = graph.families.find((candidate) => candidate.id === families[0]?.id)
+    return family && family.partners.length > 0
+      ? ['Undid a change to the family of ', ...peopleParts(graph, family.partners)]
+      : ['Undid a change to a family']
+  }
+  return [
+    records.length === 1
+      ? 'Undid a change to a source'
+      : `Undid a change to ${count(records.length, 'source', 'sources')}`,
+  ]
+}
+
 /** What an entry did, in plain English, with the people it names. */
 export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart[] {
   switch (entry.kind) {
     case 'edit':
-      return editSummary(entry.records, graph)
+      return entry.about
+        ? putBackSummary(entry.about, entry.records, graph)
+        : editSummary(entry.records, graph)
     case 'home_person':
       return entry.personId === undefined
         ? ['Cleared the home person']

@@ -153,7 +153,7 @@ Done when every member can download the tree, the app records who changed what a
 - [x] Record home person, rename, member changes, imports, clears and downloads in the history (#209)
 - [x] History pages: recent changes and what each change did (#197)
 - [x] A person's history page (#214)
-- [ ] Undo a change or restore an earlier version (#198)
+- [x] Undo a change or restore an earlier version (#198)
 - [ ] Remove one record's history on request (#211)
 - [ ] Clone a tree (#199)
 - [ ] Find likely duplicate people (#200)

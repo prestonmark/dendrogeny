@@ -145,7 +145,10 @@ export function DeletePersonDialog({
         <h2 id={headingId} className="text-xl font-semibold">
           Delete {name}?
         </h2>
-        <p>This can&apos;t be undone. Deleting them also changes the tree:</p>
+        <p>
+          You can put them back later: open the change in Recent changes and undo it. Deleting them
+          also changes the tree:
+        </p>
         <ul className="flex list-disc flex-col gap-1 pl-6">
           {sentences.map((sentence) => (
             <li key={sentence}>{sentence}</li>
