@@ -126,7 +126,7 @@ Done when members can switch between the whole family around a person and the ho
 - [x] Whole family layout (#157)
 - [x] Whole family drawing (#158)
 
-### 7. UI polish
+### 7. UI polish (done)
 
 Done when the person page is easier to read and use, the header's menus are sorted by what they're for, and the app has its own logo, pictures and styled sign-in pages, before more relatives are invited. The logo is an oak, with an acorn for adding people; the source drawings are in `branding/`.
 
@@ -139,6 +139,6 @@ Done when the person page is easier to read and use, the header's menus are sort
 - [x] Header: profile, Tree and Admin menus (#172)
 - [x] Public About page (#179)
 - [x] Style the Cognito sign-in pages to match the app (#180)
-- [ ] Illustrations for sign-in, empty pages, Page not found and help (#181)
+- [x] Illustrations for sign-in, empty pages, Page not found and help (#181)
 
 **Likely next:** photos and documents, then change history and suggested edits from relatives.

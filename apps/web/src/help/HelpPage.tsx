@@ -3,6 +3,7 @@ import { usePageTitle } from '../shell/page.tsx'
 import { useServices } from '../shell/services.tsx'
 import { connectorLook, DASHES } from '../tree/drawing.ts'
 import { LINK } from '../ui.tsx'
+import { AddRelativesPicture, OptionsPicture, TapToCenterPicture } from './HelpPictures.tsx'
 
 /**
  * The getting-started guide (#126): public, like the privacy policy, so the invitation email
@@ -79,6 +80,7 @@ export function HelpPage() {
           Generations above or Generations below. Whole family shows up to 4 generations each way,
           and the Hourglass up to 10.
         </p>
+        <TapToCenterPicture />
         <p>
           With a keyboard, the arrow keys move between relatives, Space centers the tree on the
           person selected and Enter opens their page.
@@ -104,6 +106,7 @@ export function HelpPage() {
           Choose Options above the tree, then Print or Save as image to keep a copy of the
           generations shown, centered on the same person.
         </p>
+        <OptionsPicture />
       </Section>
 
       <Section title="Adding relatives">
@@ -113,6 +116,7 @@ export function HelpPage() {
           brother or sister. In the tree, an Add a parent box marks a parent who isn&apos;t recorded
           yet.
         </p>
+        <AddRelativesPicture />
         <p>
           To correct someone&apos;s details, choose Edit on their page. If a relative is already in
           the tree but not linked, choose More, then Family links to link them instead of adding

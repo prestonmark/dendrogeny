@@ -97,6 +97,18 @@ function renderApp({
 
 const pageHeading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name })
 
+/** An illustration (#181), found by name: decoration, so hidden from screen readers. */
+function decoration(name: string) {
+  const svg = document.querySelector(`svg[data-picture="${name}"]`)
+  expect(svg, name).not.toBeNull()
+  expect(svg?.getAttribute('aria-hidden')).toBe('true')
+  return svg as Element
+}
+
+/** True when `first` comes before `second` in the page. */
+const before = (first: Node, second: Node) =>
+  (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
 /** Opens a header menu (#172): Tree inside a tree, or the profile menu, Your account. */
 function openMenu(button: 'Tree' | 'Your account') {
   fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: button }))
@@ -120,6 +132,12 @@ describe('signed out', () => {
     expect(auth.signIn).toHaveBeenCalledTimes(1)
     expect(api.fetchMe).not.toHaveBeenCalled()
     expect(document.title).toBe(SITE)
+  })
+
+  it('shows the welcome picture above the sign-in button (#181)', async () => {
+    renderApp({ auth: fakeAuth() })
+    const button = await screen.findByRole('button', { name: 'Sign in' })
+    expect(before(decoration('welcome'), button)).toBe(true)
   })
 
   it('links to the privacy policy', async () => {
@@ -310,6 +328,17 @@ describe('the help page (#126)', () => {
     expect(screen.getByText(/choose Tree at the top, then Manage this tree/)).toBeDefined()
   })
 
+  it.each([
+    ['Reading the tree', /^Tapping a box centers the tree on that person/],
+    ['Printing and saving', /^The Options panel/],
+    ['Adding relatives', /^A person's Family section/],
+  ])('has a described picture in "%s" (#181)', async (section, name) => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    const picture = screen.getByRole('img', { name })
+    expect(picture.closest('section')?.querySelector('h2')?.textContent).toBe(section)
+  })
+
   it('links to the contact address, the privacy policy and back to the home page', async () => {
     renderApp({ path: '/help', auth: fakeAuth() })
     await helpHeading()
@@ -433,6 +462,16 @@ describe('the list of trees', () => {
   it('says so when the user belongs to no tree', async () => {
     renderApp({ api: treeApi({ me: [{ userId: 'user-1', trees: [] }] }) })
     expect(await screen.findByText(/haven't been added to a family tree yet/)).toBeDefined()
+  })
+
+  it('shows the acorn and sprout beside that, for anyone in no tree, the admin too (#181)', async () => {
+    renderApp({ api: treeApi({ me: [{ userId: 'user-1', trees: [] }] }) })
+    const words = await screen.findByText(/haven't been added to a family tree yet/)
+    expect(before(decoration('no-trees'), words)).toBe(true)
+    cleanup()
+    renderApp({ api: treeApi({ me: [{ userId: 'user-1', trees: [], admin: true }] }) })
+    await screen.findByText(/You're the site's admin, and not a member of any tree/)
+    decoration('no-trees')
   })
 
   it("links to Cognito's page for adding a passkey", async () => {
@@ -617,6 +656,19 @@ describe('the tree page', () => {
     expect(await screen.findByText('This tree is empty.')).toBeDefined()
     expect(screen.queryByRole('link', { name: 'Import a GEDCOM file' })).toBeNull()
   })
+
+  it('shows the sprout and faint oak above "Add the first person" (#181)', async () => {
+    renderApp({ path: '/trees/tree-a', api: treeApi({ graph: [EMPTY_GRAPH] }) })
+    const add = await screen.findByRole('link', { name: 'Add the first person' })
+    expect(before(decoration('empty-tree'), add)).toBe(true)
+    expect(before(decoration('empty-tree'), screen.getByText('This tree is empty.'))).toBe(true)
+  })
+
+  it('shows a viewer the same picture', async () => {
+    renderApp({ path: '/trees/tree-b', api: treeApi({ graph: [EMPTY_GRAPH] }) })
+    await screen.findByText('This tree is empty.')
+    decoration('empty-tree')
+  })
 })
 
 describe('the person page', () => {
@@ -763,6 +815,12 @@ describe('an address that leads nowhere', () => {
     await pageHeading('Page not found')
     expect(screen.getByRole('link', { name: 'Your trees' }).getAttribute('href')).toBe('/')
     expect(document.title).toBe(`Page not found · ${SITE}`)
+  })
+
+  it('shows the signpost (#181)', async () => {
+    renderApp({ path: '/nowhere' })
+    const heading = await pageHeading('Page not found')
+    expect(before(heading, decoration('not-found'))).toBe(true)
   })
 })
 

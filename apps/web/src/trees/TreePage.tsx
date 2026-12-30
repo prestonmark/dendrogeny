@@ -2,6 +2,7 @@ import { hasAtLeastRole } from '@dendrogeny/domain'
 import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
 import { Loading } from '../brand/Loading.tsx'
+import { EmptyTreePicture } from '../brand/Pictures.tsx'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { startPerson } from '../tree/start-person.ts'
 import { viewOf } from '../tree/views.ts'
@@ -30,6 +31,7 @@ export function TreePage() {
       {added !== undefined && added === focusId && <AddedNotice key={added} personId={added} />}
       {focusId === undefined ? (
         <>
+          <EmptyTreePicture />
           <p className="text-quiet">This tree is empty.</p>
           {hasAtLeastRole(tree.role, 'editor') && (
             <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">

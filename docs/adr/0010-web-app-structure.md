@@ -168,6 +168,19 @@ The logo is an oak, with an acorn as its companion (#178). The owner chose them 
 - **Icons**: `public/favicon.svg` is the small oak, green in light mode and lighter green in dark mode. For browsers without SVG favicons and for iPhone home screens, `scripts/make-icons.ts` draws `favicon-32.png` and a 180-pixel `apple-touch-icon.png` with a green ground. Run it again only when the logo changes.
 - **The `branding/` files carry a signed provenance record** (C2PA) saying Claude made them. It holds no personal data, but it is most of each file's size, so copies the app serves leave it out.
 
+### Illustrations
+
+The pages that are mostly empty, and the help page, have flat pictures in layered greens, built from the logo's oak, acorn and sprout (#181). The owner chose this style, "Grove", from a board of three made with Claude.
+
+- **Decoration**, hidden from screen readers (`apps/web/src/brand/Pictures.tsx`):
+  - the sign-in page: oaks on a hill, above the site's name;
+  - Your trees, when you're in none (the admin too): an acorn and a sprout;
+  - an empty tree: a sprout in front of a faint oak, for every role;
+  - Page not found: a signpost.
+- **Help pictures** carry meaning, so each is a picture with a short description (`apps/web/src/help/HelpPictures.tsx`). They're drawings of the app's own screens, not screenshots: grey bars stand where words would be, so no names or dates appear, and they stay right in dark mode. They show tapping a box to center the tree and the "N more" tag, the Options panel, and the add links in a person's Family section. Keep them true when those screens change.
+- **Colours are theme colours**: the accent and highlight, plus three greens kept for the pictures, `art-mid`, `art-pale` and `art-faint`, each with a dark-mode value. The pictures use them as classes, as the content security policy allows no `<style>` elements, and a test fails on any other colour in them.
+- **They draw the logo's shapes** from `shapes.ts`, so a redrawn oak changes them too, and shrink to fit: the welcome picture keeps Sign in above the fold on a phone.
+
 ### Code layout
 
 Pages and components are grouped by feature under `apps/web/src`, such as `tree/`, `people/`, `search/`, `relationship/`, `manage/`, `members/` and `admin/`, each with its tests beside it. The owner page, the Members page, the editing forms and the admin pages are loaded only when opened, so a viewer's phone downloads only what browsing needs.

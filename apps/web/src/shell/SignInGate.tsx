@@ -1,3 +1,4 @@
+import { WelcomePicture } from '../brand/Pictures.tsx'
 import { useQueryClient } from '@tanstack/react-query'
 import { Outlet, useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -154,6 +155,7 @@ function Welcome({ children }: { children: ReactNode }) {
   usePageTitle(undefined)
   return (
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-6 p-6 sm:justify-center">
+      <WelcomePicture />
       <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">{siteName}</h1>
       {children}
       <Footer />
