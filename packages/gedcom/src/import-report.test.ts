@@ -98,8 +98,9 @@ describe('the import report', () => {
       unusedSharedNotes: 0,
       restrictedRecords: 1,
       droppedChangeStamps: 0,
+      // I1's _UID became its ID (#194); I10's and I28's are other programs' IDs.
       keptRaw: [
-        { tag: '_UID', count: 3 },
+        { tag: '_UID', count: 2 },
         { tag: 'ASSO', count: 1 },
         { tag: 'OBJE', count: 1 },
         { tag: 'REPO', count: 1 },
@@ -117,9 +118,9 @@ describe('the import report', () => {
       unusedSharedNotes: 0,
       restrictedRecords: 0,
       droppedChangeStamps: 0,
+      // Augustin's UID became his ID (#194).
       keptRaw: [
         { tag: 'REPO', count: 1 },
-        { tag: 'UID', count: 1 },
         { tag: '_HOBBY', count: 1 },
       ],
       warnings: [],
@@ -136,7 +137,7 @@ describe('formatImportReport', () => {
     expect(text).toMatch(/Sources\s+3/)
     expect(text).toMatch(/Citations\s+4/)
     expect(text).toMatch(/Notes\s+4/)
-    expect(text).toMatch(/_UID\s+3/)
+    expect(text).toMatch(/_UID\s+2/)
     expect(text).toMatch(/text-only-citation\s+1\s+line 286/)
     expect(text).toContain('a citation with text instead of a source, which became a new source')
   })

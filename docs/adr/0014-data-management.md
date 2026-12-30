@@ -33,10 +33,10 @@ The owner agreed these points while planning (#192):
 
 ### Permanent record IDs (#194)
 
-- **Export writes `_UID`** on each person, family and source: the record's UUID as 32 upper-case hex digits without hyphens, the form many programs use. Gramps keeps a `_UID` it reads and writes it back.
-- **Import reads `_UID`**, and GEDCOM 7's `UID`. It accepts 32 hex digits, 36 (the last 4 being a checksum that some programs add, which is ignored), or a hyphenated UUID. When the value is a valid UUID and no other record in the file or tree uses it, it becomes the record's ID. So a downloaded file imported into an empty tree gives its records their original IDs.
-- **Any other `_UID`** is kept raw, as unmapped GEDCOM is now (ADR 0008), and written back on export. Matching (below) still compares it.
-- A repeated or malformed `_UID` is a problem in the import report, with its line number. That record gets a new ID.
+- **Export writes `_UID`** on each person, family and source, as the record's last line: the record's UUID as 32 upper-case hex digits without hyphens, the form many programs use. Gramps 6 keeps a person's or family's `_UID` and writes it back, but ignores one on a source, so sources that go through Gramps come back with new IDs and are matched on their title and author instead (checked in #194 with the synthetic sample).
+- **Import reads `_UID`**, and GEDCOM 7's `UID`, directly on a person, family or source. It accepts 32 hex digits, 36 (the last 4 being a checksum that some programs add, which is ignored), or a hyphenated UUID, optionally in braces. When the value is a valid UUID and no other record in the file or tree uses it, it becomes the record's ID. So a downloaded file imported into an empty tree gives its records their original IDs.
+- **Any other `_UID`**, such as 128 bits that aren't a valid UUID, is kept raw, as unmapped GEDCOM is now (ADR 0008), and written back on export before the record's own. Matching (below) still compares it. When a record has several UUIDs, the first becomes its ID and the rest stay raw.
+- A repeated or malformed `_UID` stays raw with a warning in the import report (`repeated-uid`, `malformed-uid`), with its line number; the warnings list is where the report explains record-level issues. A record whose `_UID` repeats an earlier record's gets a new ID.
 
 ### History
 

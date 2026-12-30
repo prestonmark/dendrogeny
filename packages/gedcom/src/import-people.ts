@@ -107,7 +107,9 @@ function readPerson(record: GedcomNode, id: string, context: Context): [Person, 
     const attributeType = ATTRIBUTES[node.tag]
     const customAttribute = CUSTOM_ATTRIBUTES[node.tag]
 
-    if (node.tag === 'NAME') {
+    if (context.uidLines.has(node)) {
+      continue // It's the person's ID (#194).
+    } else if (node.tag === 'NAME') {
       const name = readName(node, context)
       if (name) person.names.push(name)
     } else if (node.tag === 'SEX') {
@@ -378,7 +380,9 @@ function readFamily(record: GedcomNode, id: string, context: Context): FamilyDra
   for (const node of record.children) {
     const eventType = FAMILY_EVENTS[node.tag]
     const customEvent = FAMILY_CUSTOM_EVENTS[node.tag]
-    if (node.tag === 'HUSB' || node.tag === 'WIFE') {
+    if (context.uidLines.has(node)) {
+      continue // It's the family's ID (#194).
+    } else if (node.tag === 'HUSB' || node.tag === 'WIFE') {
       const personId = resolve(node, 'INDI', context)?.id
       if (personId === undefined) continue
       draft.mentioned.add(personId)

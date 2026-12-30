@@ -204,6 +204,7 @@ export function readSource(record: GedcomNode, id: string, context: Context): So
   const raw: RawGedcom[] = []
 
   for (const child of record.children) {
+    if (context.uidLines.has(child)) continue // It's the source's ID (#194).
     const field = SOURCE_FIELDS[child.tag]
     if (field) {
       const [key, limit] = field

@@ -22,6 +22,8 @@ export const IMPORT_WARNING_CODES = [
   'untitled-source',
   'text-only-citation',
   'dropped-structure',
+  'malformed-uid',
+  'repeated-uid',
 ] as const
 
 export type ImportWarningCode = (typeof IMPORT_WARNING_CODES)[number]
@@ -67,6 +69,8 @@ export interface Context {
   sharedNotes: Map<string, SharedNote>
   /** Sources made from citations that have text instead of a pointer. */
   createdSources: Source[]
+  /** `_UID` and `UID` lines that gave their record its ID, so they aren't kept raw (#194). */
+  uidLines: Set<GedcomNode>
 }
 
 export function newContext(options: ImportOptions): Context {
@@ -78,6 +82,7 @@ export function newContext(options: ImportOptions): Context {
     targets: new Map(),
     sharedNotes: new Map(),
     createdSources: [],
+    uidLines: new Set(),
   }
 }
 

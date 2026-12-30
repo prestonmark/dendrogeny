@@ -103,6 +103,18 @@ describe('exporting', () => {
     expect(again.report.problems).toEqual([])
   })
 
+  it('gives every record the same ID when the download is imported again (#194)', async () => {
+    const { world } = await sampleWorld()
+    const { file } = await exported(world)
+    const again = reimport(file.bytes)
+
+    const ids = async (type: 'person' | 'family' | 'source') =>
+      (await records.list(world.tree.treeId, type)).map((record) => record.id).sort()
+    expect(again.people.map((person) => person.id).sort()).toEqual(await ids('person'))
+    expect(again.families.map((family) => family.id).sort()).toEqual(await ids('family'))
+    expect(again.sources.map((source) => source.id).sort()).toEqual(await ids('source'))
+  })
+
   it('writes records in the order of their GEDCOM IDs, as the file had them', async () => {
     const { world } = await sampleWorld()
     const { file } = await exported(world)

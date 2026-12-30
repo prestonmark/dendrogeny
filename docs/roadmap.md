@@ -147,7 +147,7 @@ Done when every member can download the tree, the app records who changed what a
 
 - [x] Data management, ADR 0014 (#192)
 - [x] Download the tree for every member (#193)
-- [ ] Permanent record IDs in GEDCOM files (#194)
+- [x] Permanent record IDs in GEDCOM files (#194)
 - [ ] Record who changed what, and when (#195)
 - [ ] Keep the old and new copy of each changed record (#196)
 - [ ] History pages: recent changes and a person's history (#197)

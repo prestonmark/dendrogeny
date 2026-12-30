@@ -11,7 +11,7 @@ The app imports GEDCOM, lets owners and editors change the tree, and exports GED
 
 The records are Zod schemas in `packages/domain` (`records.ts`), shared by the web app, the API and import.
 
-- **Records:** people, families and sources, each with a UUID, a version number for optimistic locking, and the GEDCOM ID it was imported with (`gedcomId`, such as `I23`) so import reports can refer to records without naming anyone. Export reuses that ID where it's still unique.
+- **Records:** people, families and sources, each with a UUID, a version number for optimistic locking, and the GEDCOM ID it was imported with (`gedcomId`, such as `I23`) so import reports can refer to records without naming anyone. Export reuses that ID where it's still unique. Since #194, export also writes each record's UUID as `_UID`, and import makes a valid `_UID` the record's ID, so a downloaded file keeps its IDs when imported again (ADR 0014).
 - **People** have a sex (male, female, other or unknown), names, events, attributes, notes and citations. A person may have no names, when none was recorded. Each name needs at least a given name, surname or nickname. The first name is the primary one.
 - **Families have at most two partners, of any sex.** GEDCOM and Gramps allow only two, so a larger union couldn't be exported faithfully; other unions are separate families. A family may have one partner or none, when parents are unknown.
 - **Children have a relationship to each partner:** birth, adopted, step, foster, other or unknown. A missing entry means birth, as in GEDCOM. This covers a child adopted by a step-parent but born to the other partner.

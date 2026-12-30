@@ -21,7 +21,8 @@ describe('sources', () => {
       '1 REPO @R1@',
       '2 CALN MR/1/4',
       '1 NOTE Rebound in 1850.',
-      '1 _UID 1234',
+      // Another program's ID, which isn't a UUID, is kept raw (#194).
+      '1 _UID 0A9B8C7D6E5F40312A3B4C5D6E7F8091',
       '1 CHAN',
       '2 DATE 1 JAN 2020',
       '0 @R1@ REPO',
@@ -39,7 +40,7 @@ describe('sources', () => {
         text: 'Baptisms are in Latin until 1733.\nBurials are in a separate book.',
         repository: { gedcomId: 'R1', name: 'Quarrel County Record Office', callNumber: 'MR/1/4' },
         notes: ['Rebound in 1850.'],
-        raw: [{ tag: '_UID', value: '1234', children: [] }],
+        raw: [{ tag: '_UID', value: '0A9B8C7D6E5F40312A3B4C5D6E7F8091', children: [] }],
         version: 1,
       },
     ])
