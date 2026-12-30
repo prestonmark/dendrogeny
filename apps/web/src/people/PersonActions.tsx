@@ -30,8 +30,9 @@ type FocusTarget = 'status' | 'more'
 
 /**
  * A short row of Show in tree, How are we related? and, for editors and owners, Edit, then a
- * More menu (#176) holding This is me or This isn't me, for the owner Make home person, and
- * for editors and owners Family links and, set apart at the end, Delete. "This is you" and
+ * More menu (#176) holding This is me or This isn't me, for the owner Make home person, for
+ * editors and owners Family links, for everyone History (#214) and, set apart at the end for
+ * editors and owners, Delete. "This is you" and
  * "This is the tree's home person" show under the name; saying who you are can be undone at
  * once, back to whoever you said before.
  */
@@ -218,6 +219,16 @@ export function PersonActions({ personId }: { personId: string }) {
                   </Link>
                 </li>
               )}
+              <li>
+                <Link
+                  to="/trees/$treeId/people/$personId/history"
+                  params={{ treeId, personId }}
+                  onClick={close}
+                  className={MENU_ITEM}
+                >
+                  History
+                </Link>
+              </li>
               {canEdit && (
                 <li data-apart className="mt-1.5 border-t border-line pt-1.5">
                   <button

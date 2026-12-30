@@ -60,6 +60,7 @@ describe('memberWords', () => {
     [{ kind: 'member', email: 'ivy@example.com' }, 'ivy@example.com'],
     [{ kind: 'member' }, 'a member'],
     [{ kind: 'former' }, 'a former member'],
+    [{ kind: 'admin' }, 'the site admin'],
   ] as const)('shows %j as %s within a sentence', (member, words) => {
     expect(memberWords(member)).toBe(words)
   })

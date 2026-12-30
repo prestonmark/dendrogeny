@@ -124,7 +124,7 @@ Display names were seen only by their owner (ADR 0012). Now the members of a tre
 - **The web app names people** from the graph it already has. For people no longer in the tree, the API adds the name from the latest copy.
 - **Differences between two copies** are pure functions in `packages/domain`, field by field: names, events, attributes, notes, citations, partners, children and each child's relationship to each parent. List items pair first when identical, then by a key: an event or attribute by its type, a citation by its source, a child by the person; names and notes by position. The `raw` GEDCOM fields don't count.
 - **Recent changes** is linked from the Tree menu (#197). Each entry says who, what and when, and opens an entry page that lists, record by record, what changed in plain words. While the history function is still saving an edit's copies, the entry page checks again every 2 seconds for up to 2 minutes.
-- Each person's **History** is in the person page's More menu, and a deleted person's history has its own page (#214).
+- Each person's **History** is in the person page's More menu, for every member (#214). It lists their changes newest first, each with what changed in their fields and a link to the whole change. A deleted person keeps the page, reached from the change that deleted them and named as the latest copy has them. A record's history lists only changes whose copies were saved, so while the person's current version is newer than the latest listed, the page checks again every 2 seconds for up to 2 minutes, then says the latest change isn't in the history yet.
 
 #### Undo and restore (#198)
 

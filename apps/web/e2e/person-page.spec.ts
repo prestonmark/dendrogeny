@@ -95,6 +95,7 @@ test("an owner's actions fit two lines on a phone, with the rest under More (#17
         'This is me',
         'Make home person',
         'Family links',
+        'History',
         'Delete',
       ])
       const box = await list.boundingBox()
@@ -122,6 +123,7 @@ test("an owner's actions fit two lines on a phone, with the rest under More (#17
     await expect((await openMore(page)).getByRole('listitem')).toHaveText([
       'This is me',
       'Family links',
+      'History',
       'Delete',
     ])
   })

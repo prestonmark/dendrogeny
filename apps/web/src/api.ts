@@ -12,6 +12,7 @@ import {
   familySchema,
   historyEntryDetailSchema,
   historyPageSchema,
+  recordHistoryPageSchema,
   memberListSchema,
   memberSchema,
   displayNameSchema,
@@ -37,6 +38,7 @@ import {
   type Family,
   type HistoryEntryDetail,
   type HistoryPage,
+  type RecordHistoryPage,
   type ImportJob,
   type ImportUpload,
   type InvitationRequest,
@@ -88,7 +90,6 @@ export interface Api {
   /** Starts clearing the tree, confirmed with its exact name. */
   startClear(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
   fetchClear(accessToken: string, treeId: string, clearId: string): Promise<ClearJob>
-  /** One full record, with notes, citations and raw GEDCOM. */
   /** One page of the tree's history, newest first; the next with the cursor it gave (#197). */
   fetchHistory(accessToken: string, treeId: string, cursor?: string): Promise<HistoryPage>
   /** One entry, with each record's copies. */
@@ -97,6 +98,14 @@ export interface Api {
     treeId: string,
     entryId: string,
   ): Promise<HistoryEntryDetail>
+  /** One page of a person's changes, newest first, each with their copies (#214). */
+  fetchPersonHistory(
+    accessToken: string,
+    treeId: string,
+    personId: string,
+    cursor?: string,
+  ): Promise<RecordHistoryPage>
+  /** One full record, with notes, citations and raw GEDCOM. */
   fetchPerson(accessToken: string, treeId: string, personId: string): Promise<Person>
   fetchFamily(accessToken: string, treeId: string, familyId: string): Promise<Family>
   fetchSource(accessToken: string, treeId: string, sourceId: string): Promise<Source>
@@ -298,6 +307,13 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         treePath(treeId, `history/${encodeURIComponent(entryId)}`),
         accessToken,
         historyEntryDetailSchema,
+      ),
+
+    fetchPersonHistory: (accessToken, treeId, personId, cursor) =>
+      call(
+        pagePath(treePath(treeId, `people/${encodeURIComponent(personId)}/history`), cursor),
+        accessToken,
+        recordHistoryPageSchema,
       ),
 
     fetchPerson: (accessToken, treeId, personId) =>

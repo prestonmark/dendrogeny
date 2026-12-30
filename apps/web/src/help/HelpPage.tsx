@@ -132,6 +132,11 @@ export function HelpPage() {
           changed, field by field.
         </p>
         <p>
+          To see every change to one person, open their page and choose More, then History. A person
+          who has been deleted keeps their history: open the change that deleted them, then their
+          name.
+        </p>
+        <p>
           Everyone in the tree can see its history, including the name you chose for yourself.
           It&apos;s kept for as long as the tree is, even after the tree is cleared.
         </p>

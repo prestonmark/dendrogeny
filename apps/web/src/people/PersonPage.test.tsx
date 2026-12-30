@@ -450,12 +450,12 @@ describe('the person page', () => {
         .getAllByRole('listitem')
         .map((item) => item.textContent)
 
-    it('gives a viewer Show in tree, How are we related? and More, with This is me in More', async () => {
+    it('gives a viewer Show in tree, How are we related? and More, with This is me and History in More', async () => {
       renderPerson(HAZEL)
       await heading('Hazel Brightwater')
       expect(row()).toEqual(['Show in tree', 'How are we related?', 'More'])
       expect(more().getAttribute('aria-expanded')).toBe('false')
-      expect(itemsOf(await openMore())).toEqual(['This is me'])
+      expect(itemsOf(await openMore())).toEqual(['This is me', 'History'])
     })
 
     it('gives an editor Edit in the row, and Family links and Delete in More', async () => {
@@ -464,7 +464,7 @@ describe('the person page', () => {
       expect(row()).toEqual(['Show in tree', 'How are we related?', 'Edit', 'More'])
       expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe(EDIT_PAGE)
       const list = await openMore()
-      expect(itemsOf(list)).toEqual(['This is me', 'Family links', 'Delete'])
+      expect(itemsOf(list)).toEqual(['This is me', 'Family links', 'History', 'Delete'])
       expect(within(list).getByRole('link', { name: 'Family links' }).getAttribute('href')).toBe(
         LINKS_PAGE,
       )
@@ -475,8 +475,24 @@ describe('the person page', () => {
       await heading('Hazel Brightwater')
       expect(row()).toEqual(['Show in tree', 'How are we related?', 'Edit', 'More'])
       const list = await openMore()
-      expect(itemsOf(list)).toEqual(['This is me', 'Make home person', 'Family links', 'Delete'])
+      expect(itemsOf(list)).toEqual([
+        'This is me',
+        'Make home person',
+        'Family links',
+        'History',
+        'Delete',
+      ])
       expect(within(list).getAllByRole('listitem').at(-1)?.hasAttribute('data-apart')).toBe(true)
+    })
+
+    it("opens the person's history from More (#214)", async () => {
+      renderPerson(HAZEL)
+      await heading('Hazel Brightwater')
+      expect(
+        within(await openMore())
+          .getByRole('link', { name: 'History' })
+          .getAttribute('href'),
+      ).toBe(`/trees/${TREE}/people/${HAZEL}/history`)
     })
 
     it('shows the person in the tree', async () => {
@@ -527,7 +543,7 @@ describe('the person page', () => {
         expect(screen.queryByText('This is you.')).toBeNull()
       })
       expect(document.activeElement).toBe(more())
-      expect(itemsOf(await openMore())).toEqual(['This is me'])
+      expect(itemsOf(await openMore())).toEqual(['This is me', 'History'])
     })
 
     it('undoes to no one when you had not said who you are', async () => {
@@ -554,7 +570,7 @@ describe('the person page', () => {
       })
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
       expect(document.activeElement).toBe(more())
-      expect(itemsOf(await openMore())).toEqual(['This is me'])
+      expect(itemsOf(await openMore())).toEqual(['This is me', 'History'])
     })
 
     it('explains when the tree is busy', async () => {

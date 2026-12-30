@@ -702,6 +702,37 @@ describe('the history (#197)', () => {
     expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/history/${ENTRY}`)
   })
 
+  it("lists a page of a person's changes, and the next page with the cursor it gave (#214)", async () => {
+    const PERSON = '33333333-3333-4333-8333-333333333331'
+    const change = {
+      entry: {
+        entryId: ENTRY,
+        at: '2026-12-30T10:00:00.000Z',
+        kind: 'edit',
+        by: { kind: 'member', you: true },
+        treeVersion: 3,
+        records: [{ type: 'person', id: PERSON, action: 'delete', version: 2 }],
+      },
+      before: { id: PERSON, sex: 'unknown', names: [], version: 2 },
+    }
+    const fetchFn = fakeFetch(
+      Response.json({ changes: [change], nextCursor: 'next+page/1=' }),
+      Response.json({ changes: [] }),
+    )
+    const api = createApi(fetchFn)
+    expect(await api.fetchPersonHistory('token-1', TREE, PERSON)).toEqual({
+      changes: [change],
+      nextCursor: 'next+page/1=',
+    })
+    expect(await api.fetchPersonHistory('token-1', TREE, PERSON, 'next+page/1=')).toEqual({
+      changes: [],
+    })
+    expect(requestOf(fetchFn, 0).url).toBe(`/api/trees/${TREE}/people/${PERSON}/history`)
+    expect(requestOf(fetchFn, 1).url).toBe(
+      `/api/trees/${TREE}/people/${PERSON}/history?cursor=next%2Bpage%2F1%3D`,
+    )
+  })
+
   it('refuses an answer that is not an entry', async () => {
     const fetchFn = fakeFetch(Response.json({ ...entry, kind: 'something_else', copies: [] }))
     await expect(createApi(fetchFn).fetchHistoryEntry('token-1', TREE, ENTRY)).rejects.toThrow()

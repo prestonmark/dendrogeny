@@ -136,7 +136,7 @@ describe('a change to records', () => {
     ])
   })
 
-  it('shows a person deleted since by their name at the time, marked as deleted, without a link', async () => {
+  it('shows a person deleted since by their name at the time, marked as deleted, linked to their history', async () => {
     const gone: Person = {
       id: GONE,
       sex: 'male',
@@ -153,7 +153,9 @@ describe('a change to records', () => {
       ),
     )
     const section = await screen.findByRole('region', { name: 'Bram Larkspur (deleted)' })
-    expect(within(section).queryByRole('link')).toBeNull()
+    expect(
+      within(section).getByRole('link', { name: 'Bram Larkspur (deleted)' }).getAttribute('href'),
+    ).toBe(`/trees/${TREE}/people/${GONE}/history`)
     expect(linesUnder('Bram Larkspur (deleted)')).toEqual([
       'Removed sex male',
       'Removed the name Bram Larkspur',
@@ -213,7 +215,7 @@ describe('a change to records', () => {
     ])
   })
 
-  it('says when no details were kept, or are too large to show', async () => {
+  it("says when no details were kept, or are too large to show, pointing to a person's history", async () => {
     renderApp(
       PAGE,
       entryApi(
@@ -230,7 +232,12 @@ describe('a change to records', () => {
       ),
     )
     const shown = await screen.findByRole('region', { name: 'Ivy Larkspur' })
-    expect(within(shown).getByText('This change is too large to show here.')).toBeDefined()
+    expect(within(shown).getByText(/This change is too large to show here./).textContent).toBe(
+      "This change is too large to show here. It's in their history.",
+    )
+    expect(within(shown).getByRole('link', { name: 'their history' }).getAttribute('href')).toBe(
+      `/trees/${TREE}/people/${PARENT_A}/history`,
+    )
     const gone = screen.getByRole('region', { name: 'A person no longer in the tree' })
     expect(within(gone).getByText('No details of this change were kept.')).toBeDefined()
   })
