@@ -91,7 +91,7 @@ To check that the table can be restored from point-in-time recovery, comparing c
 pnpm restore-test --env dev [--time <ISO time>] [--keep]
 ```
 
-It prints counts only. [docs/runbooks/restore.md](docs/runbooks/restore.md) explains it, and how to restore for real.
+It prints counts only. [docs/runbooks/restore.md](docs/runbooks/restore.md) explains it, and how to restore for real, including putting photos and documents back with `pnpm restore-files`.
 
 ## Family data stays out of this repository
 

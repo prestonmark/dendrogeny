@@ -1,20 +1,34 @@
 import {
   BatchGetCommand,
+  BatchWriteCommand,
   PutCommand,
   QueryCommand,
   UpdateCommand,
   type BatchGetCommandOutput,
+  type BatchWriteCommandOutput,
   type DynamoDBDocumentClient,
   type QueryCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { checkedFileSchema } from '@dendrogeny/domain'
 import { z } from 'zod'
+import { BatchWriteIncompleteError, DeadlineReachedError } from '../records/repository.ts'
 import { FILE_PREFIX, UNUSED_FILE_SECONDS } from './files.ts'
-import type { FileRepository } from './repository.ts'
+import type { FileInUse, FileRepository } from './repository.ts'
 
 /** How many items one BatchGetItem request reads. */
 const BATCH_GET_LIMIT = 100
 
+/** DynamoDB's limit on requests in one batch write, and tries at one it leaves unprocessed. */
+const BATCH_WRITE_LIMIT = 25
+const MAX_BATCH_ATTEMPTS = 10
+
+const backoff = (attempt: number) =>
+  new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * 2 ** attempt))
+
+const isConditionFailure = (error: unknown) =>
+  error instanceof Error && error.name === 'ConditionalCheckFailedException'
+
+const inUseSchema = checkedFileSchema.extend({ total: z.number() })
 const totalSchema = z.object({ total: z.number().optional() })
 
 const seconds = (at: Date) => Math.floor(at.getTime() / 1000)
@@ -26,14 +40,34 @@ const isGone = (item: Record<string, unknown>, at: Date) =>
 export function createDynamoFileRepository({
   client,
   tableName,
+  now = () => new Date(),
 }: {
   client: DynamoDBDocumentClient
   tableName: string
+  now?: () => Date
 }): FileRepository {
   const keyOf = (treeId: string, fileId: string) => ({
     PK: `TREE#${treeId}`,
     SK: `${FILE_PREFIX}${fileId}`,
   })
+
+  /** The item of every file in the tree. They're small, so it reads them whole. */
+  async function* itemsOf(treeId: string): AsyncGenerator<Record<string, unknown>> {
+    let start: Record<string, unknown> | undefined
+    do {
+      const result: QueryCommandOutput = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':pk': `TREE#${treeId}`, ':prefix': FILE_PREFIX },
+          ConsistentRead: true,
+          ...(start && { ExclusiveStartKey: start }),
+        }),
+      )
+      yield* result.Items ?? []
+      start = result.LastEvaluatedKey
+    } while (start)
+  }
 
   return {
     async getMany(treeId, fileIds, at) {
@@ -61,24 +95,9 @@ export function createDynamoFileRepository({
 
     async totalBytes(treeId, at) {
       let total = 0
-      let start: Record<string, unknown> | undefined
-      do {
-        const result: QueryCommandOutput = await client.send(
-          new QueryCommand({
-            TableName: tableName,
-            KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-            ProjectionExpression: '#total, #ttl',
-            ExpressionAttributeNames: { '#total': 'total', '#ttl': 'ttl' },
-            ExpressionAttributeValues: { ':pk': `TREE#${treeId}`, ':prefix': FILE_PREFIX },
-            ConsistentRead: true,
-            ...(start && { ExclusiveStartKey: start }),
-          }),
-        )
-        for (const item of result.Items ?? []) {
-          if (!isGone(item, at)) total += totalSchema.parse(item).total ?? 0
-        }
-        start = result.LastEvaluatedKey
-      } while (start)
+      for await (const item of itemsOf(treeId)) {
+        if (!isGone(item, at)) total += totalSchema.parse(item).total ?? 0
+      }
       return total
     },
 
@@ -100,23 +119,60 @@ export function createDynamoFileRepository({
         )
         return true
       } catch (error) {
-        if (error instanceof Error && error.name === 'ConditionalCheckFailedException') return false
+        if (isConditionFailure(error)) return false
         throw error
       }
     },
 
     async finish(treeId, { fileId, format, size }) {
-      await client.send(
-        new UpdateCommand({
-          TableName: tableName,
-          Key: keyOf(treeId, fileId),
-          UpdateExpression: 'SET #format = :format, #size = :size',
-          // Only a file reserved first, so that every item has its total and its time.
-          ConditionExpression: 'attribute_exists(#ttl)',
-          ExpressionAttributeNames: { '#format': 'format', '#size': 'size', '#ttl': 'ttl' },
-          ExpressionAttributeValues: { ':format': format, ':size': size },
-        }),
-      )
+      try {
+        await client.send(
+          new UpdateCommand({
+            TableName: tableName,
+            Key: keyOf(treeId, fileId),
+            UpdateExpression: 'SET #format = :format, #size = :size',
+            // Only a file reserved first, so that every item has its total and its time.
+            ConditionExpression: 'attribute_exists(#ttl)',
+            ExpressionAttributeNames: { '#format': 'format', '#size': 'size', '#ttl': 'ttl' },
+            ExpressionAttributeValues: { ':format': format, ':size': size },
+          }),
+        )
+        return true
+      } catch (error) {
+        if (isConditionFailure(error)) return false
+        throw error
+      }
+    },
+
+    async listInUse(treeId) {
+      const found: FileInUse[] = []
+      for await (const item of itemsOf(treeId)) {
+        if (item.ttl === undefined) found.push(inUseSchema.parse(item))
+      }
+      return found
+    },
+
+    async putInUse(treeId, files, { stopAt }) {
+      for (let start = 0; start < files.length; start += BATCH_WRITE_LIMIT) {
+        if (now().getTime() >= stopAt.getTime()) {
+          throw new DeadlineReachedError('Stopped at the stop time')
+        }
+        let pending: Record<string, unknown>[] = files
+          .slice(start, start + BATCH_WRITE_LIMIT)
+          .map((file) => ({ PutRequest: { Item: { ...keyOf(treeId, file.fileId), ...file } } }))
+        for (let attempt = 1; pending.length > 0; attempt += 1) {
+          if (attempt > MAX_BATCH_ATTEMPTS) {
+            throw new BatchWriteIncompleteError(
+              `Batch write left ${String(pending.length)} file(s) unprocessed`,
+            )
+          }
+          if (attempt > 1) await backoff(attempt - 1)
+          const result: BatchWriteCommandOutput = await client.send(
+            new BatchWriteCommand({ RequestItems: { [tableName]: pending } }),
+          )
+          pending = result.UnprocessedItems?.[tableName] ?? []
+        }
+      }
     },
   }
 }

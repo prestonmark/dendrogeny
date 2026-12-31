@@ -3,18 +3,19 @@ import type { GenealogicalDate } from './dates.ts'
 import { placeOf, samePlace, spanOf, type Span } from './duplicates.ts'
 import { wordsOf } from './folding.ts'
 import type { GraphFamily } from './graph.ts'
-import type {
-  Attribute,
-  Citation,
-  Family,
-  FamilyChild,
-  FamilyEvent,
-  Name,
-  Person,
-  PersonEvent,
-  Place,
-  RawGedcom,
-  Source,
+import {
+  MAX_MEDIA_PER_RECORD,
+  type Attribute,
+  type Citation,
+  type Family,
+  type FamilyChild,
+  type FamilyEvent,
+  type Name,
+  type Person,
+  type PersonEvent,
+  type Place,
+  type RawGedcom,
+  type Source,
 } from './records.ts'
 import { isDescendant } from './relative-links.ts'
 
@@ -167,6 +168,12 @@ interface Annotated {
   raw?: RawGedcom[] | undefined
 }
 
+/** The photos and documents of both, for those the other adds to. */
+function mediaOf(own: { media?: string[] | undefined }, theirs: { media?: string[] | undefined }) {
+  const media = newItems(own.media, theirs.media)
+  return media.length > 0 && { media: [...(own.media ?? []), ...media] }
+}
+
 /** Notes, citations and raw GEDCOM together, for those the other adds to. */
 function annotationsOf(own: Annotated, theirs: Annotated) {
   const [notes, citations, raw] = [
@@ -298,6 +305,7 @@ export function joinPeople(kept: Person, merged: Person, choices: MergeChoices =
     names: joinLists(kept.names, merged.names, isSameName, joinNames),
     ...(events.length > 0 && { events }),
     ...(attributes.length > 0 && { attributes }),
+    ...mediaOf(kept, merged),
     ...annotationsOf(kept, merged),
   }
 }
@@ -310,6 +318,7 @@ export function mergeSources(kept: Source, merged: Source): Source {
   return {
     ...merged,
     ...kept,
+    ...mediaOf(kept, merged),
     ...annotationsOf(kept, merged),
     // Its GEDCOM ID belongs to the file it came from.
     gedcomId,
@@ -337,6 +346,7 @@ export function mergeFamilies(kept: Family, merged: Family): Family {
     partners: [...new Set([...kept.partners, ...merged.partners])],
     children: joinLists(kept.children, merged.children, isSameChild, joinChildren),
     ...(events.length > 0 && { events }),
+    ...mediaOf(kept, merged),
     ...annotationsOf(kept, merged),
   }
 }
@@ -383,6 +393,10 @@ function isPartOf(a: Family, b: Family): boolean {
   )
 }
 
+/** Whether a record would have more photos and documents than one can hold (ADR 0015). */
+const holdsTooMany = ({ media = [] }: { media?: string[] | undefined }) =>
+  media.length > MAX_MEDIA_PER_RECORD
+
 const hasPerson = ({ partners, children }: GraphFamily, id: string) =>
   partners.includes(id) || children.some(({ personId }) => personId === id)
 
@@ -408,7 +422,8 @@ export function mergeProblem(
 }
 
 export type Merge =
-  { ok: true; request: ChangesRequest } | { ok: false; reason: MergeProblem | 'too_many' }
+  | { ok: true; request: ChangesRequest }
+  | { ok: false; reason: MergeProblem | 'too_many' | 'too_many_photos' }
 
 /**
  * The changes that merge one person into another, as one request. `families` holds at least
@@ -448,6 +463,9 @@ export function mergeRequest({
   }
 
   const { version, ...person } = mergePeople(kept, merged, choices)
+  if ([person, ...own.map(({ after }) => after)].some(holdsTooMany)) {
+    return { ok: false, reason: 'too_many_photos' }
+  }
   const changes: Change[] = [
     { action: 'update', type: 'person', version, record: person },
     ...[...own, ...moved]

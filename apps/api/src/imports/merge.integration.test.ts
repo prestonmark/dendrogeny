@@ -795,7 +795,10 @@ describe('the history of a merged import', () => {
         },
       ])
 
-      await handleStreamEvent(history, { Records: await stream.drain() })
+      await handleStreamEvent(
+        { copies: history, files: { deleteFiles: () => Promise.resolve([]) } },
+        { Records: await stream.drain() },
+      )
       const personPath = `/api/trees/${world.tree.treeId}/people/${changed.id}/history`
       const page = recordHistoryPageSchema.parse(
         await (await callAs(own, world, 'viewer', personPath)).json(),

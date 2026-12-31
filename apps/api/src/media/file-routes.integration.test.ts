@@ -26,7 +26,7 @@ import { createLocalApp, LOCAL_MEDIA_BUCKET, type LocalTable } from '../local/ap
 import type { LocalBucketFiles } from '../local/bucket.ts'
 import { accessCases, type Caller } from '../testing/callers.ts'
 import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/dynamodb.ts'
-import { addFile, fileState, newPhoto } from '../testing/files.ts'
+import { addFile, expireFile, fileState, newPhoto } from '../testing/files.ts'
 
 // Uploading, checking and viewing files (ADR 0015, #235), through links to the local stand-in for
 // the media bucket, with each function's own role. Made-up pictures only (CLAUDE.md).
@@ -379,6 +379,24 @@ describe('POST /api/trees/:treeId/files/:fileId/check', () => {
     expect((await check(world, fileId)).status).toBe(200)
   })
 
+  it('keeps nothing usable when the tree is cleared while it is storing the file (#236)', async () => {
+    const world = await seedWorld(table)
+    const { treeId } = world.tree
+    const fileId = await uploaded(world)
+    // The clear deletes the file's item, and the history function whatever is stored by then.
+    const cleared = createLocalApp(
+      onKeeping('/small', () => expireFile(table, treeId, fileId)),
+      { mediaFiles },
+    )
+    const response = await check(world, fileId, 'editor', cleared)
+    expect((await errorOf(response, 409)).error).toBe('not_uploaded')
+
+    // An item again, so that what was stored since goes too, but nothing can use it.
+    expect(await fileState(table, treeId, fileId)).toMatchObject({ exists: true, days: 1 })
+    const { links } = await linksOf(await linksTo(world, [{ fileId, version: 'original' }]))
+    expect(links).toEqual([])
+  })
+
   it('logs IDs, sizes and formats only', async () => {
     const world = await seedWorld(table)
     const { treeId } = world.tree
@@ -414,15 +432,18 @@ describe('POST /api/trees/:treeId/files/:fileId/check', () => {
 })
 
 /** The table, with a bucket that fails to keep files whose key ends this way. */
-function failingOn(end: string): LocalTable {
+const failingOn = (end: string) => onKeeping(end, () => Promise.reject(new Error('Busy')))
+
+/** The table, with a bucket that does something before keeping files whose key ends this way. */
+function onKeeping(end: string, act: () => Promise<void>): LocalTable {
   return {
     ...table,
     s3AsRole: (client, role): S3Client => {
       const allowed = table.s3AsRole(client, role)
-      const send = (command: Parameters<S3Client['send']>[0]) =>
-        command instanceof PutObjectCommand && command.input.Key?.endsWith(end)
-          ? Promise.reject(new Error('The bucket is busy'))
-          : allowed.send(command)
+      const send = async (command: Parameters<S3Client['send']>[0]) => {
+        if (command instanceof PutObjectCommand && command.input.Key?.endsWith(end)) await act()
+        return allowed.send(command)
+      }
       return new Proxy(allowed, {
         get: (target, key, receiver): unknown =>
           key === 'send' ? send : Reflect.get(target, key, receiver),

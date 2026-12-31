@@ -125,10 +125,11 @@ export function createLocalApp(
   })
   const apiBucket = bucketFor('api')
   const mediaClient = localBucketClient(s3, mediaFiles)
-  const mediaBucket = {
-    client: table.s3AsRole?.(mediaClient, 'api') ?? mediaClient,
+  const mediaBucketFor = (role: LocalRole) => ({
+    client: table.s3AsRole?.(mediaClient, role) ?? mediaClient,
     bucket: LOCAL_MEDIA_BUCKET,
-  }
+  })
+  const mediaBucket = mediaBucketFor('api')
   const importFiles = createS3ImportFileStore(bucketFor('import'))
   const { client, tableName } = table.asRole?.('api') ?? table
   const records = createDynamoRecordRepository({ client, tableName })
@@ -150,8 +151,13 @@ export function createLocalApp(
     clones: createDynamoCloneRepository(importTable),
     distinct: createDynamoDistinctRepository(importTable),
   }
+  const cloning = {
+    ...importing,
+    files: createDynamoFileRepository(importTable),
+    storage: createS3MediaStorage(mediaBucketFor('import')),
+  }
   const cloneInRequest = async (request: CloneRequest) => {
-    await runClone(importing, request)
+    await runClone(cloning, request)
   }
   const runInRequest = async (request: ClearRequest) => {
     await runClear(clearing, request)

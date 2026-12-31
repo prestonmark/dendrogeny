@@ -1,6 +1,7 @@
 # The history function (ADR 0014, #196): reads the main table's stream and saves each changed
 # person, family, source, photo and document as it was before and after, under the history entry
-# that changed it. Its own role carries the environment's permissions boundary.
+# that changed it. It also deletes a photo's or document's files once its file item goes (ADR 0015).
+# Its own role carries the environment's permissions boundary.
 
 module "function" {
   source = "../function"
@@ -79,6 +80,15 @@ resource "aws_lambda_event_source_mapping" "stream" {
       pattern = jsonencode({
         eventName = ["REMOVE"]
         dynamodb  = { Keys = local.record_keys }
+      })
+    }
+
+    # A file whose item has gone, whatever deleted it: the table's own expiry, a clear or a
+    # tree's deletion (ADR 0015).
+    filter {
+      pattern = jsonencode({
+        eventName = ["REMOVE"]
+        dynamodb  = { Keys = { SK = { S = [{ prefix = "FILE#" }] } } }
       })
     }
   }

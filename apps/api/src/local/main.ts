@@ -4,6 +4,7 @@
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { createMemoryAccountDirectory } from '../accounts/memory.ts'
 import { createLocalApp, startLocalServer } from './app.ts'
+import type { LocalBucketFiles } from './bucket.ts'
 import { LocalConfigError, localDynamoClient, readLocalConfig } from './config.ts'
 import { LOCAL_ADMIN, LOCAL_EMAILS, seedLocalTree } from './seed.ts'
 import { runLocalHistory } from './stream.ts'
@@ -26,14 +27,15 @@ async function main(): Promise<void> {
   // local admin is in the admins group, so the admin can't turn them off or delete them.
   const accounts = createMemoryAccountDirectory(LOCAL_EMAILS)
   accounts.admins.add(LOCAL_ADMIN)
+  const mediaFiles: LocalBucketFiles = new Map()
   const server = await startLocalServer(
-    createLocalApp(table, { transfersUrl: config.transfersUrl, accounts }),
+    createLocalApp(table, { transfersUrl: config.transfersUrl, mediaFiles, accounts }),
     config.port,
   )
 
   // Saves history copies from the table's stream, as the history function does in AWS.
   try {
-    await runLocalHistory(table)
+    await runLocalHistory(table, mediaFiles)
   } catch {
     console.warn(
       `Table ${config.tableName} has no stream, so the history keeps no copies. Restart DynamoDB Local to make it again.`,

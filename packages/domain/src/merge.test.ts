@@ -9,9 +9,10 @@ import {
   mergePeople,
   mergeProblem,
   mergeRequest,
+  mergeSources,
   type MergeChoices,
 } from './merge.ts'
-import type { Family, Person, PersonEvent } from './records.ts'
+import { MAX_MEDIA_PER_RECORD, type Family, type Person, type PersonEvent } from './records.ts'
 
 // Merging two records of one person (ADR 0014, #201). Made-up people only.
 
@@ -27,6 +28,7 @@ const OTHER_UNION = id(102)
 const SINGLE = id(103)
 const REGISTER = id(201)
 const CENSUS = id(202)
+const [MILL, BRIDGE, WEDDING] = [id(301), id(302), id(303)]
 
 const kept = (facts: Facts = {}, rest: Partial<Person> = {}): Person => ({
   ...someone(KEPT, 'Ada /Fern/', facts),
@@ -342,6 +344,62 @@ describe('mergeFamilies', () => {
       events: [wedding('4 JUN 1872', 'Wexcombe'), wedding('1890')],
       notes: ['One.', 'Two.'],
       citations: [{ sourceId: REGISTER }],
+    })
+  })
+})
+
+// Photos and documents (ADR 0015, #236).
+describe('photos of two records', () => {
+  it('keeps both people’s, the kept person’s first and none twice', () => {
+    const person = merge(
+      kept({}, { media: [MILL, BRIDGE] }),
+      merged({}, { media: [BRIDGE, WEDDING] }),
+    )
+    expect(person.media).toEqual([MILL, BRIDGE, WEDDING])
+  })
+
+  it('takes the other’s when the kept person has none, and adds no empty list', () => {
+    expect(merge(kept(), merged({}, { media: [MILL] })).media).toEqual([MILL])
+    expect(merge(kept({}, { media: [MILL] }), merged()).media).toEqual([MILL])
+    expect(merge(kept(), merged())).not.toHaveProperty('media')
+  })
+
+  it('keeps both families’ and both sources’ too', () => {
+    const family = mergeFamilies(
+      { ...couple(UNION, [HUGH, ROSE]), media: [MILL] },
+      { ...couple(OTHER_UNION, [HUGH, ROSE]), media: [WEDDING, MILL] },
+    )
+    expect(family.media).toEqual([MILL, WEDDING])
+
+    const register = { id: REGISTER, title: 'Register', version: 1 }
+    const source = mergeSources(
+      { ...register, media: [MILL] },
+      { ...register, id: CENSUS, media: [BRIDGE] },
+    )
+    expect(source.media).toEqual([MILL, BRIDGE])
+  })
+
+  it('refuses a merge that would give a person, or a family joined, more than one can hold', () => {
+    const photos = (from: number, count: number) =>
+      Array.from({ length: count }, (_, n) => id(from + n))
+    const half = MAX_MEDIA_PER_RECORD / 2
+    const own = photos(1000, half)
+    const request = (theirs: string[]) =>
+      mergeRequest({
+        kept: kept({}, { media: own }),
+        merged: merged({}, { media: theirs }),
+        families: [],
+      })
+    expect(request(photos(2000, half)).ok).toBe(true)
+    expect(request(photos(2000, half + 1))).toEqual({ ok: false, reason: 'too_many_photos' })
+
+    const families = [
+      { ...couple(UNION, [KEPT, HUGH]), media: own },
+      { ...couple(OTHER_UNION, [MERGED, HUGH]), media: photos(2000, half + 1) },
+    ]
+    expect(mergeRequest({ kept: kept(), merged: merged(), families })).toEqual({
+      ok: false,
+      reason: 'too_many_photos',
     })
   })
 })

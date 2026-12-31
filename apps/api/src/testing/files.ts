@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { Media } from '@dendrogeny/domain'
-import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb'
+import { FILE_VERSIONS, type FileVersion, type Media } from '@dendrogeny/domain'
+import { DeleteCommand, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb'
 import type { LocalTable } from '../local/app.ts'
+import type { LocalBucketFiles } from '../local/bucket.ts'
 import type { Unversioned } from '../records/repository.ts'
 
 // Checked files, as `POST /files/:id/check` will leave them (ADR 0015, #235).
@@ -73,4 +74,38 @@ export async function fileState(
   if (!Item) return { exists: false }
   if (Item.ttl === undefined) return { exists: true }
   return { exists: true, days: Math.round((Number(Item.ttl) - nowSeconds()) / DAY_SECONDS) }
+}
+
+/** The key of one version of a kept file in the media bucket. */
+export const keptKey = (treeId: string, fileId: string, version: FileVersion) =>
+  `trees/${treeId}/${fileId}/${version}`
+
+/**
+ * A file as a check leaves it, item and stored versions, whose bytes are its own. It's kept for
+ * a day unless a change uses it.
+ */
+export async function storeFile(
+  table: LocalTable,
+  mediaFiles: LocalBucketFiles,
+  treeId: string,
+  file: Pick<Media, 'fileId' | 'format' | 'size'>,
+): Promise<void> {
+  await addFile(table, treeId, file)
+  const versions = file.format === 'pdf' ? (['original'] as const) : FILE_VERSIONS
+  for (const version of versions) {
+    const bytes = new TextEncoder().encode(`${file.fileId} ${version}`)
+    const contentType = file.format === 'pdf' ? 'application/pdf' : `image/${file.format}`
+    mediaFiles.set(keptKey(treeId, file.fileId, version), { bytes, contentType })
+  }
+}
+
+/** Which versions of a file are stored. */
+export const storedVersions = (mediaFiles: LocalBucketFiles, treeId: string, fileId: string) =>
+  FILE_VERSIONS.filter((version) => mediaFiles.has(keptKey(treeId, fileId, version)))
+
+/** Deletes the file's item, as the table does once its time is up. */
+export async function expireFile(table: LocalTable, treeId: string, fileId: string): Promise<void> {
+  await table.client.send(
+    new DeleteCommand({ TableName: table.tableName, Key: keyOf(treeId, fileId) }),
+  )
 }

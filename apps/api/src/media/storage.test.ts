@@ -1,4 +1,4 @@
-import { S3Client } from '@aws-sdk/client-s3'
+import { S3Client, type DeleteObjectsCommand } from '@aws-sdk/client-s3'
 import { describe, expect, it } from 'vitest'
 import { decodeUploadPolicy } from '../imports/uploads.ts'
 import { createS3MediaStorage } from './storage.ts'
@@ -41,5 +41,30 @@ describe('createS3MediaStorage', () => {
     )
     expect(url.searchParams.get('X-Amz-Expires')).toBe('900')
     expect(url.searchParams.get('response-cache-control')).toBe('no-store')
+  })
+
+  it('names the files it could not delete, to be tried again', async () => {
+    const at = (fileId: string, version: string) => `trees/${file.treeId}/${fileId}/${version}`
+    const other = '33333333-3333-7333-8333-333333333333'
+    const sent: unknown[] = []
+    const failing = createS3MediaStorage({
+      client: {
+        send: (command: DeleteObjectsCommand) => {
+          sent.push(...(command.input.Delete?.Objects ?? []).map(({ Key }) => Key))
+          return Promise.resolve({ Errors: [{ Key: at(other, 'small'), Code: 'InternalError' }] })
+        },
+      } as unknown as S3Client,
+      bucket: 'example-media',
+    })
+    const { treeId, fileId } = file
+    expect(
+      await failing.deleteFiles([
+        { treeId, fileId },
+        { treeId, fileId: other },
+      ]),
+    ).toEqual([{ treeId, fileId: other }])
+    expect(sent).toEqual(
+      [fileId, other].flatMap((id) => ['original', 'preview', 'small'].map((v) => at(id, v))),
+    )
   })
 })
