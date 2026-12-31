@@ -115,6 +115,7 @@ describe('deleting', () => {
     ],
     ['import_in_progress', 'An import is running. Wait for it to finish, then delete the tree.'],
     ['clear_in_progress', 'The tree is being cleared. Wait for it to finish, then delete it.'],
+    ['clone_in_progress', 'The tree is still being copied. Wait for it to finish, then delete it.'],
   ])('explains a refusal, %s', async (code, message) => {
     const { onDeleted } = setUp(
       fakeApi({ startDeletion: () => Promise.reject(new ApiError(409, 'refused', code)) }),

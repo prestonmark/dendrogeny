@@ -224,6 +224,15 @@ describe('the privacy policy', () => {
     ).toBeDefined()
   })
 
+  it('says a member can clone the tree into one of their own, which removals miss (#219)', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
+    expect(
+      screen.getByText(/A member who owns a tree can also clone this one into a new tree/),
+    ).toBeDefined()
+    expect(screen.getByText(/have to be removed from each copy separately/)).toBeDefined()
+  })
+
   it('says what the history keeps, who sees it and how long it lasts (#195)', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     await screen.findByRole('heading', { level: 1, name: 'Privacy' })
@@ -300,6 +309,7 @@ describe('the help page (#126)', () => {
       'Adding relatives',
       'Seeing what changed',
       'Downloading a copy',
+      'Cloning a tree',
       'Looking after a tree',
       'Questions',
     ])
@@ -311,6 +321,15 @@ describe('the help page (#126)', () => {
     expect(screen.getByText(/choose Tree at the top, then Download as GEDCOM/)).toBeDefined()
     expect(screen.getByText(/share it only with people you trust/)).toBeDefined()
     expect(screen.queryByText(/import or export the tree/)).toBeNull()
+  })
+
+  it('explains cloning: who can, how, and what the copy has and leaves out (#219)', async () => {
+    renderApp({ path: '/help', auth: fakeAuth() })
+    await helpHeading()
+    expect(screen.getByText(/choose Tree at the top, then Clone this tree/)).toBeDefined()
+    expect(screen.getByText(/If you own a tree, you can clone any tree you're in/)).toBeDefined()
+    expect(screen.getByText(/Changes to one don't reach the other/)).toBeDefined()
+    expect(screen.getByText(/members, "This is me" links and history aren't copied/)).toBeDefined()
   })
 
   it('says how to sign in: a code by email, Google, and adding a passkey', async () => {

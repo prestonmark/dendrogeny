@@ -13,6 +13,7 @@ const FAILURES: Record<ClearFailure, string> = {
 const REFUSALS: Record<string, string> = {
   import_in_progress: 'An import is running. Wait for it to finish, then clear the tree.',
   clear_in_progress: 'The tree is already being cleared.',
+  clone_in_progress: 'The tree is still being copied. Wait for it to finish, then clear it.',
 }
 
 type State = { kind: 'confirming'; message?: string; deleted?: ClearCounts } | { kind: 'clearing' }

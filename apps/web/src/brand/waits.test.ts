@@ -25,6 +25,7 @@ describe('waiting', () => {
     ['manage/ClearSection.tsx', ['Clearing… A large tree']],
     ['manage/DeleteSection.tsx', ['Deleting… A large tree']],
     ['download/ExportSection.tsx', ['Preparing the file…']],
+    ['trees/ClonePage.tsx', ['Copying… A large tree']],
   ])('%s shows its big job with the long loader', (path, words) => {
     const text = read(path)
     for (const each of words) {
@@ -39,6 +40,7 @@ describe('waiting', () => {
       'manage/ClearSection.tsx',
       'manage/DeleteSection.tsx',
       'manage/ImportSection.tsx',
+      'trees/ClonePage.tsx',
     ])
   })
 })

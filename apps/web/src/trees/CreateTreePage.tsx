@@ -1,15 +1,16 @@
-import { createTreeRequestSchema, type Me } from '@dendrogeny/domain'
+import type { Me } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { ApiError } from '../api.ts'
 import { Loading } from '../brand/Loading.tsx'
 import { SitePage } from '../shell/Header.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { meKey, useMe } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
-import { Alert, Button, FIELD, LABEL, LINK, SESSION_ENDED } from '../ui.tsx'
-import { treeNameMessage } from './tree-name.ts'
+import { Alert, Button, LINK, SESSION_ENDED } from '../ui.tsx'
+import { TREE_LIMIT } from './tree-name.ts'
+import { TreeNameField, useTreeName } from './TreeNameField.tsx'
 
 const OWNERS_ONLY = 'Only tree owners can create trees.'
 
@@ -17,9 +18,7 @@ function createFailure(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return SESSION_ENDED
     if (error.status === 403) return OWNERS_ONLY
-    if (error.code === 'tree_limit') {
-      return 'You already own 20 trees, the most anyone can. Delete one to make room.'
-    }
+    if (error.code === 'tree_limit') return TREE_LIMIT
   }
   return "We couldn't create the tree. Please try again."
 }
@@ -35,23 +34,11 @@ export function CreateTreePage() {
   const { user } = useSession()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const fieldId = useId()
-  const errorId = `${fieldId}-error`
-  const field = useRef<HTMLInputElement>(null)
-  const [name, setName] = useState('')
-  const [error, setError] = useState<string>()
+  const treeName = useTreeName()
   const [failure, setFailure] = useState<string>()
-  /** Focus goes to the field when the name it holds is refused. */
-  const focusField = useRef(false)
-
-  useEffect(() => {
-    if (!focusField.current) return
-    focusField.current = false
-    field.current?.focus()
-  })
 
   const create = useMutation({
-    mutationFn: (treeName: string) => api.createTree(user.accessToken, treeName),
+    mutationFn: (name: string) => api.createTree(user.accessToken, name),
     onMutate: () => {
       setFailure(undefined)
     },
@@ -67,19 +54,13 @@ export function CreateTreePage() {
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
-    const parsed = createTreeRequestSchema.safeParse({ name })
-    if (!parsed.success) {
-      setError(treeNameMessage(name))
-      focusField.current = true
-      return
-    }
-    setError(undefined)
-    create.mutate(parsed.data.name)
+    const name = treeName.check()
+    if (name !== undefined) create.mutate(name)
   }
 
   const ownsATree = me.data?.trees.some((tree) => tree.role === 'owner') ?? false
   const cancel = (
-    <Link to="/" className={`self-start ${LINK}`}>
+    <Link to="/" className={`self-start sm:self-center ${LINK}`}>
       Cancel
     </Link>
   )
@@ -103,30 +84,7 @@ export function CreateTreePage() {
           <p className="text-quiet">
             You&apos;ll be its owner, and no one else can see it until you invite them.
           </p>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={fieldId} className={LABEL}>
-              Tree name
-            </label>
-            {error !== undefined && (
-              <p id={errorId} className="text-sm font-semibold text-danger">
-                {error}
-              </p>
-            )}
-            <input
-              ref={field}
-              id={fieldId}
-              type="text"
-              autoComplete="off"
-              value={name}
-              aria-invalid={error !== undefined || undefined}
-              aria-describedby={error !== undefined ? errorId : undefined}
-              onChange={(event) => {
-                setName(event.target.value)
-                setError(undefined)
-              }}
-              className={`${FIELD} sm:max-w-md ${error !== undefined ? 'border-danger' : ''}`}
-            />
-          </div>
+          <TreeNameField label="Tree name" treeName={treeName} />
           {failure !== undefined && <Alert>{failure}</Alert>}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
             <Button type="submit" disabled={create.isPending}>

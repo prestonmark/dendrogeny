@@ -160,6 +160,11 @@ describe("renaming the tree on the owner's page", () => {
       'The tree is being cleared. Wait for it to finish, then rename it.',
     ],
     [
+      'a clone still being copied (#219)',
+      new ApiError(409, 'busy', 'clone_in_progress'),
+      'The tree is still being copied. Wait for it to finish, then rename it.',
+    ],
+    [
       'an owner no longer',
       new ApiError(403, 'no', 'forbidden'),
       "You're no longer an owner of this tree.",

@@ -7,6 +7,7 @@ import {
   adminUserSchema,
   changesResponseSchema,
   clearJobSchema,
+  cloneJobSchema,
   conflictSchema,
   exportResponseSchema,
   importJobSchema,
@@ -22,6 +23,7 @@ import {
   personSchema,
   renamedTreeSchema,
   sourceSchema,
+  startedCloneSchema,
   startImportResponseSchema,
   treeSummarySchema,
   type AccountDeletionPlan,
@@ -36,6 +38,7 @@ import {
   type ChangeAbout,
   type ChangesResponse,
   type ClearJob,
+  type CloneJob,
   type Conflict,
   type ExportResponse,
   type Family,
@@ -54,6 +57,7 @@ import {
   type RenamedTree,
   type Role,
   type Source,
+  type StartedClone,
   type StartImportResponse,
   type TreeSummary,
   treeGraphSchema,
@@ -97,6 +101,10 @@ export interface Api {
   /** Starts clearing the tree, confirmed with its exact name. */
   startClear(accessToken: string, treeId: string, confirm: string): Promise<ClearJob>
   fetchClear(accessToken: string, treeId: string, clearId: string): Promise<ClearJob>
+  /** Starts copying the tree into a new one with the name given (#219). */
+  startClone(accessToken: string, treeId: string, name: string): Promise<StartedClone>
+  /** A clone's state. The tree is the new one, which the job belongs to. */
+  fetchClone(accessToken: string, treeId: string, cloneId: string): Promise<CloneJob>
   /** One page of the tree's history, newest first; the next with the cursor it gave (#197). */
   fetchHistory(accessToken: string, treeId: string, cursor?: string): Promise<HistoryPage>
   /** One entry, with each record's copies. */
@@ -341,6 +349,15 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
     fetchClear: (accessToken, treeId, clearId) =>
       call(treePath(treeId, `clears/${encodeURIComponent(clearId)}`), accessToken, clearJobSchema),
+
+    startClone: (accessToken, treeId, name) =>
+      call(treePath(treeId, 'clones'), accessToken, startedCloneSchema, {
+        method: 'POST',
+        body: { name },
+      }),
+
+    fetchClone: (accessToken, treeId, cloneId) =>
+      call(treePath(treeId, `clones/${encodeURIComponent(cloneId)}`), accessToken, cloneJobSchema),
 
     fetchHistory: (accessToken, treeId, cursor) =>
       call(pagePath(treePath(treeId, 'history'), cursor), accessToken, historyPageSchema),

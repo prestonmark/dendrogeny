@@ -66,7 +66,9 @@ test('a viewer has a Tree menu and a profile menu, on one line on a phone and a 
   }
 })
 
-test("an owner's Tree menu holds Manage, Members and Create a tree", async ({ page }) => {
+test("an owner's Tree menu holds Manage, Members, Clone this tree and Create a tree", async ({
+  page,
+}) => {
   await signInAs(page, 'owner')
 
   for (const width of WIDTHS) {
@@ -78,7 +80,7 @@ test("an owner's Tree menu holds Manage, Members and Create a tree", async ({ pa
       await expect(heading(page, 'Family tree')).toBeVisible()
       await expectOneLine(page)
       const tree = await openMenu(page, 'Tree')
-      for (const name of ['Manage this tree', 'Members', 'Create a tree']) {
+      for (const name of ['Manage this tree', 'Members', 'Clone this tree', 'Create a tree']) {
         await expect(tree.getByRole('link', { name, exact: true })).toBeVisible()
       }
       await expect(tree.getByRole('button', { name: 'Leave this tree' })).toBeVisible()

@@ -237,6 +237,13 @@ const downloadRoute = createRoute({
   component: lazyRouteComponent(() => import('./download/DownloadPage.tsx'), 'DownloadPage'),
 })
 
+const cloneRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'clone',
+  // Loads only when opened (ADR 0010).
+  component: lazyRouteComponent(() => import('./trees/ClonePage.tsx'), 'ClonePage'),
+})
+
 const historyRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'history',
@@ -288,6 +295,7 @@ const routeTree = rootRoute.addChildren([
       manageRoute,
       membersRoute,
       downloadRoute,
+      cloneRoute,
       historyRoute,
       historyEntryRoute,
       personHistoryRoute,
@@ -313,6 +321,8 @@ declare module '@tanstack/react-router' {
     addedPersonId?: string
     /** The name of the tree just deleted, for the tree list's notice (#109). */
     deletedTreeName?: string
+    /** What was copied into the tree just cloned, for the tree page's notice (#219). */
+    clonedTree?: { people: number; families: number; sources: number }
     /** The name of the tree just left, for the tree list's notice (#119). */
     leftTreeName?: string
     /** The person just edited, for their page's notice (#90). */

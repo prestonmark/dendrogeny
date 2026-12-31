@@ -245,6 +245,10 @@ describe('deleting the account', () => {
       'A tree that would be deleted is busy with an import or clear. Try again once it has finished.',
     ],
     [
+      'clone_in_progress',
+      'A tree that would be deleted is still being copied. Try again once it has finished.',
+    ],
+    [
       'admin_account',
       'Birch@Example.com is an admin. Remove them from the admins group with the pnpm admin script first.',
     ],

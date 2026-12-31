@@ -24,10 +24,20 @@ export function TreePage() {
   const focusId = startPerson(graph, tree, search.person)
   const added = useLocation({ select: (location) => location.state.addedPersonId })
   const deleted = useLocation({ select: (location) => location.state.deletedPersonName })
+  const cloned = useLocation({ select: (location) => location.state.clonedTree })
   return (
     <>
       <PageHeading>Family tree</PageHeading>
       {deleted !== undefined && <Status>{deleted} has been deleted.</Status>}
+      {cloned !== undefined && (
+        // It looks just like the tree it was copied from, so say which one this is (#219).
+        <Status>
+          This is your new copy, with {count(cloned.people, 'person', 'people')},{' '}
+          {count(cloned.families, 'family', 'families')} and{' '}
+          {count(cloned.sources, 'source', 'sources')}. No one else can see it until you invite
+          them.
+        </Status>
+      )}
       {added !== undefined && added === focusId && <AddedNotice key={added} personId={added} />}
       {focusId === undefined ? (
         <>
@@ -69,6 +79,10 @@ export function TreePage() {
       )}
     </>
   )
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${String(n)} ${n === 1 ? one : many}`
 }
 
 /** Starts fetching the tree view's code, so it's ready when the graph is. */

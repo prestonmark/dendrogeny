@@ -65,9 +65,10 @@ export function PrivacyPolicy({
         <p>
           Only invited members of the tree. Owners and editors can change it; viewers can only look.
           Owners of a tree see the email address and role of each of its members. Any member can
-          download the whole tree as a GEDCOM file, for other genealogy programs or as a backup.
-          Every member of a tree can see its history, with the name each member chose on Your
-          account.
+          download the whole tree as a GEDCOM file, for other genealogy programs or as a backup. A
+          member who owns a tree can also clone this one into a new tree of their own, which only
+          they and the people they invite can see. Every member of a tree can see its history, with
+          the name each member chose on Your account.
         </p>
         <p>
           The person who runs {siteName} can see every member&apos;s email address and which trees
@@ -102,7 +103,8 @@ export function PrivacyPolicy({
         </p>
         <p>
           To have your own details or a relative&apos;s corrected, or removed from the tree and its
-          history, email {contact}. Removed details disappear from backups within 35 days.
+          history, email {contact}. Removed details disappear from backups within 35 days. If a
+          member has cloned the tree, they have to be removed from each copy separately.
         </p>
       </Section>
 

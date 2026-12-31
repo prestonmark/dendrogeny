@@ -188,6 +188,7 @@ describe('the Tree menu', () => {
       'Members',
       'Recent changes',
       'Download as GEDCOM',
+      'Clone this tree',
       'Create a tree',
       'Leave this tree',
     ])
@@ -205,6 +206,9 @@ describe('the Tree menu', () => {
     expect(inMenu.getByRole('link', { name: 'Download as GEDCOM' }).getAttribute('href')).toBe(
       `/trees/${ASH.treeId}/download`,
     )
+    expect(inMenu.getByRole('link', { name: 'Clone this tree' }).getAttribute('href')).toBe(
+      `/trees/${ASH.treeId}/clone`,
+    )
     expect(inMenu.getByRole('link', { name: 'Create a tree' }).getAttribute('href')).toBe(
       '/trees/new',
     )
@@ -221,12 +225,13 @@ describe('the Tree menu', () => {
     ).toBe(`/trees/${BIRCH.treeId}/download`)
   })
 
-  it('offers a viewer Create a tree when they own another tree', async () => {
+  it('offers a viewer Clone this tree and Create a tree when they own another tree (#219)', async () => {
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([BIRCH, CEDAR]))
     expect(itemsOf(await openTree())).toEqual([
       'Your trees',
       'Recent changes',
       'Download as GEDCOM',
+      'Clone this tree',
       'Create a tree',
       'Leave this tree',
     ])

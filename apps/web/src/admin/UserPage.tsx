@@ -440,6 +440,8 @@ function DeleteDialog({
               'A tree that would be deleted is busy with an import or clear. Try again once it has finished.',
             clear_in_progress:
               'A tree that would be deleted is busy with an import or clear. Try again once it has finished.',
+            clone_in_progress:
+              'A tree that would be deleted is still being copied. Try again once it has finished.',
             admin_account: adminAccount(user),
           },
           otherwise: "We couldn't delete the account. Please try again.",
