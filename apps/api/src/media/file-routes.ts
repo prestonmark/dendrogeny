@@ -169,7 +169,16 @@ export function fileRoutes(
       }),
     )
     if (!file) throw new Error('A checked file has no original')
-    await files.finish(treeId, file)
+    if (!(await files.finish(treeId, file))) {
+      // Another check of it finished first, and a change already uses it.
+      const [other] = await files.getMany(treeId, [fileId], started)
+      if (other) return c.json(other)
+      // The tree was cleared meanwhile, and what was stored since would be left behind. An item
+      // again, which nothing can use, has it deleted in a day.
+      await files.reserve(treeId, fileId, total, new Date())
+      await deleteUploads(treeId, fileId)
+      return c.json({ error: 'not_uploaded' }, 409)
+    }
     await deleteUploads(treeId, fileId)
     const { format, size } = file
     const durationMs = Date.now() - started.getTime()

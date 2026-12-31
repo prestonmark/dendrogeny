@@ -303,6 +303,20 @@ describe('merging', () => {
     ])
   })
 
+  it('says when together they have more photos and documents than one can', async () => {
+    const photos = (from: number) => Array.from({ length: 251 }, (_, index) => id(from + index))
+    const api = mergeApi({
+      fetchPerson: (_token, _tree, personId) =>
+        Promise.resolve({
+          ...(PEOPLE[personId] as Person),
+          media: photos(personId === HAZEL ? 1000 : 2000),
+        }),
+    })
+    renderApp(page(HAZEL, AGAIN), api)
+    expect(await screen.findByText(/^Together they have more photos and documents/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull()
+  })
+
   it('asks about each fact that disagrees, starting from the one kept', async () => {
     const api = mergeApi()
     renderApp(page(HAZEL, AGAIN), api)

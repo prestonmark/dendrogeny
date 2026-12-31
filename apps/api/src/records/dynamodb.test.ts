@@ -209,6 +209,7 @@ describe('deleteAll', () => {
     expect(prefixes.sort()).toEqual([
       'DISTINCT#',
       'FAMILY#',
+      'FILE#',
       'IMPORT#',
       'MEDIA#',
       'MEMBER#',
@@ -216,6 +217,22 @@ describe('deleteAll', () => {
       'RAW#',
       'SOURCE#',
     ])
+  })
+
+  it('deletes what says which files there are last, so no record is left without its file (#236)', async () => {
+    const { client, send } = fakeClient((command) => {
+      if (!(command instanceof QueryCommand)) return {}
+      const prefix = String(command.input.ExpressionAttributeValues?.[':prefix'])
+      return { Items: keysFor(prefix, { 'MEDIA#': 60, 'FILE#': 30 }[prefix] ?? 0) }
+    })
+    await repository(client).records.deleteAll(TREE, { stopAt: new Date(Date.now() + 60_000) })
+    const deleted = send.mock.calls
+      .map(([command]) => command)
+      .filter((command) => command instanceof BatchWriteCommand)
+      .flatMap((command) => command.input.RequestItems?.[TABLE] ?? [])
+      .map(({ DeleteRequest }) => String(DeleteRequest?.Key?.SK).split('#')[0])
+    expect(deleted).toHaveLength(90)
+    expect(deleted.lastIndexOf('MEDIA')).toBeLessThan(deleted.indexOf('FILE'))
   })
 
   it('only removes the home person from META, leaving its version and mark to the clear job', async () => {

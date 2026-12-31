@@ -24,7 +24,7 @@ import {
 import { z } from 'zod'
 import { entryPut } from '../history/dynamodb.ts'
 import { newEntryId } from '../history/ids.ts'
-import { fileTransactItem } from '../media/files.ts'
+import { FILE_PREFIX, fileTransactItem } from '../media/files.ts'
 import type { StoredHistoryEntry } from '../history/repository.ts'
 import { RUNNING_JOB_KINDS, type RunningJobKind } from '../running-job.ts'
 import {
@@ -932,20 +932,26 @@ export function createDynamoRecordRepository({
     async deleteAll(treeId, { stopAt }) {
       // Links go first, so a clear that stops part way leaves none to deleted people.
       await unlinkEveryone(treeId)
-      const [people, families, sources, media, rawRecords, jobs, distinct] = await Promise.all([
-        keysUnder(treeId, PREFIXES.person),
-        keysUnder(treeId, PREFIXES.family),
-        keysUnder(treeId, PREFIXES.source),
-        keysUnder(treeId, PREFIXES.media),
-        keysUnder(treeId, RAW_PREFIX),
-        keysUnder(treeId, IMPORT_PREFIX),
-        keysUnder(treeId, DISTINCT_PREFIX),
-      ])
+      const [people, families, sources, media, rawRecords, jobs, distinct, files] =
+        await Promise.all([
+          keysUnder(treeId, PREFIXES.person),
+          keysUnder(treeId, PREFIXES.family),
+          keysUnder(treeId, PREFIXES.source),
+          keysUnder(treeId, PREFIXES.media),
+          keysUnder(treeId, RAW_PREFIX),
+          keysUnder(treeId, IMPORT_PREFIX),
+          keysUnder(treeId, DISTINCT_PREFIX),
+          keysUnder(treeId, FILE_PREFIX),
+        ])
       const keys = [people, families, sources, media, rawRecords, jobs, distinct].flat()
-      await batchWrite(
-        keys.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })),
-        { concurrency: CLEAR_CONCURRENCY, stopAt },
-      )
+      // The files' items go last, as the history function deletes a file once its item goes
+      // (ADR 0015): a clear that stops part way leaves no photo without its file.
+      for (const group of [keys, files]) {
+        await batchWrite(
+          group.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })),
+          { concurrency: CLEAR_CONCURRENCY, stopAt },
+        )
+      }
       return {
         people: people.length,
         families: families.length,

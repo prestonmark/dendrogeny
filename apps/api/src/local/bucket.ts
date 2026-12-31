@@ -1,5 +1,7 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   PutObjectCommand,
   type S3Client,
@@ -16,6 +18,15 @@ export interface LocalBucketFile {
 /** What a bucket holds, by key, in memory: there is no local S3. */
 export type LocalBucketFiles = Map<string, LocalBucketFile>
 
+/** The file with this key, or S3's error for one that isn't there. */
+function find(files: LocalBucketFiles, key = ''): LocalBucketFile {
+  const file = files.get(key)
+  if (file) return file
+  const error = new Error('The specified key does not exist.')
+  error.name = 'NoSuchKey'
+  throw error
+}
+
 /** Runs one command on the files, as S3 would. */
 function run(files: LocalBucketFiles, command: object): unknown {
   if (command instanceof PutObjectCommand) {
@@ -30,18 +41,24 @@ function run(files: LocalBucketFiles, command: object): unknown {
     return {}
   }
   if (command instanceof GetObjectCommand) {
-    const file = files.get(command.input.Key ?? '')
-    if (!file) {
-      const error = new Error('The specified key does not exist.')
-      error.name = 'NoSuchKey'
-      throw error
-    }
+    const file = find(files, command.input.Key)
     return {
       Body: { transformToByteArray: () => Promise.resolve(file.bytes) },
       ContentType: file.contentType,
       ContentEncoding: file.contentEncoding,
       ContentDisposition: file.contentDisposition,
     }
+  }
+  if (command instanceof CopyObjectCommand) {
+    const { Key = '', CopySource = '' } = command.input
+    // The bucket's name, then the key: this one copies only within itself.
+    const [, ...source] = CopySource.replace(/^\//, '').split('/')
+    files.set(Key, find(files, source.map(decodeURIComponent).join('/')))
+    return {}
+  }
+  if (command instanceof DeleteObjectsCommand) {
+    for (const { Key = '' } of command.input.Delete?.Objects ?? []) files.delete(Key)
+    return {}
   }
   if (command instanceof DeleteObjectCommand) {
     files.delete(command.input.Key ?? '')

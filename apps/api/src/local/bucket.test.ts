@@ -1,5 +1,7 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -38,6 +40,27 @@ describe('localBucketClient', () => {
     expect(files.size).toBe(0)
     // Deleting a file that has gone is no error, as in S3.
     await client.send(new DeleteObjectCommand(at))
+  })
+
+  it('copies a file with its headers inside the bucket, and deletes several at once (#236)', async () => {
+    const files: LocalBucketFiles = new Map()
+    const client = localBucketClient(signer, files)
+    const file = { bytes: new TextEncoder().encode('0 HEAD'), contentType: 'text/plain' }
+    files.set('trees/a/b c', file)
+    const CopySource = 'local-transfers/trees/a/b%20c'
+    await client.send(new CopyObjectCommand({ ...at, CopySource }))
+    expect(files.get(at.Key)).toMatchObject(file)
+    await expect(
+      client.send(new CopyObjectCommand({ ...at, CopySource: 'local-transfers/none' })),
+    ).rejects.toMatchObject({ name: 'NoSuchKey' })
+
+    // As in S3, one that isn't there is no error.
+    const Objects = [{ Key: at.Key }, { Key: 'none' }]
+    const { Errors } = await client.send(
+      new DeleteObjectsCommand({ Bucket: at.Bucket, Delete: { Objects } }),
+    )
+    expect(Errors ?? []).toEqual([])
+    expect([...files.keys()]).toEqual(['trees/a/b c'])
   })
 
   it("fails to read a file that isn't there, as S3 does", async () => {

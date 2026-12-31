@@ -1,6 +1,7 @@
 import type { CopyKey, StoredCopies } from './copies.ts'
 import type { StoredEditEntry } from './repository.ts'
-import { readStreamRecord, type StreamWork } from './stream.ts'
+import type { MediaStorage, StoredFile } from '../media/storage.ts'
+import { readStreamRecord, removedFileOf, type StreamWork } from './stream.ts'
 
 /**
  * What putting a copy did: saved; already there from this stream record; already there from
@@ -258,13 +259,46 @@ export interface StreamBatchResponse {
   batchItemFailures: { itemIdentifier: string }[]
 }
 
+/** Deletes the files whose items a batch says have gone, and gives where the first failed. */
+async function deleteRemovedFiles(
+  files: Pick<MediaStorage, 'deleteFiles'>,
+  records: unknown[],
+): Promise<string | undefined> {
+  const removed = records.flatMap((record) => {
+    const file = removedFileOf(record)
+    return file ? [{ record, file }] : []
+  })
+  if (removed.length === 0) return undefined
+
+  const keyOf = ({ treeId, fileId }: StoredFile) => `${treeId}/${fileId}`
+  let failed: Set<string>
+  try {
+    failed = new Set((await files.deleteFiles(removed.map(({ file }) => file))).map(keyOf))
+  } catch (error) {
+    const errorType = error instanceof Error ? error.name : 'unknown'
+    console.error(JSON.stringify({ level: 'error', event: 'file_deletion_failed', errorType }))
+    failed = new Set(removed.map(({ file }) => keyOf(file)))
+  }
+  const left = removed.filter(({ file }) => failed.has(keyOf(file)))
+  const counts = { deleted: removed.length - left.length, failed: left.length }
+  console.info(JSON.stringify({ level: 'info', event: 'files_deleted', ...counts }))
+  return left[0] && sequenceOf(left[0].record)
+}
+
+export interface HistoryFunctionDependencies {
+  copies: CopyStore
+  /** The media bucket, which loses a file once its item goes (ADR 0015). */
+  files: Pick<MediaStorage, 'deleteFiles'>
+}
+
 /**
- * Handles one batch from the stream. A failure is reported from the first record that failed,
- * so Lambda retries from there; saving is idempotent, so the records after it are safe to
- * redo. Logs only counts and error types.
+ * Handles one batch from the stream: saves copies of changed records, and deletes files that
+ * have gone. A failure is reported from the first record that failed, so Lambda retries from
+ * there; both are idempotent, so the records after it are safe to redo. Logs only counts and
+ * error types.
  */
 export async function handleStreamEvent(
-  store: CopyStore,
+  { copies, files }: HistoryFunctionDependencies,
   event: unknown,
 ): Promise<StreamBatchResponse> {
   const records = (event as { Records?: unknown } | undefined)?.Records
@@ -272,9 +306,13 @@ export async function handleStreamEvent(
     console.error(JSON.stringify({ level: 'error', event: 'history_event_invalid' }))
     return { batchItemFailures: [] }
   }
-  const { counts, firstFailure } = await saveCopies(store, records)
+  const [{ counts, firstFailure }, firstFile] = await Promise.all([
+    saveCopies(copies, records),
+    deleteRemovedFiles(files, records),
+  ])
   console.info(JSON.stringify({ level: 'info', event: 'history_copies', ...counts }))
-  return {
-    batchItemFailures: firstFailure === undefined ? [] : [{ itemIdentifier: firstFailure }],
-  }
+  const failures = [firstFailure, firstFile].filter((sequence) => sequence !== undefined)
+  // Whichever comes first in the batch, which is in the stream's order.
+  const first = records.map(sequenceOf).find((sequence) => failures.some((one) => one === sequence))
+  return { batchItemFailures: first === undefined ? [] : [{ itemIdentifier: first }] }
 }

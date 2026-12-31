@@ -172,7 +172,7 @@ Done when owners and editors can add photos and PDFs to people, families and sou
 - [x] Photo and document records, and what links to them (#233)
 - [x] Permanent private storage for photos and documents (#234)
 - [x] API to upload, check and view files (#235)
-- [ ] Clearing, deleting, cloning and merging handle files (#236)
+- [x] Clearing, deleting, cloning and merging handle files (#236)
 - [ ] Prepare photos in the browser: remove location, make small versions (#237)
 - [ ] Photos and documents on the person page (#238)
 - [ ] A page for one photo or document (#239)

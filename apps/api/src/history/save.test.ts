@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CopyStore } from './save.ts'
 import { handleStreamEvent, HistoryBusyError, saveCopies } from './save.ts'
 import type { StreamRecord } from './stream.ts'
+import type { MediaStorage } from '../media/storage.ts'
 import type { StoredEditEntry } from './repository.ts'
 
 // What the history function does with a batch: the store is faked here, to fail on demand.
@@ -309,6 +310,12 @@ describe('saveCopies: many records under one entry', () => {
   })
 })
 
+/** The function's dependencies, for a batch with no files to delete. */
+const only = (copies: CopyStore) => ({
+  copies,
+  files: { deleteFiles: () => Promise.reject(new Error('No files to delete')) },
+})
+
 describe('handleStreamEvent', () => {
   it('reports the first failure as a batch item failure, logging error types only', async () => {
     const store = fakeStore({ saveCopy: vi.fn(() => Promise.reject(new TypeError(SECRET_NAME))) })
@@ -319,7 +326,7 @@ describe('handleStreamEvent', () => {
       })
     }
 
-    const response = await handleStreamEvent(store, {
+    const response = await handleStreamEvent(only(store), {
       Records: [streamRecord('7', 'INSERT', item(ADA, 1, ENTRY))],
     })
 
@@ -334,7 +341,7 @@ describe('handleStreamEvent', () => {
     vi.spyOn(console, 'info').mockImplementation((...args: unknown[]) => {
       logged.push(args.map(String).join(' '))
     })
-    const response = await handleStreamEvent(fakeStore(), {
+    const response = await handleStreamEvent(only(fakeStore()), {
       Records: [streamRecord('1', 'INSERT', item(ADA, 1, ENTRY))],
     })
     expect(response).toEqual({ batchItemFailures: [] })
@@ -351,9 +358,102 @@ describe('handleStreamEvent', () => {
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       errors.push(args.map(String).join(' '))
     })
-    expect(await handleStreamEvent(fakeStore(), { nothing: true })).toEqual({
+    expect(await handleStreamEvent(only(fakeStore()), { nothing: true })).toEqual({
       batchItemFailures: [],
     })
     expect(errors.join('')).toContain('history_event_invalid')
+  })
+})
+
+// A file's item going is what deletes the file (ADR 0015, #236), whatever made it go.
+describe('handleStreamEvent: files', () => {
+  const MILL = '44444444-4444-7444-8444-444444444444'
+  const BRIDGE = '55555555-5555-7555-8555-555555555555'
+  const file = (
+    sequence: string,
+    fileId: string,
+    eventName: StreamRecord['eventName'] = 'REMOVE',
+  ) => {
+    const Keys = { PK: { S: `TREE#${TREE}` }, SK: { S: `FILE#${fileId}` } }
+    return {
+      eventID: sequence,
+      eventName,
+      dynamodb: { ApproximateCreationDateTime: AT, Keys, SequenceNumber: sequence },
+    }
+  }
+  type DeleteFiles = MediaStorage['deleteFiles']
+  const storage = (implementation: DeleteFiles = () => Promise.resolve([])) => ({
+    deleteFiles: vi.fn<DeleteFiles>(implementation),
+  })
+  const failsToSave = () =>
+    fakeStore({ saveCopy: () => Promise.reject(new TypeError(SECRET_NAME)) })
+  function quietly() {
+    const logged: string[] = []
+    for (const method of ['info', 'error'] as const) {
+      vi.spyOn(console, method).mockImplementation((line: unknown) => {
+        logged.push(String(line))
+      })
+    }
+    return logged
+  }
+
+  it('deletes the files whose items have gone, together, and saves copies as before', async () => {
+    const logged = quietly()
+    const [copies, files] = [fakeStore(), storage()]
+    const response = await handleStreamEvent(
+      { copies, files },
+      {
+        Records: [
+          file('1', MILL),
+          streamRecord('2', 'INSERT', item(ADA, 1, ENTRY)),
+          file('3', BRIDGE),
+        ],
+      },
+    )
+    expect(response).toEqual({ batchItemFailures: [] })
+    expect(files.deleteFiles).toHaveBeenCalledExactlyOnceWith([
+      { treeId: TREE, fileId: MILL },
+      { treeId: TREE, fileId: BRIDGE },
+    ])
+    expect(copies.saveCopy).toHaveBeenCalledOnce()
+    expect(logged.map((line) => JSON.parse(line) as unknown)).toContainEqual({
+      level: 'info',
+      event: 'files_deleted',
+      deleted: 2,
+      failed: 0,
+    })
+  })
+
+  it('leaves a file alone when its item is written or changed', async () => {
+    quietly()
+    const files = storage()
+    await handleStreamEvent(
+      { copies: fakeStore(), files },
+      { Records: [file('1', MILL, 'INSERT'), file('2', MILL, 'MODIFY')] },
+    )
+    expect(files.deleteFiles).not.toHaveBeenCalled()
+  })
+
+  it('has the batch tried again from the first file that failed', async () => {
+    quietly()
+    const failing = storage(() => Promise.resolve([{ treeId: TREE, fileId: BRIDGE }]))
+    const Records = [file('1', MILL), file('2', BRIDGE), file('3', MILL)]
+    expect(await handleStreamEvent({ copies: fakeStore(), files: failing }, { Records })).toEqual({
+      batchItemFailures: [{ itemIdentifier: '2' }],
+    })
+  })
+
+  it('has it tried again from the first of either when storage and saving both fail', async () => {
+    const logged = quietly()
+    const down = storage(() => Promise.reject(new RangeError(SECRET_NAME)))
+    const edit = (sequence: string) => streamRecord(sequence, 'INSERT', item(ADA, 1, ENTRY))
+    const from = async (Records: unknown[]) =>
+      (await handleStreamEvent({ copies: failsToSave(), files: down }, { Records }))
+        .batchItemFailures
+    // Sequence numbers are long numbers: 9 comes before 10.
+    expect(await from([file('9', MILL), edit('10')])).toEqual([{ itemIdentifier: '9' }])
+    expect(await from([edit('9'), file('10', MILL)])).toEqual([{ itemIdentifier: '9' }])
+    expect(logged.join('\n')).toContain('RangeError')
+    expect(logged.join('\n')).not.toContain(SECRET_NAME)
   })
 })

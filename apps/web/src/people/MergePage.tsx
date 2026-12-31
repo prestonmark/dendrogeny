@@ -35,6 +35,14 @@ const route = getRouteApi('/_app/trees/$treeId/people/$personId/merge')
 const CHANGED =
   'Someone else changed one of them or their families just now. Check them again below, then merge.'
 const TOO_MANY = "They're in too many families to merge at once."
+const TOO_MANY_PHOTOS =
+  'Together they have more photos and documents than one person can have. Remove some from one of them first.'
+
+/** Why two people who could be merged on their own terms can't be, once put together. */
+const REFUSALS: Partial<Record<string, string>> = {
+  too_many: TOO_MANY,
+  too_many_photos: TOO_MANY_PHOTOS,
+}
 
 const ORDINALS = ['First record', 'Second record'] as const
 
@@ -391,7 +399,7 @@ function MergeForm({
           {merging ? 'Merging…' : 'Merge'}
         </Button>
       ) : (
-        <Alert>{request.reason === 'too_many' ? TOO_MANY : CHANGED}</Alert>
+        <Alert>{REFUSALS[request.reason] ?? CHANGED}</Alert>
       )}
     </>
   )

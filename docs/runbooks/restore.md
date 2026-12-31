@@ -36,7 +36,7 @@ Use this when data has been lost or damaged across the table, such as by a bad i
 
 In the commands below, `ENV` is `dev` or `prod`, and `TIME` is a moment just before the damage, such as `2026-12-28T09:30:00-05:00`.
 
-1. **Stop writes**, so nothing changes while you work. Every member sees errors until step 8.
+1. **Stop writes**, so nothing changes while you work. Every member sees errors until step 9.
 
    ```sh
    for fn in api import clear; do
@@ -99,7 +99,16 @@ In the commands below, `ENV` is `dev` or `prod`, and `TIME` is a moment just bef
      --query 'Table.[TableStatus,DeletionProtectionEnabled,GlobalSecondaryIndexes[0].IndexStatus]'
    ```
 
-8. **Start writes again**, then sign in and look around:
+8. **Put the files back.** Photos and documents are in the media bucket, not the table (ADR 0015). Some the table now names may have been deleted since `TIME`, and others added since are named by nothing. S3 keeps deleted files for 35 days, as long as the table's own recovery. See what differs, then fix it:
+
+   ```sh
+   pnpm restore-files --env $ENV
+   pnpm restore-files --env $ENV --apply
+   ```
+
+   It prints counts only, and is safe to run again. Do this after step 6, which connects the function that deletes files to the new table, and before anyone can add more. Files it can't put back whole were deleted more than 35 days ago: their photos stay in the tree without a picture.
+
+9. **Start writes again**, then sign in and look around:
 
    ```sh
    for fn in api import clear; do
@@ -107,12 +116,12 @@ In the commands below, `ENV` is `dev` or `prod`, and `TIME` is a moment just bef
    done
    ```
 
-9. **Clean up** the copy and the backup, which cost storage until deleted:
+10. **Clean up** the copy and the backup, which cost storage until deleted:
 
-   ```sh
-   aws dynamodb delete-table --table-name $RESTORED --region us-east-2
-   aws dynamodb delete-backup --backup-arn <arn> --region us-east-2
-   ```
+    ```sh
+    aws dynamodb delete-table --table-name $RESTORED --region us-east-2
+    aws dynamodb delete-backup --backup-arn <arn> --region us-east-2
+    ```
 
 Anything members changed between `TIME` and step 1 is lost. Tell them what to add again.
 
@@ -142,4 +151,4 @@ The dev table is under 1 MB, so a restore test costs far less than a cent. A tab
 
 ## Permissions
 
-The workstation needs, on the live table: `dynamodb:DescribeContinuousBackups`, `dynamodb:RestoreTableToPointInTime` and `dynamodb:Scan`. On the copy: `dynamodb:DescribeTable`, `dynamodb:Scan`, `dynamodb:DeleteTable`, and the item writes a restore makes (`dynamodb:PutItem`, `dynamodb:UpdateItem`, `dynamodb:DeleteItem`, `dynamodb:GetItem`, `dynamodb:Query`, `dynamodb:BatchWriteItem`). A real restore also needs `dynamodb:CreateBackup`, `dynamodb:DescribeBackup`, `dynamodb:RestoreTableFromBackup`, `dynamodb:UpdateTable`, `dynamodb:DeleteBackup`, and `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency`.
+The workstation needs, on the live table: `dynamodb:DescribeContinuousBackups`, `dynamodb:RestoreTableToPointInTime` and `dynamodb:Scan`. On the copy: `dynamodb:DescribeTable`, `dynamodb:Scan`, `dynamodb:DeleteTable`, and the item writes a restore makes (`dynamodb:PutItem`, `dynamodb:UpdateItem`, `dynamodb:DeleteItem`, `dynamodb:GetItem`, `dynamodb:Query`, `dynamodb:BatchWriteItem`). A real restore also needs `dynamodb:CreateBackup`, `dynamodb:DescribeBackup`, `dynamodb:RestoreTableFromBackup`, `dynamodb:UpdateTable`, `dynamodb:DeleteBackup`, and `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency`. Putting files back needs `dynamodb:Scan` on the table, `s3:ListAllMyBuckets`, and on the media bucket `s3:ListBucketVersions`, `s3:DeleteObject` and `s3:DeleteObjectVersion`.

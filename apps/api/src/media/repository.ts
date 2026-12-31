@@ -1,5 +1,10 @@
 import type { CheckedFileDetails } from '@dendrogeny/domain'
 
+/** A checked file, and what it takes up with its smaller versions. */
+export interface FileInUse extends CheckedFileDetails {
+  total: number
+}
+
 /**
  * The files each tree has (ADR 0015). A file past its time counts as gone, though DynamoDB may
  * take days to delete its item.
@@ -15,6 +20,13 @@ export interface FileRepository {
    * know of. False if the tree already has the file.
    */
   reserve(treeId: string, fileId: string, total: number, at: Date): Promise<boolean>
-  /** Says a reserved file is stored, which lets a change use it and members see it. */
-  finish(treeId: string, file: CheckedFileDetails): Promise<void>
+  /**
+   * Says a reserved file is stored, which lets a change use it and members see it. False if its
+   * item has gone since, as when the tree is cleared, or something uses the file already.
+   */
+  finish(treeId: string, file: CheckedFileDetails): Promise<boolean>
+  /** Every file in use in the tree, which excludes those that are to go. */
+  listInUse(treeId: string): Promise<FileInUse[]>
+  /** Says a tree being filled has these files, in use already. Stops at the stop time. */
+  putInUse(treeId: string, files: readonly FileInUse[], options: { stopAt: Date }): Promise<void>
 }

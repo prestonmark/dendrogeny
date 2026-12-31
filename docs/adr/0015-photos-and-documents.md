@@ -101,15 +101,22 @@ The file item decides how long a file lives, using the table's own expiry (`ttl`
 | An owner removes a deleted photo's history (#211) | Deleted                                    |
 
 - **When a file item goes, for any reason, the history function deletes the files.** It already reads the table's stream, with retries and a failure queue (ADR 0014). So there's one place that deletes files, and none are left behind when a tree is cleared.
+- **A clear deletes the file items last**, once the media records have gone. One that stops part way leaves no photo without its file, and clearing again finishes it.
+- **A clear during a file's check** deletes its item before the file is stored. The check then writes the item again, unusable and expiring in a day, so the file still goes, and asks for it to be uploaded again.
 - **DynamoDB can take a few days to delete an expired item.** One past its time is treated as gone.
 - **Undo is a normal change**, so it's refused if the file has gone (`file_missing`), and the page says why. Restoring an older version of a person leaves out photos that no longer exist.
 - **After a clear, files go at once.** As now, a clear can't be undone in the app.
 
 ### Cloning and merging (#236)
 
-- **A clone copies** media records, file items and files, under the same IDs in the new tree. The two trees' files are separate, so clearing one leaves the other's alone. The copying is done inside S3, by the job that copies the records.
-- **Merging two people** keeps both lists without repeats, and the kept person's main photo, or the other's if they have none (#240).
+- **A clone copies** media records, file items and files, under the same IDs in the new tree. The two trees' files are separate, so clearing one leaves the other's alone. The copying is done inside S3, by the job that copies the records. It writes the file items first, then copies the files, then writes the records. So if it fails, deleting the new tree deletes the files copied so far. Only files in use are copied: a deleted photo can't be put back in a clone, as it has no history. If the source is cleared meanwhile, the clone fails with `source_changed`.
+- **Merging two people** keeps both lists without repeats, as it does for families and sources that are joined, and the kept person's main photo, or the other's if they have none (#240).
+- **A merge that would give a record more than 500** is refused (`too_many_photos`).
 - **A merged import** adds no files, as a GEDCOM file holds none.
+
+### Restoring from a backup (#236)
+
+A table restored to an earlier moment can name files that have been deleted since, and lacks files added since. S3 keeps deleted files as old versions for 35 days, the same as the table's recovery. `pnpm restore-files` compares the two, puts back what the table names and deletes what it doesn't. The [restore runbook](../runbooks/restore.md) says when to run it.
 
 ### GEDCOM (#244)
 

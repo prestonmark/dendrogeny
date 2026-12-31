@@ -1,6 +1,8 @@
 import { RECORD_TYPES, type RecordType } from '@dendrogeny/domain'
 import { unmarshall } from '@aws-sdk/util-dynamodb'
 import { z } from 'zod'
+import { FILE_PREFIX } from '../media/files.ts'
+import type { StoredFile } from '../media/storage.ts'
 
 /**
  * A DynamoDB stream record as Lambda delivers it, with attribute values in DynamoDB's own JSON.
@@ -104,6 +106,15 @@ function recordOf(keys: unknown): { treeId: string; type: RecordType; id: string
     }
   }
   return undefined
+}
+
+/** A file whose item has gone from the table, which is what deletes the file (ADR 0015, #236). */
+export function removedFileOf(input: unknown): StoredFile | undefined {
+  const { eventName, dynamodb } = (input ?? {}) as Partial<StreamRecord>
+  if (eventName !== 'REMOVE') return undefined
+  const { data: keys } = keysSchema.safeParse(dynamodb?.Keys)
+  if (!keys?.PK.S.startsWith('TREE#') || !keys.SK.S.startsWith(FILE_PREFIX)) return undefined
+  return { treeId: keys.PK.S.slice('TREE#'.length), fileId: keys.SK.S.slice(FILE_PREFIX.length) }
 }
 
 /**

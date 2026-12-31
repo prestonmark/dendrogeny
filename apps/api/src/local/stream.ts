@@ -1,4 +1,5 @@
 import { DescribeTableCommand } from '@aws-sdk/client-dynamodb'
+import { S3Client } from '@aws-sdk/client-s3'
 import {
   DescribeStreamCommand,
   DynamoDBStreamsClient,
@@ -8,9 +9,11 @@ import {
   type _Record,
 } from '@aws-sdk/client-dynamodb-streams'
 import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
-import { saveCopies } from '../history/save.ts'
+import { handleStreamEvent } from '../history/save.ts'
 import type { StreamRecord } from '../history/stream.ts'
-import type { LocalTable } from './app.ts'
+import { createS3MediaStorage } from '../media/storage.ts'
+import { LOCAL_MEDIA_BUCKET, type LocalTable } from './app.ts'
+import { localBucketClient, type LocalBucketFiles } from './bucket.ts'
 import { localDynamoClient, readLocalConfig } from './config.ts'
 
 /**
@@ -112,18 +115,30 @@ export async function openLocalStream({ tableName }: LocalTable): Promise<LocalS
 
 /**
  * Runs the history function on the table's stream every second, as Lambda would in AWS, so
- * the local server's history has copies. Stops when the returned function is called.
+ * the local server's history has copies, and files that have gone are deleted from `mediaFiles`.
+ * Stops when the returned function is called.
  */
-export async function runLocalHistory(table: LocalTable, everyMs = 1000): Promise<() => void> {
+export async function runLocalHistory(
+  table: LocalTable,
+  mediaFiles: LocalBucketFiles,
+  everyMs = 1000,
+): Promise<() => void> {
   const stream = await openLocalStream(table)
-  const history = createDynamoHistoryRepository(table)
+  // It only deletes files, which sends nothing and signs nothing.
+  const s3 = localBucketClient(new S3Client({ region: 'us-east-2' }), mediaFiles)
+  const dependencies = {
+    copies: createDynamoHistoryRepository(table),
+    files: createS3MediaStorage({ client: s3, bucket: LOCAL_MEDIA_BUCKET }),
+  }
   let running = false
   const timer = setInterval(() => {
     if (running) return
     running = true
     void stream
       .drain()
-      .then((records) => (records.length > 0 ? saveCopies(history, records) : undefined))
+      .then((records) =>
+        records.length > 0 ? handleStreamEvent(dependencies, { Records: records }) : undefined,
+      )
       .catch((error: unknown) => {
         console.error(
           JSON.stringify({
