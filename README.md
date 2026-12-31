@@ -67,6 +67,8 @@ The local server signs callers in with an `x-test-user` header instead of a toke
 
 With `pnpm api:local` running, `pnpm --filter @dendrogeny/web dev` passes `/api` on to it. The end-to-end tests need Playwright's browser once: `pnpm --filter @dendrogeny/web exec playwright install chromium`. They build the web app in Vite's `e2e` mode, which signs in as a user the test names instead of through Cognito; the production build fails if it contains that code.
 
+`pnpm photos:try` serves that build to your own network, for trying photos on a real phone: open `/photo-check.html` at the address it prints. It shows what the phone gave and what would be uploaded, and nothing leaves the phone.
+
 Terraform 1.11 or later is needed for the infrastructure. Setting up AWS is described in [infra/bootstrap/README.md](infra/bootstrap/README.md).
 
 Until the invitation screens exist, add people to a tree with your own AWS credentials:

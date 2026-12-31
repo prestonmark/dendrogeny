@@ -9,6 +9,7 @@ Invitation-only family tree web app on AWS serverless. Public repository. Read [
 - `pnpm typecheck`, `pnpm lint`, `pnpm format`.
 - `pnpm test:integration` runs `*.integration.test.ts` against DynamoDB Local (`pnpm dynamodb:start`, needs Docker); `pnpm test` skips them. Use `createTestTable`, `seedWorld`, `callAs` and `accessCases` from `apps/api/src/testing` to test every route as each kind of caller. The test table and buckets refuse what a function's role in `infra/modules` doesn't allow; use `table.asRole('clear')` and `table.s3AsRole(client, 'import')` when a test runs a background job itself.
 - `pnpm test:e2e` runs Playwright (`apps/web/e2e`) against the web app's `e2e` build and the local API on DynamoDB Local. Each Milestone 4 page adds its scenarios there, checked with `expectAccessible`.
+- `pnpm photos:try` serves a page to real phones for trying how photos are prepared (`apps/web/src/testing/photo-check.ts`); only the `e2e` build has it.
 - `pnpm api:local` serves the API locally with a test sign-in (`x-test-user` header). Code under `apps/api/src/local` and `apps/api/src/testing` must never be imported by a Lambda entry point; the build checks.
 - `pnpm build` bundles Lambda functions to `apps/api/dist/<function>/index.mjs` and the web app to `apps/web/dist`.
 - Terraform: `terraform fmt -recursive infra`, and `terraform -chdir=<stack> init -backend=false && terraform -chdir=<stack> validate`.

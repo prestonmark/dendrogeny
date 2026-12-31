@@ -118,3 +118,85 @@ export const XMP_LOCATION = ascii(
 
 /** The made-up JPEG as a phone saves it, with where it was taken. */
 export const JPEG_WITH_LOCATION = jpegWith(jpegSegment(0xe1, join(EXIF_HEADER, EXIF_LOCATION)))
+
+/** What a made-up phone writes about a photo, in whichever byte order. */
+export interface PhoneDetails {
+  orientation?: number
+  /** As EXIF writes it: `YYYY:MM:DD HH:MM:SS`. */
+  taken?: string
+  littleEndian?: boolean
+}
+
+/**
+ * EXIF details as a phone writes them: the camera, which way up, when it was changed and taken,
+ * where, and a small picture after them.
+ */
+export function phoneExif({ orientation, taken, littleEndian: little }: PhoneDetails = {}): Bytes {
+  const number = little ? littleEndian : bigEndian
+  /** A list of entries, each a tag, a type, how many, and four bytes: a value or where it is. */
+  const list = (entries: [number, number, number, number[]][]) =>
+    join(
+      number(entries.length, 2),
+      ...entries.flatMap(([tag, type, count, value]) => [
+        number(tag, 2),
+        number(type, 2),
+        number(count, 4),
+        value,
+      ]),
+      number(0, 4),
+    )
+  const size = (entries: number) => 2 + 12 * entries + 4
+  const mainAt = 8
+  const exifAt = mainAt + size(orientation === undefined ? 4 : 5)
+  const placeAt = exifAt + size(taken === undefined ? 1 : 2)
+  const changedAt = placeAt + size(2)
+  const takenAt = changedAt + 20
+  const latitudeAt = takenAt + (taken === undefined ? 0 : 20)
+  return join(
+    ascii(little ? 'II' : 'MM'),
+    number(42, 2),
+    number(mainAt, 4),
+    list([
+      [0x0110, 2, 4, [...ascii('Box\0')]],
+      ...(orientation === undefined
+        ? []
+        : [
+            [0x0112, 3, 1, [...number(orientation, 2), 0, 0]] as [number, number, number, number[]],
+          ]),
+      [0x0132, 2, 20, number(changedAt, 4)],
+      [0x8769, 4, 1, number(exifAt, 4)],
+      [0x8825, 4, 1, number(placeAt, 4)],
+    ]),
+    list([
+      [0x9000, 7, 4, [...ascii('0232')]],
+      ...(taken === undefined
+        ? []
+        : [[0x9003, 2, 20, number(takenAt, 4)] as [number, number, number, number[]]]),
+    ]),
+    list([
+      [1, 2, 2, [...ascii('N\0\0\0')]],
+      [2, 5, 3, number(latitudeAt, 4)],
+    ]),
+    // When it was changed is not when it was taken.
+    ascii('2020:01:01 00:00:00\0'),
+    taken === undefined ? [] : ascii(`${taken}\0`),
+    ...[1, 0, 0].flatMap((value) => [number(value, 4), number(1, 4)]),
+    JPEG,
+  )
+}
+
+/** The made-up WebP, saying in its first part which details it holds, as a real one does. */
+export const webpSaying = (flags: number, ...chunks: Uint8Array[]): Bytes =>
+  webpOf(join(WEBP.subarray(12, 20), [flags], WEBP.subarray(21)), ...chunks)
+
+/** An iPhone's photo in name only: its kind, then its EXIF details as one keeps them. */
+export const heicWith = (details: Uint8Array): Bytes =>
+  join(
+    bigEndian(24, 4),
+    ascii('ftypheic\0\0\0\0mif1heic'),
+    ascii('\0\0\0\x10metaExif\0\0\0\0'),
+    bigEndian(6, 4),
+    EXIF_HEADER,
+    details,
+    ascii('not a picture'),
+  )

@@ -46,7 +46,7 @@ const importButton = () => screen.getByRole('button', { name: 'Import' })
 function importing(...jobs: ImportJob[]) {
   return fakeApi({
     startImport: () => Promise.resolve(STARTED),
-    uploadImport: () => Promise.resolve(),
+    uploadToStorage: () => Promise.resolve(),
     fetchImport: inTurn<ImportJob>(...jobs),
   })
 }
@@ -96,14 +96,14 @@ describe('importing', () => {
 
     await screen.findByRole('heading', { name: 'Imported' })
     expect(api.startImport).toHaveBeenCalledWith(TOKEN, TREE, file.size)
-    expect(api.uploadImport).toHaveBeenCalledWith(STARTED.upload, file)
+    expect(api.uploadToStorage).toHaveBeenCalledWith(STARTED.upload, file)
     expect(api.fetchImport).toHaveBeenCalledWith(TOKEN, TREE, JOB)
   })
 
   it('shows the upload under way, without a second Import button', async () => {
     const api = fakeApi({
       startImport: () => Promise.resolve(STARTED),
-      uploadImport: () => pending(),
+      uploadToStorage: () => pending(),
     })
     setUp(api)
     choose(gedcomFile())
@@ -179,7 +179,7 @@ describe('an import the API refuses', () => {
     choose(gedcomFile())
     fireEvent.click(importButton())
     expect((await screen.findByRole('alert')).textContent).toMatch(message)
-    expect(api.uploadImport).not.toHaveBeenCalled()
+    expect(api.uploadToStorage).not.toHaveBeenCalled()
   })
 
   it('asks the owner to sign in again when the session has ended', async () => {
@@ -194,7 +194,7 @@ describe('an import the API refuses', () => {
   it("says so when the upload doesn't work", async () => {
     const api = fakeApi({
       startImport: () => Promise.resolve(STARTED),
-      uploadImport: () => Promise.reject(new ApiError(400, 'upload refused')),
+      uploadToStorage: () => Promise.reject(new ApiError(400, 'upload refused')),
     })
     setUp(api)
     choose(gedcomFile())

@@ -6,6 +6,7 @@ import {
   adminUserListSchema,
   adminUserSchema,
   changesResponseSchema,
+  checkedFileSchema,
   clearJobSchema,
   cloneJobSchema,
   conflictSchema,
@@ -28,8 +29,12 @@ import {
   renamedTreeSchema,
   sourceSchema,
   startedCloneSchema,
+  startFileUploadResponseSchema,
   startImportResponseSchema,
   treeSummarySchema,
+  type CheckedFileDetails,
+  type StartFileUploadRequest,
+  type StartFileUploadResponse,
   type AccountDeletionPlan,
   type AccountDeletionRequest,
   type AdminTree,
@@ -106,8 +111,16 @@ export interface Api {
     size: number,
     options?: { merge: true },
   ): Promise<StartImportResponse>
-  /** Uploads the file straight to storage with the link startImport gave. */
-  uploadImport(upload: ImportUpload, file: Blob): Promise<void>
+  /** Uploads a file straight to storage with the link startImport or startFileUpload gave. */
+  uploadToStorage(upload: ImportUpload, file: Blob): Promise<void>
+  /** Starts a photo's or PDF's upload, for a link for each version of it (ADR 0015). */
+  startFileUpload(
+    accessToken: string,
+    treeId: string,
+    request: StartFileUploadRequest,
+  ): Promise<StartFileUploadResponse>
+  /** Has what was uploaded checked, and kept if it may be. */
+  checkFile(accessToken: string, treeId: string, fileId: string): Promise<CheckedFileDetails>
   fetchImport(accessToken: string, treeId: string, importId: string): Promise<ImportJob>
   /** The merged import under way in the tree, if there is one. */
   fetchCurrentImport(accessToken: string, treeId: string): Promise<CurrentImportResponse>
@@ -355,7 +368,7 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         body: { size, ...options },
       }),
 
-    async uploadImport(upload, file) {
+    async uploadToStorage(upload, file) {
       // A presigned POST: the policy's fields first, the file last. Never the access token.
       const form = new FormData()
       for (const [name, value] of Object.entries(upload.fields)) form.append(name, value)
@@ -365,6 +378,20 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         throw new ApiError(response.status, `Upload: ${String(response.status)}`)
       }
     },
+
+    startFileUpload: (accessToken, treeId, request) =>
+      call(treePath(treeId, 'files'), accessToken, startFileUploadResponseSchema, {
+        method: 'POST',
+        body: request,
+      }),
+
+    checkFile: (accessToken, treeId, fileId) =>
+      call(
+        treePath(treeId, `files/${encodeURIComponent(fileId)}/check`),
+        accessToken,
+        checkedFileSchema,
+        { method: 'POST' },
+      ),
 
     fetchImport: (accessToken, treeId, importId) =>
       call(

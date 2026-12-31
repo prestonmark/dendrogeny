@@ -25,9 +25,9 @@ describe('findTestCode', () => {
     expect(findTestCode(files)).toEqual(['assets/e2e-sign-in-b2.js'])
   })
 
-  it('looks for the header name and the session key', () => {
+  it('looks for the header name, the session key and the page that tries photos', () => {
     expect(TEST_CODE_MARKERS).toEqual(
-      expect.arrayContaining(['x-test-user', 'dendrogeny:e2e-user']) as unknown,
+      expect.arrayContaining(['x-test-user', 'dendrogeny:e2e-user', 'data-photo-check']) as unknown,
     )
   })
 })

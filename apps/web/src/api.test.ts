@@ -77,7 +77,7 @@ describe('startImport', () => {
   })
 })
 
-describe('uploadImport', () => {
+describe('uploadToStorage', () => {
   const upload = {
     url: 'https://transfers.example.com/',
     fields: { key: `imports/${TREE}/${JOB}`, Policy: 'policy', 'X-Amz-Signature': 'sig' },
@@ -86,7 +86,7 @@ describe('uploadImport', () => {
   it('posts the fields, then the file last, straight to storage, without the access token', async () => {
     const fetchFn = fakeFetch(new Response(null, { status: 204 }))
     const file = new File(['0 HEAD\n0 TRLR\n'], 'family.ged')
-    await createApi(fetchFn).uploadImport(upload, file)
+    await createApi(fetchFn).uploadToStorage(upload, file)
 
     const { url, init } = requestOf(fetchFn)
     expect(url).toBe(upload.url)
@@ -103,7 +103,7 @@ describe('uploadImport', () => {
       new Response('<Error><Code>EntityTooLarge</Code></Error>', { status: 400 }),
     )
     await expect(
-      createApi(fetchFn).uploadImport(upload, new File(['x'], 'family.ged')),
+      createApi(fetchFn).uploadToStorage(upload, new File(['x'], 'family.ged')),
     ).rejects.toMatchObject({ status: 400 })
   })
 })
@@ -925,5 +925,42 @@ describe('the history (#197)', () => {
   it('refuses an answer that is not an entry', async () => {
     const fetchFn = fakeFetch(Response.json({ ...entry, kind: 'something_else', copies: [] }))
     await expect(createApi(fetchFn).fetchHistoryEntry('token-1', TREE, ENTRY)).rejects.toThrow()
+  })
+})
+
+describe('photos and documents', () => {
+  const FILE = '33333333-3333-4333-8333-333333333333'
+  const link = { url: 'https://media.example.com/', fields: { key: 'k' } }
+
+  it('asks for links to upload a file', async () => {
+    const answer = {
+      fileId: FILE,
+      uploads: { original: link, preview: link, small: link },
+      expiresAt: '2026-12-31T10:15:00.000Z',
+    }
+    const fetchFn = fakeFetch(Response.json(answer, { status: 201 }))
+    const request = { format: 'jpeg', sizes: { original: 9, preview: 5, small: 3 } } as const
+    expect(await createApi(fetchFn).startFileUpload('token-1', TREE, request)).toEqual(answer)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/files`)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual(request)
+  })
+
+  it('has an uploaded file checked, with why when it is refused', async () => {
+    const file = { fileId: FILE, format: 'jpeg', size: 9 }
+    const fetchFn = fakeFetch(Response.json(file))
+    expect(await createApi(fetchFn).checkFile('token-1', TREE, FILE)).toEqual(file)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/files/${FILE}/check`)
+    expect(init.method).toBe('POST')
+
+    const refused = fakeFetch(
+      Response.json({ error: 'file_refused', reason: 'hidden_details' }, { status: 422 }),
+    )
+    await expect(createApi(refused).checkFile('token-1', TREE, FILE)).rejects.toMatchObject({
+      status: 422,
+      code: 'file_refused',
+    })
   })
 })
