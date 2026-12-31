@@ -464,7 +464,13 @@ describe('the person page', () => {
       expect(row()).toEqual(['Show in tree', 'How are we related?', 'Edit', 'More'])
       expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe(EDIT_PAGE)
       const list = await openMore()
-      expect(itemsOf(list)).toEqual(['This is me', 'Family links', 'History', 'Delete'])
+      expect(itemsOf(list)).toEqual([
+        'This is me',
+        'Family links',
+        'Merge with…',
+        'History',
+        'Delete',
+      ])
       expect(within(list).getByRole('link', { name: 'Family links' }).getAttribute('href')).toBe(
         LINKS_PAGE,
       )
@@ -479,10 +485,21 @@ describe('the person page', () => {
         'This is me',
         'Make home person',
         'Family links',
+        'Merge with…',
         'History',
         'Delete',
       ])
       expect(within(list).getAllByRole('listitem').at(-1)?.hasAttribute('data-apart')).toBe(true)
+    })
+
+    it('opens the merge page from More (#201)', async () => {
+      renderPerson(HAZEL, meWith({}, 'editor'))
+      await heading('Hazel Brightwater')
+      expect(
+        within(await openMore())
+          .getByRole('link', { name: 'Merge with…' })
+          .getAttribute('href'),
+      ).toBe(`/trees/${TREE}/people/${HAZEL}/merge`)
     })
 
     it("opens the person's history from More (#214)", async () => {

@@ -58,7 +58,10 @@ export interface WriteOptions {
    * endpoint always gives it.
    */
   by?: string
-  /** What the edit undoes or restores, to label its entry (#198). Only with `by`. */
+  /**
+   * What the edit undoes, restores or merges, to label its entry (#198, #201). Only with
+   * `by`. A merge's writes must delete `merged` and leave `kept`.
+   */
   about?: ChangeAbout
 }
 
@@ -101,7 +104,8 @@ export interface RecordRepository {
   /**
    * Applies the writes all together or not at all, checking each version, and increases the
    * tree version by one. Deleting a person also removes them as the tree's home person and
-   * as any member's own person, in the same transaction (ADR 0010). Throws ConflictError,
+   * as any member's own person, in the same transaction (ADR 0010); a merge moves both to
+   * the person kept instead. Throws ConflictError,
    * TreeNotFoundError, InvalidRecordError,
    * RecordTooLargeError or ChangeTooLargeError, and changes nothing when it does.
    */
@@ -147,8 +151,8 @@ export interface RecordRepository {
   getTreeState(treeId: string): Promise<TreeState | undefined>
 
   /**
-   * For the clear function: deletes every person, family, source, record kept raw and import
-   * job in the tree, keeping its META item, members and clear jobs. First removes the home
+   * For the clear function: deletes every person, family, source, record kept raw, import
+   * job and "not the same person" mark in the tree, keeping its META item, members and clear jobs. First removes the home
    * person and every member's own person (ADR 0010). Not atomic, and leaves the
    * tree version and mark to the clear job. Throws DeadlineReachedError before a batch once
    * `stopAt` has come, so the job can fail before its function times out.

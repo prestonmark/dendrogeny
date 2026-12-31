@@ -1,7 +1,7 @@
 import { NAME_TYPES, PERSON_EVENT_TYPES, type Person } from '@dendrogeny/domain'
 import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, FIELD, LABEL } from '../ui.tsx'
-import { eventTypeTitle } from './person-details.ts'
+import { eventTypeTitle, SEX_LABELS } from './person-details.ts'
 import {
   emptyPersonForm,
   FORM_EVENTS,
@@ -21,13 +21,6 @@ import {
 
 /** Shown in this order, with "Not known" last as the default. */
 const SEX_ORDER: readonly Sex[] = ['female', 'male', 'other', 'unknown']
-
-const SEX_LABELS: Record<Sex, string> = {
-  female: 'Female',
-  male: 'Male',
-  other: 'Other',
-  unknown: 'Not known',
-}
 
 const NAME_TYPE_LABELS: Record<(typeof NAME_TYPES)[number], string> = {
   birth: 'Birth name',

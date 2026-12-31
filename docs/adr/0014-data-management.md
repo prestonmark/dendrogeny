@@ -33,7 +33,7 @@ The owner agreed these points while planning (#192):
 
 ### Permanent record IDs (#194)
 
-- **Export writes `_UID`** on each person, family and source, as the record's last line: the record's UUID as 32 upper-case hex digits without hyphens, the form many programs use. Gramps 6 keeps a person's or family's `_UID` and writes it back, but ignores one on a source, so sources that go through Gramps come back with new IDs and are matched on their title and author instead (checked in #194 with the synthetic sample).
+- **Export writes `_UID`** on each person, family and source, as the record's last line, before only the IDs of people merged into them: the record's UUID as 32 upper-case hex digits without hyphens, the form many programs use. Gramps 6 keeps a person's or family's `_UID` and writes it back, but ignores one on a source, so sources that go through Gramps come back with new IDs and are matched on their title and author instead (checked in #194 with the synthetic sample).
 - **Import reads `_UID`**, and GEDCOM 7's `UID`, directly on a person, family or source. It accepts 32 hex digits, 36 (the last 4 being a checksum that some programs add, which is ignored), or a hyphenated UUID, optionally in braces. When the value is a valid UUID and no other record in the file or tree uses it, it becomes the record's ID. So a downloaded file imported into an empty tree gives its records their original IDs.
 - **Any other `_UID`**, such as 128 bits that aren't a valid UUID, is kept raw, as unmapped GEDCOM is now (ADR 0008), and written back on export before the record's own. Matching (below) still compares it. When a record has several UUIDs, the first becomes its ID and the rest stay raw.
 - A repeated or malformed `_UID` stays raw with a warning in the import report (`repeated-uid`, `malformed-uid`), with its line number; the warnings list is where the report explains record-level issues. A record whose `_UID` repeats an earlier record's gets a new ID.
@@ -215,16 +215,20 @@ A matcher in `packages/domain`, with no I/O, scores a pair of people and is shar
 
 The same pure functions merge two people by hand and apply a merged import. One record is kept; the other is merged into it.
 
-- **The kept record's single facts win:** sex, unless it's unknown, and its first name stays first.
+- **The kept record's single facts win:** sex, unless it's unknown, and its first name stays first. Its ID, version and GEDCOM ID stay.
 - **Added from the other:**
   - names not already held;
   - events and attributes;
   - notes and citations, without exact repeats;
   - raw GEDCOM.
-- **Events are joined** when they have the same type, dates that agree and places that agree. Missing details are filled in, and notes and citations are combined. Otherwise the event is added.
-- **Conflicts** are facts that should appear once, such as sex, birth or death, and differ. The rules list them. Merging by hand asks the editor to choose. A merged import keeps the tree's fact and reports the conflict.
-- **Families move to the kept person.** Two families that become the same couple are joined: their children are combined, and the kept family's relationship of each child to each parent wins.
-- **Refused:** a merge that would make someone their own partner, parent or child.
+- **Names are joined** when the given name and surname fold to the same and no other part differs. The kept spelling stays and missing parts are filled in.
+- **Birth and death are joined** when nothing they say differs: dates that can both be true, one place or the same in more detail, and the same cause, description and age. The more exact date and the more detailed place stay, missing details are filled in, and notes and citations are combined.
+- **Other events** can happen more than once, so they're joined only when they're surely one: the same type, nothing that differs, and the same date or a day and the year it's in; or no dates, and the same place or description. An event that only says it happened joins any of its type. Otherwise both are kept, even two baptisms.
+- **Facts**, such as an occupation, are joined on the same type and value, unless their dates or places differ.
+- **The merged person's ID stays** on the kept person as a raw `_UID`, so a file downloaded before the merge still matches either record. Export writes it after the person's own, which import takes first.
+- **Conflicts** are facts that should appear once, such as sex, birth or death, and differ. The rules list them. Merging by hand asks the editor to choose, and takes the chosen event whole: half of each would be a third version. A merged import keeps the tree's fact and reports the conflict.
+- **Families move to the kept person.** Two families that become the same couple are joined: their children are combined, and the kept family's relationship of each child to each parent wins. One with a single parent joins the couple's family only when they share a child.
+- **Refused:** a merge that would make someone their own partner or ancestor, by any kind of parent.
 
 ### Merging two people (#201)
 
@@ -237,8 +241,11 @@ The same pure functions merge two people by hand and apply a merged import. One 
 
   The usual checks apply, it's one entry, and it can be undone. A merge needing more than 50 changes is refused with a message.
 
-- **Possible duplicates** is a page linked from the Tree menu for owners and editors. `GET /api/trees/:treeId/duplicates` (editor) runs the matcher over the tree's full records on request and gives the likely and possible pairs with their reasons. #201 measures it with 10,000 people. If it's too slow for the API's 10 seconds, it becomes a background job.
-- **"Not the same person"**: `POST /api/trees/:treeId/distinct-people` (editor), with `{ people: [a, b] }`, stores `TREE#<treeId>` / `DISTINCT#<a>#<b>`, with the IDs in order, so the pair isn't suggested again. Clears and tree deletions delete these marks. Clones copy them.
+- **The API checks the label**, since links follow it: the changes must update the kept person and delete the merged one, or it answers 400. If the merged person is in a stored family that the request doesn't name, having joined it since the page loaded, it answers 409 rather than let the deletion take them out of it.
+- **Links move:** if the merged person was the home person, or anyone's "This is me", the kept person takes their place in the same transaction. Undoing the merge doesn't move them back.
+
+- **Possible duplicates** is a page linked from the Tree menu for owners and editors. `GET /api/trees/:treeId/duplicates` (editor) runs the matcher over the tree's full records on request and gives the likely and possible pairs with their reasons. It gives at most 200, most likely first, with how many there are. If it's too slow for the API's 10 seconds, it becomes a background job: with 10,000 people on a laptop it takes about 0.3 seconds, against 0.2 for the graph.
+- **"Not the same person"**: `POST /api/trees/:treeId/distinct-people` (editor), with `{ people: [a, b] }`, stores `TREE#<treeId>` / `DISTINCT#<a>#<b>`, with the IDs in order, so the pair isn't suggested again. Clears and tree deletions delete these marks. Clones copy them. They don't change the tree version, aren't in the history, and can't be taken back in the app, though the two can still be merged from either's page.
 
 ### Importing into a tree with data (#202, #203)
 

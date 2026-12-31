@@ -50,6 +50,9 @@ export const addPersonSearchSchema = z.object({
 
 export const relationshipSearchSchema = z.object({ a: personParam, b: personParam })
 
+/** Merging two people (#201): the other record, once chosen. */
+export const mergeSearchSchema = z.object({ with: personParam })
+
 function PrivacyPage() {
   const { siteName, contactEmail } = useServices()
   usePageTitle('Privacy')
@@ -207,6 +210,20 @@ const familyLinksRoute = createRoute({
   component: lazyRouteComponent(() => import('./people/FamilyLinksPage.tsx'), 'FamilyLinksPage'),
 })
 
+const mergeRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/$personId/merge',
+  validateSearch: mergeSearchSchema,
+  component: lazyRouteComponent(() => import('./people/MergePage.tsx'), 'MergePage'),
+})
+
+const duplicatesRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'duplicates',
+  // Only editors and owners use it, so it loads only when opened (ADR 0010).
+  component: lazyRouteComponent(() => import('./duplicates/DuplicatesPage.tsx'), 'DuplicatesPage'),
+})
+
 const personHistoryRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'people/$personId/history',
@@ -291,6 +308,8 @@ const routeTree = rootRoute.addChildren([
       personRoute,
       editPersonRoute,
       familyLinksRoute,
+      mergeRoute,
+      duplicatesRoute,
       relationshipRoute,
       manageRoute,
       membersRoute,
@@ -327,6 +346,8 @@ declare module '@tanstack/react-router' {
     leftTreeName?: string
     /** The person just edited, for their page's notice (#90). */
     savedPersonId?: string
+    /** The person two were just merged into, for their page's notice (#201). */
+    merged?: { personId: string; entryId?: string }
     /** The name of the person just deleted, for the tree page's notice (#90). */
     deletedPersonName?: string
     /** The account the admin just deleted, for the users list's notice (#125). */

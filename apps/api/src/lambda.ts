@@ -12,6 +12,7 @@ import { createDynamoClearRepository } from './clear/dynamodb.ts'
 import { createLambdaClearStarter } from './clear/starter.ts'
 import { createDynamoCloneRepository } from './clones/dynamodb.ts'
 import { createLambdaCloneStarter } from './clones/starter.ts'
+import { createDynamoDistinctRepository } from './duplicates/dynamodb.ts'
 import { createSesMailer } from './email/ses.ts'
 import { createS3ExportStore } from './exports/files.ts'
 import { createDynamoImportRepository } from './imports/dynamodb.ts'
@@ -76,6 +77,7 @@ const app = createApp({
     functionName: importFunctionName,
   }),
   links: createDynamoLinkRepository({ client, tableName }),
+  distinct: createDynamoDistinctRepository({ client, tableName }),
   accounts: createCognitoAccountDirectory({
     client: new CognitoIdentityProviderClient({}),
     userPoolId,

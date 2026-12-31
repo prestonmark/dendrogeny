@@ -71,7 +71,11 @@ export function linkOptions(
 const joinsAsPartner = (kind: RelativeKind) => kind === 'parent' || kind === 'partner'
 
 /** Whether `descendant` is `ancestor`'s child, grandchild and so on, through the families given. */
-function isDescendant(families: readonly GraphFamily[], ancestor: string, descendant: string) {
+export function isDescendant(
+  families: readonly GraphFamily[],
+  ancestor: string,
+  descendant: string,
+): boolean {
   const seen = new Set<string>([ancestor])
   const queue = [ancestor]
   for (let person = queue.shift(); person !== undefined; person = queue.shift()) {

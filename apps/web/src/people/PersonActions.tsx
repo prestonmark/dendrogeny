@@ -31,7 +31,7 @@ type FocusTarget = 'status' | 'more'
 /**
  * A short row of Show in tree, How are we related? and, for editors and owners, Edit, then a
  * More menu (#176) holding This is me or This isn't me, for the owner Make home person, for
- * editors and owners Family links, for everyone History (#214) and, set apart at the end for
+ * editors and owners Family links and Merge with… (#201), for everyone History (#214) and, set apart at the end for
  * editors and owners, Delete. "This is you" and
  * "This is the tree's home person" show under the name; saying who you are can be undone at
  * once, back to whoever you said before.
@@ -216,6 +216,18 @@ export function PersonActions({ personId }: { personId: string }) {
                     className={MENU_ITEM}
                   >
                     Family links
+                  </Link>
+                </li>
+              )}
+              {canEdit && (
+                <li>
+                  <Link
+                    to="/trees/$treeId/people/$personId/merge"
+                    params={{ treeId, personId }}
+                    onClick={close}
+                    className={MENU_ITEM}
+                  >
+                    Merge with…
                   </Link>
                 </li>
               )}

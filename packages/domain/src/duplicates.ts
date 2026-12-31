@@ -75,6 +75,7 @@ export const MATCH_WEIGHTS = {
 } as const
 
 export type MatchReason = keyof typeof MATCH_WEIGHTS
+export const MATCH_REASONS = Object.keys(MATCH_WEIGHTS) as MatchReason[]
 
 /** The lowest score of each band. "Sure" has rules of its own instead. */
 export const MATCH_THRESHOLDS = { likely: 75, possible: 50 } as const
@@ -252,14 +253,14 @@ const SUFFIXES: Record<string, string> = { junior: 'jr', jnr: 'jr', senior: 'sr'
 // --- Dates ---
 
 /** The days a date allows, as Julian Day Numbers. An open end is infinite. */
-interface Span {
+export interface Span {
   first: number
   last: number
   /** The year, for a date in one year and not "about" it. */
   year?: number
 }
 
-function spanOf(date: GenealogicalDate | undefined): Span | undefined {
+export function spanOf(date: GenealogicalDate | undefined): Span | undefined {
   if (date === undefined || date.kind === 'phrase') return undefined
   if (date.kind === 'between' || date.kind === 'period') {
     const end = (point: DatePoint | undefined, open: number) =>
@@ -316,12 +317,12 @@ const KINDS: Partial<Record<PersonEvent['type'], EventKind>> = {
   cremation: 'burial',
 }
 
-interface PlaceName {
+export interface PlaceName {
   whole: string
   parts: Set<string>
 }
 
-function placeOf(text: string): PlaceName | undefined {
+export function placeOf(text: string): PlaceName | undefined {
   const parts = text.split(',').map((part) => wordsOf(part).join(' '))
   const named = parts.filter((part) => part !== '')
   return named.length === 0 ? undefined : { whole: named.join(' '), parts: new Set(named) }
@@ -330,7 +331,7 @@ function placeOf(text: string): PlaceName | undefined {
 const isWithin = (a: PlaceName, b: PlaceName) => [...a.parts].every((part) => b.parts.has(part))
 
 /** The same place, though one may be given in more detail. */
-function samePlace(a: PlaceName, b: PlaceName): boolean {
+export function samePlace(a: PlaceName, b: PlaceName): boolean {
   return a.whole === b.whole || isWithin(a, b) || isWithin(b, a)
 }
 

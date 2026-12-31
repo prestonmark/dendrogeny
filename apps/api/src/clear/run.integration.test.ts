@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { createDynamoDistinctRepository } from '../duplicates/dynamodb.ts'
 import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
@@ -22,6 +23,7 @@ const records = createDynamoRecordRepository(table)
 const imports = createDynamoImportRepository(table)
 const clears = createDynamoClearRepository(table)
 const history = createDynamoHistoryRepository(table)
+const distinct = createDynamoDistinctRepository(table)
 
 const FILLED = { people: 40, families: 15, sources: 3, rawRecords: 2, imports: 1 }
 const EMPTY = { people: 0, families: 0, sources: 0, rawRecords: 0, imports: 0 }
@@ -97,6 +99,17 @@ describe('clearing a tree in the background', () => {
     expect(await run(request)).toBe('done')
     expect(await contents(world.tree.treeId)).toEqual(EMPTY)
     expect(await records.hasRecords(world.tree.treeId)).toBe(false)
+  })
+
+  it('deletes who was marked as not the same person, but not in the other tree (#201)', async () => {
+    const world = await filledWorld()
+    const pair = [randomUUID(), randomUUID()] as const
+    await distinct.putMany(world.tree.treeId, [pair])
+    await distinct.putMany(world.otherTree.treeId, [pair])
+
+    expect(await run(await startClear(world))).toBe('done')
+    expect(await distinct.list(world.tree.treeId)).toEqual([])
+    expect(await distinct.list(world.otherTree.treeId)).toHaveLength(1)
   })
 
   it('finishes the job with the counts, frees the tree and increases its version once', async () => {

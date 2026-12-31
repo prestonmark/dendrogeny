@@ -205,8 +205,16 @@ describe('deleteAll', () => {
       .filter((command) => command instanceof QueryCommand)
       .map((command) => String(command.input.ExpressionAttributeValues?.[':prefix']))
     // Members are read only to unlink their own person; never META, members or clear jobs
-    // are deleted.
-    expect(prefixes.sort()).toEqual(['FAMILY#', 'IMPORT#', 'MEMBER#', 'PERSON#', 'RAW#', 'SOURCE#'])
+    // are deleted. "Not the same person" marks (DISTINCT#) go too, uncounted (#201).
+    expect(prefixes.sort()).toEqual([
+      'DISTINCT#',
+      'FAMILY#',
+      'IMPORT#',
+      'MEMBER#',
+      'PERSON#',
+      'RAW#',
+      'SOURCE#',
+    ])
   })
 
   it('only removes the home person from META, leaving its version and mark to the clear job', async () => {

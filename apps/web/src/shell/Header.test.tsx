@@ -187,6 +187,7 @@ describe('the Tree menu', () => {
       'Manage this tree',
       'Members',
       'Recent changes',
+      'Possible duplicates',
       'Download as GEDCOM',
       'Clone this tree',
       'Create a tree',
@@ -202,6 +203,9 @@ describe('the Tree menu', () => {
     )
     expect(inMenu.getByRole('link', { name: 'Recent changes' }).getAttribute('href')).toBe(
       `/trees/${ASH.treeId}/history`,
+    )
+    expect(inMenu.getByRole('link', { name: 'Possible duplicates' }).getAttribute('href')).toBe(
+      `/trees/${ASH.treeId}/duplicates`,
     )
     expect(inMenu.getByRole('link', { name: 'Download as GEDCOM' }).getAttribute('href')).toBe(
       `/trees/${ASH.treeId}/download`,
@@ -223,6 +227,17 @@ describe('the Tree menu', () => {
         .getByRole('link', { name: 'Download as GEDCOM' })
         .getAttribute('href'),
     ).toBe(`/trees/${BIRCH.treeId}/download`)
+  })
+
+  it('gives an editor Possible duplicates (#201)', async () => {
+    const tree = { ...BIRCH, role: 'editor' as const }
+    await renderPage(`/trees/${BIRCH.treeId}`, meWith([tree]))
+    expect(itemsOf(await openTree())).toEqual([
+      'Recent changes',
+      'Possible duplicates',
+      'Download as GEDCOM',
+      'Leave this tree',
+    ])
   })
 
   it('offers a viewer Clone this tree and Create a tree when they own another tree (#219)', async () => {

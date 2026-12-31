@@ -116,6 +116,8 @@ const RAW_PREFIX = 'RAW#'
 const MEMBER_PREFIX = 'MEMBER#'
 /** Import jobs (imports/dynamodb.ts), which clearing a tree deletes too. */
 const IMPORT_PREFIX = 'IMPORT#'
+/** People marked as not the same person (duplicates/dynamodb.ts), which clearing deletes too. */
+export const DISTINCT_PREFIX = 'DISTINCT#'
 /**
  * Batch deletes sent at once when clearing. One tree is one partition, which takes about
  * 1,000 writes a second, and one batch at a time comes close; more would only be throttled.
@@ -133,7 +135,7 @@ export function batchRetryDelayLimit(attempt: number): number {
 }
 
 /** Exponential backoff with full jitter, as DynamoDB recommends. */
-function backoff(attempt: number): Promise<void> {
+export function backoff(attempt: number): Promise<void> {
   const delay = Math.random() * batchRetryDelayLimit(attempt)
   return new Promise((resolve) => setTimeout(resolve, delay))
 }
@@ -204,7 +206,7 @@ interface CancellationReason {
   Item?: unknown
 }
 
-function cancellationReasons(error: unknown): CancellationReason[] | undefined {
+export function cancellationReasons(error: unknown): CancellationReason[] | undefined {
   if (!(error instanceof Error) || error.name !== 'TransactionCanceledException') return undefined
   const reasons = (error as { CancellationReasons?: CancellationReason[] }).CancellationReasons
   return reasons ?? []
@@ -442,13 +444,15 @@ export function createDynamoRecordRepository({
 
   /**
    * The tree version increase from `read`, last in every write. Deleting people also removes
-   * the one who is home person, and refuses a home person set meanwhile to one of them.
+   * the one who is home person, or moves it to whoever they were merged into, and refuses a
+   * home person set meanwhile to one of them.
    */
   function treeUpdate(
     treeId: string,
     read: number,
     deletedPeople: string[],
     homePersonId: string | undefined,
+    mergedInto: ReadonlyMap<string, string>,
   ): TransactItem {
     const values: Item = {
       ':read': read,
@@ -461,7 +465,12 @@ export function createDynamoRecordRepository({
     let condition =
       '#version = :read AND (attribute_not_exists(runningUntil) OR runningUntil <= :nowMs)'
     if (homePersonId !== undefined && deletedPeople.includes(homePersonId)) {
-      update += ' REMOVE homePersonId'
+      const next = mergedInto.get(homePersonId)
+      if (next === undefined) update += ' REMOVE homePersonId'
+      else {
+        update += ', homePersonId = :nextHome'
+        values[':nextHome'] = next
+      }
       condition += ' AND homePersonId = :home'
       values[':home'] = homePersonId
     } else if (deletedPeople.length > 0) {
@@ -483,15 +492,18 @@ export function createDynamoRecordRepository({
     }
   }
 
-  /** Removes a member's own person, if it is still the one read. */
-  function unlinkMember(member: Item): TransactItem {
+  /** Removes a member's own person, or sets it to `next`, if it is still the one read. */
+  function relinkMember(member: Item, next: string | undefined): TransactItem {
     return {
       Update: {
         TableName: tableName,
         Key: { PK: member.PK, SK: member.SK },
-        UpdateExpression: 'REMOVE personId',
+        UpdateExpression: next === undefined ? 'REMOVE personId' : 'SET personId = :next',
         ConditionExpression: 'personId = :person',
-        ExpressionAttributeValues: { ':person': member.personId },
+        ExpressionAttributeValues: {
+          ':person': member.personId,
+          ...(next !== undefined && { ':next': next }),
+        },
       },
     }
   }
@@ -664,6 +676,10 @@ export function createDynamoRecordRepository({
         entryId,
       )
       // Deleting a person also unlinks them as home person and as members' own (ADR 0010).
+      // Merging them into another moves those links there instead (ADR 0014).
+      const mergedInto = new Map(
+        options.about?.kind === 'merge' ? [[options.about.merged, options.about.kept]] : [],
+      )
       const deletedPeople = writes.flatMap((write) =>
         write.action === 'delete' && write.type === 'person' ? [write.id] : [],
       )
@@ -710,9 +726,11 @@ export function createDynamoRecordRepository({
             new TransactWriteCommand({
               TransactItems: [
                 ...items,
-                ...linked.map(unlinkMember),
+                ...linked.map((member) =>
+                  relinkMember(member, mergedInto.get(String(member.personId))),
+                ),
                 ...(entry ? [historyPut(treeId, entry)] : []),
-                treeUpdate(treeId, read, deletedPeople, homePersonId),
+                treeUpdate(treeId, read, deletedPeople, homePersonId, mergedInto),
               ],
             }),
           )
@@ -820,10 +838,10 @@ export function createDynamoRecordRepository({
     async deleteAll(treeId, { stopAt }) {
       // Links go first, so a clear that stops part way leaves none to deleted people.
       await unlinkEveryone(treeId)
-      const prefixes = [...Object.values(PREFIXES), RAW_PREFIX, IMPORT_PREFIX]
-      const [people = [], families = [], sources = [], rawRecords = [], jobs = []] =
+      const prefixes = [...Object.values(PREFIXES), RAW_PREFIX, IMPORT_PREFIX, DISTINCT_PREFIX]
+      const [people = [], families = [], sources = [], rawRecords = [], jobs = [], distinct = []] =
         await Promise.all(prefixes.map((prefix) => keysUnder(treeId, prefix)))
-      const keys = [people, families, sources, rawRecords, jobs].flat()
+      const keys = [people, families, sources, rawRecords, jobs, distinct].flat()
       await batchWrite(
         keys.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })),
         { concurrency: CLEAR_CONCURRENCY, stopAt },

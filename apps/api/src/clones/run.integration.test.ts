@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
 import type { RecordType } from '@dendrogeny/domain'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { createDynamoDistinctRepository } from '../duplicates/dynamodb.ts'
 import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createDynamoLinkRepository } from '../links/dynamodb.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
@@ -26,6 +27,7 @@ const clones = createDynamoCloneRepository(table)
 const links = createDynamoLinkRepository(table)
 const members = createDynamoMembershipRepository(table)
 const history = createDynamoHistoryRepository(table)
+const distinct = createDynamoDistinctRepository(table)
 
 const COPIED = { people: 40, families: 15, sources: 3, rawRecords: 2 }
 const NOTHING = { people: 0, families: 0, sources: 0, rawRecords: 0 }
@@ -137,7 +139,7 @@ function run(
   repository: RecordRepository = records,
   now?: () => Date,
 ) {
-  return runClone({ records: repository, clones, ...(now && { now }) }, request)
+  return runClone({ records: repository, clones, distinct, ...(now && { now }) }, request)
 }
 
 /** Runs `meanwhile` each time the job has read the source's people, before it reads the rest. */
@@ -178,6 +180,22 @@ describe('cloning a tree in the background', () => {
     const request = await startClone(world)
     await run(request)
     expect(await metaOf(request.treeId)).toMatchObject({ homePersonId: world.home })
+  })
+
+  it('copies who was marked as not the same person (#201)', async () => {
+    const world = await filledWorld()
+    const { sample } = world
+    await distinct.putMany(world.tree.treeId, [
+      [sample.idOf('I1'), sample.idOf('I3')],
+      [sample.idOf('I5'), sample.idOf('I10')],
+    ])
+    const marks = async (treeId: string) =>
+      (await distinct.list(treeId)).map((pair) => pair.join(' ')).sort()
+
+    const request = await startClone(world)
+    expect(await run(request)).toBe('done')
+    expect(await marks(request.treeId)).toHaveLength(2)
+    expect(await marks(request.treeId)).toEqual(await marks(world.tree.treeId))
   })
 
   it('copies no members, "This is me" links, jobs or history', async () => {

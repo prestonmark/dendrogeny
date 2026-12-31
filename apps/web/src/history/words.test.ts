@@ -253,6 +253,25 @@ describe('an edit that put something back', () => {
 
 // Removing one record's history (#211).
 
+describe('two people merged (#201)', () => {
+  const merge = (kept: string): HistoryEntry => ({
+    ...base,
+    kind: 'edit',
+    treeVersion: 5,
+    records: [record('person', kept, 'update'), record('person', GONE, 'delete')],
+    about: { kind: 'merge', kept, merged: GONE },
+  })
+
+  it('names the person kept, linking to them', () => {
+    expect(text(merge(IVY))).toBe('Merged two records of Ivy Larkspur')
+    expect(entrySummary(merge(IVY), GRAPH)).toContainEqual({ personId: IVY, name: 'Ivy Larkspur' })
+  })
+
+  it('says so when the person kept has since gone', () => {
+    expect(text(merge(id(8)))).toBe('Merged two records of someone no longer in the tree')
+  })
+})
+
 describe("a record's history removed", () => {
   it.each([
     ['person', IVY, 'Removed the history of Ivy Larkspur'],
