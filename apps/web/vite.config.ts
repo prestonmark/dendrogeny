@@ -4,12 +4,13 @@ import { configDefaults, defineConfig } from 'vitest/config'
 
 // /api goes to the local API server (`pnpm api:local`, port 3001), or to a deployed
 // environment when API_PROXY is set, such as API_PROXY=https://dev.<domain>. So does
-// /local-transfers/, where the local server stands in for the transfers bucket, for the
+// /local-transfers/ and /local-media/, where the local server stands in for the buckets, for the
 // end-to-end tests' links (playwright.config.ts).
 const target = process.env.API_PROXY ?? 'http://127.0.0.1:3001'
 const proxy = {
   '/api': { target, changeOrigin: true },
   '/local-transfers': { target, changeOrigin: true },
+  '/local-media': { target, changeOrigin: true },
 }
 
 export default defineConfig({

@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Family tree data shapes and rules, shared by the web app and the API. No AWS code.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./made-up-files": "./src/made-up-files.test-data.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

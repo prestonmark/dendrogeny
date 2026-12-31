@@ -13,6 +13,8 @@ import type { ImportStarter } from '../imports/starter.ts'
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
 import type { PersonLinkRepository } from '../links/repository.ts'
+import type { FileRepository } from '../media/repository.ts'
+import type { MediaStorage } from '../media/storage.ts'
 import type { RecordRepository } from '../records/repository.ts'
 import { createMemoryNameRepository } from '../names/memory.ts'
 import type { NameRepository } from '../names/repository.ts'
@@ -50,6 +52,8 @@ export function unusedDependencies(): {
   imports: ImportRepository
   uploads: UploadSigner
   proposals: ProposalStore
+  files: FileRepository
+  mediaStorage: MediaStorage
   importStarter: ImportStarter
   exportStore: ExportStore
   clears: ClearRepository
@@ -90,6 +94,14 @@ export function unusedDependencies(): {
     },
     uploads: { signImportUpload: unused },
     proposals: { read: unused, save: unused, delete: unused, signDownload: unused },
+    files: { getMany: unused, totalBytes: unused, reserve: unused, finish: unused },
+    mediaStorage: {
+      signUpload: unused,
+      readUpload: unused,
+      deleteUpload: unused,
+      keep: unused,
+      signView: unused,
+    },
     importStarter: { start: unused },
     exportStore: { save: unused, signDownload: unused },
     clears: { start: unused, get: unused, finish: unused, finishDeletion: unused, fail: unused },

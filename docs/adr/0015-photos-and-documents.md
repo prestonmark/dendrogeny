@@ -51,7 +51,7 @@ A private S3 bucket, `<project>-<env>-media-<account ID>`, set up as the transfe
 - **Keys hold only IDs**, never a title or file name.
 - **Files never change.** A media record keeps its file for life, and a file belongs to one record. Another picture is another record.
 - **Old versions are kept for 35 days** after a file is deleted, then S3 removes them. That matches the table's point-in-time recovery, so a restored table's files can be restored too. Only someone with AWS access can reach them, as with the table's backups: no function may read or delete an old version. An upload's old versions go after a day instead, as it may have been refused for holding a location.
-- **A file item**, `FILE#<fileId>` in the tree's partition, says that a file was checked, its format and its size. It's what the API trusts, not what the browser says.
+- **A file item**, `FILE#<fileId>` in the tree's partition, says that a file was checked, its format and size, and what it takes up with its smaller versions. It's what the API trusts, not what the browser says.
 
 ### Preparing a photo (#237)
 
@@ -65,16 +65,21 @@ The browser does this, so a location never leaves the device and no function has
 
 ### Uploading (#235)
 
-1. The browser prepares the photo, then calls `POST /files` with the format and size of each version. The API checks the role and how much the tree holds, and returns a presigned POST for each, limited to its stated size and to 15 minutes.
+1. The browser prepares the photo, then calls `POST /files` with its format and the size of each version. The API checks the role and how much the tree holds, and returns the file's ID and a presigned POST for each version, limited to its stated size and to 15 minutes. A preview may be at most 5 MB and a small version 500 KB.
 2. The browser sends the files straight to `uploads/`.
-3. `POST /files/:id/check` reads them. It checks the size, that the content is really the format stated, and that a photo has no location left. It then copies them to `trees/` and writes the file item. Anything else is deleted and refused with a reason.
+3. `POST /files/:id/check` reads them and works out their format from what they hold, whatever was stated. It keeps a JPEG, PNG, WebP or PDF; the smaller versions must be photos of at most the pixels above. A photo may hold only its picture and the three details above, so a location is refused wherever it is. Anything else is deleted and refused with a reason.
+   - It writes the file item first, expiring in a day, then stores the files in `trees/`, then adds the format and size to the item. Until then nothing can use the file. So if a check stops half way, the item still leads to the files, and they go with it.
+   - It stores the bytes it read, not a copy of the upload, which a link that still works could have replaced.
+   - Asked again, it gives the same answer. A kept file is never replaced.
 4. `POST /changes` creates the media record and its links in one transaction, which also checks and claims the file item.
 
-The API looks for a location as well as the browser, because a request needn't come from our page. The 5 GB limit adds up the tree's file items when an upload starts, so several uploads at once can pass it by a few files.
+The API checks photos as well as the browser, because a request needn't come from our page. Both use the same code. It follows the parts of a file from start to end but doesn't draw the picture, so a photo with a damaged picture can pass. PDFs are only recognized.
+
+The 5 GB limit adds up the tree's file items when an upload starts, counting smaller versions, and deleted files until they go. Several uploads at once can pass it by a few files.
 
 ### Viewing (#235)
 
-- **`POST /file-links`** gives presigned links for up to 100 of a tree's files, for any member. Each lasts 15 minutes. The key is built from the tree in the address, whose membership was checked, so a link can't reach another tree.
+- **`POST /file-links`** gives presigned links for up to 100 of a tree's files, for any member. Each lasts 15 minutes. The key is built from the tree in the address, whose membership was checked, so a link can't reach another tree. Files the tree doesn't have, or that have gone, are left out of the answer.
 - **Someone removed from a tree** can use the links they already have for up to 15 minutes.
 - **Nothing is kept in the browser's cache:** links ask S3 to send `no-store`, as every API answer does. The app keeps what it has loaded in memory while it's open.
 - **PDFs open in a new tab** from the bucket's address, so a script in one can't reach the app.

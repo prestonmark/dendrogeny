@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.hoisted(() => {
   process.env.TABLE_NAME = 'test-table'
   process.env.TRANSFERS_BUCKET = 'test-transfers'
+  process.env.MEDIA_BUCKET = 'test-media'
   process.env.CLEAR_FUNCTION_NAME = 'test-clear'
   process.env.IMPORT_FUNCTION_NAME = 'test-import'
   process.env.USER_POOL_ID = 'us-east-2_test'

@@ -20,6 +20,8 @@ import { createS3ImportFileStore } from './imports/files.ts'
 import { createLambdaImportStarter } from './imports/starter.ts'
 import { createS3UploadSigner } from './imports/uploads.ts'
 import { createDynamoLinkRepository } from './links/dynamodb.ts'
+import { createDynamoFileRepository } from './media/dynamodb.ts'
+import { createS3MediaStorage } from './media/storage.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
 import { createDynamoRecordRepository } from './records/dynamodb.ts'
 import { createDynamoNameRepository } from './names/dynamodb.ts'
@@ -44,6 +46,8 @@ const tableName = process.env.TABLE_NAME
 if (!tableName) throw new Error('TABLE_NAME is not set')
 const transfersBucket = process.env.TRANSFERS_BUCKET
 if (!transfersBucket) throw new Error('TRANSFERS_BUCKET is not set')
+const mediaBucket = process.env.MEDIA_BUCKET
+if (!mediaBucket) throw new Error('MEDIA_BUCKET is not set')
 const clearFunctionName = process.env.CLEAR_FUNCTION_NAME
 if (!clearFunctionName) throw new Error('CLEAR_FUNCTION_NAME is not set')
 const importFunctionName = process.env.IMPORT_FUNCTION_NAME
@@ -68,6 +72,8 @@ const app = createApp({
   imports: createDynamoImportRepository({ client, tableName }),
   uploads: createS3UploadSigner({ client: s3, bucket: transfersBucket }),
   proposals: createS3ImportFileStore({ client: s3, bucket: transfersBucket }),
+  files: createDynamoFileRepository({ client, tableName }),
+  mediaStorage: createS3MediaStorage({ client: s3, bucket: mediaBucket }),
   importStarter: createLambdaImportStarter({ client: lambda, functionName: importFunctionName }),
   exportStore: createS3ExportStore({ client: s3, bucket: transfersBucket }),
   clears: createDynamoClearRepository({ client, tableName }),

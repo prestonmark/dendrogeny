@@ -119,6 +119,27 @@ export {
   type RecordType,
   type Source,
 } from './records.ts'
+export { checkFile, type CheckedFile } from './file-check.ts'
+export { isAllowedDetails, writePhotoDetails, type PhotoDetails } from './photo-details.ts'
+export {
+  FILE_PROBLEMS,
+  FILE_VERSIONS,
+  FILE_VERSION_LIMITS,
+  MAX_FILE_LINKS,
+  MAX_TREE_FILE_BYTES,
+  checkedFileSchema,
+  fileLinksRequestSchema,
+  fileLinksResponseSchema,
+  startFileUploadRequestSchema,
+  startFileUploadResponseSchema,
+  type CheckedFileDetails,
+  type FileLinksRequest,
+  type FileLinksResponse,
+  type FileProblem,
+  type FileVersion,
+  type StartFileUploadRequest,
+  type StartFileUploadResponse,
+} from './files.ts'
 export {
   mediaListSchema,
   mediaSummarySchema,

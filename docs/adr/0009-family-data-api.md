@@ -52,6 +52,9 @@ Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use t
 | `GET /api/trees/:treeId/people/:id/history`   | viewer                   | One person's changes; families and sources alike (#196)           |
 | `GET /api/trees/:treeId/media`                | viewer                   | Photos and documents, and what each is linked to (#233, ADR 0015) |
 | `GET /api/trees/:treeId/media/:id`            | viewer                   | One photo's or document's full record (#233, ADR 0015)            |
+| `POST /api/trees/:treeId/files`               | editor                   | Links to upload a photo or PDF (#235, ADR 0015)                   |
+| `POST /api/trees/:treeId/files/:fileId/check` | editor                   | Keeps an uploaded file, or refuses it (#235, ADR 0015)            |
+| `POST /api/trees/:treeId/file-links`          | viewer                   | Links to view up to 100 files (#235, ADR 0015)                    |
 
 Roles are ordered: an owner can do everything an editor can, and an editor everything a viewer can. Any member may export, because members can already see everything. Member management (Milestone 5) and tree settings such as the home person (Milestone 4) will follow the same pattern.
 

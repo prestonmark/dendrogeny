@@ -11,19 +11,23 @@ import type { LocalBucketFiles } from './bucket.ts'
 import { isLoopbackOrigin } from './config.ts'
 
 /**
- * TEST ONLY. The local server's stand-in for the transfers bucket (#82), so the web app's
- * real upload and download code runs against it. Links are signed as for S3 with the local
- * server's fake credentials, and checked here as S3 checks them: a presigned POST's policy,
- * signature, expiry, key and size, and a presigned GET's signature and expiry. Each then runs as
- * whoever signed it, who must be allowed to do what the link does. An upload runs
- * the import within the request, as the bucket's event starts the import function.
+ * TEST ONLY. The local server's stand-in for a bucket (#82), so the web app's real upload and
+ * download code runs against it. Links are signed as for S3 with the local server's fake
+ * credentials, and checked here as S3 checks them: a presigned POST's policy, signature, expiry,
+ * key and size, and a presigned GET's signature and expiry. Each then runs as whoever signed it,
+ * who must be allowed to do what the link does.
  */
-export interface LocalTransfersOptions {
+export interface LocalBucketOptions {
   /** The API's client, which signed the links with the local server's fake credentials. */
   s3: S3Client
   bucket: string
   /** The local server's fake secret key, to check presigned POST signatures. */
   secretAccessKey: string
+  /** Runs once a file has arrived, as a bucket's event starts a function. */
+  onUpload?: (key: string, size: number) => Promise<void>
+}
+
+export interface LocalTransfersOptions extends Omit<LocalBucketOptions, 'onUpload'> {
   /** What the bucket holds. */
   files: LocalBucketFiles
   /** What the import function runs with. */
@@ -117,14 +121,31 @@ const errorName = (error: unknown) => (error instanceof Error ? error.name : und
 /** Whether whoever signed a link isn't allowed to do what it does. */
 const isDenied = (error: unknown) => errorName(error) === 'AccessDenied'
 
-/** The bucket's routes: POST / for presigned uploads and GET /<key> for presigned downloads. */
-export function localTransferRoutes({
-  s3,
-  bucket,
-  secretAccessKey,
-  files,
-  importer,
-}: LocalTransfersOptions) {
+/** The media bucket's routes (ADR 0015), which keep what arrives. */
+export const localMediaRoutes = (options: LocalBucketOptions) => localBucketRoutes(options)
+
+/**
+ * The transfers bucket's routes. An upload runs the import within the request, as the bucket's
+ * event starts the import function.
+ */
+export function localTransferRoutes({ files, importer, ...options }: LocalTransfersOptions) {
+  return localBucketRoutes({
+    ...options,
+    onUpload: async (key, size) => {
+      // The event S3 sends the import function, with the key encoded as S3 encodes it.
+      const object = { key: key.split('/').map(encodeURIComponent).join('/'), size }
+      const event = {
+        Records: [{ eventSource: 'aws:s3', eventName: 'ObjectCreated:Post', s3: { object } }],
+      }
+      for (const upload of uploadsFromEvent(event)) await runImport(importer, upload)
+      // Anything the import didn't take, such as a key outside imports/, isn't kept.
+      files.delete(key)
+    },
+  })
+}
+
+/** A bucket's routes: POST / for presigned uploads and GET /<key> for presigned downloads. */
+function localBucketRoutes({ s3, bucket, secretAccessKey, onUpload }: LocalBucketOptions) {
   const routes = new Hono()
 
   // As the real bucket answers the site, this answers pages served from this machine, such as
@@ -185,24 +206,7 @@ export function localTransferRoutes({
       if (isDenied(error)) return s3Error(c, 403, 'AccessDenied')
       throw error
     }
-    // The event S3 sends the import function, with the key encoded as S3 encodes it.
-    const event = {
-      Records: [
-        {
-          eventSource: 'aws:s3',
-          eventName: 'ObjectCreated:Post',
-          s3: {
-            object: {
-              key: key.split('/').map(encodeURIComponent).join('/'),
-              size: file.size,
-            },
-          },
-        },
-      ],
-    }
-    for (const upload of uploadsFromEvent(event)) await runImport(importer, upload)
-    // Anything the import didn't take, such as a key outside imports/, isn't kept.
-    files.delete(key)
+    await onUpload?.(key, file.size)
     return c.body(null, 204)
   })
 
@@ -224,11 +228,15 @@ export function localTransferRoutes({
     if (signature === null || Number.isNaN(signedAt) || !Number.isInteger(expiresIn)) {
       return s3Error(c, 403, 'AccessDenied')
     }
+    // A link may name the caching its answer asks for, which its signature covers.
+    const cacheControl = url.searchParams.get('response-cache-control') ?? undefined
+    const command = new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ResponseCacheControl: cacheControl,
+    })
     const expected = new URL(
-      await getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), {
-        expiresIn,
-        signingDate: new Date(signedAt),
-      }),
+      await getSignedUrl(s3, command, { expiresIn, signingDate: new Date(signedAt) }),
     ).searchParams.get('X-Amz-Signature')
     if (expected === null || !sameText(signature, expected)) {
       return s3Error(c, 403, 'SignatureDoesNotMatch')
@@ -236,7 +244,7 @@ export function localTransferRoutes({
     if (Date.now() > signedAt + expiresIn * 1000) return s3Error(c, 403, 'AccessDenied')
 
     try {
-      const found = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+      const found = await s3.send(command)
       const bytes = (await found.Body?.transformToByteArray()) ?? new Uint8Array()
       // S3 says when a file is gzipped, and browsers decompress it.
       const body = found.ContentEncoding === 'gzip' ? gunzipSync(bytes) : bytes
@@ -245,6 +253,7 @@ export function localTransferRoutes({
         ...(found.ContentDisposition !== undefined && {
           'content-disposition': found.ContentDisposition,
         }),
+        ...(cacheControl !== undefined && { 'cache-control': cacheControl }),
       })
     } catch (error) {
       if (isDenied(error)) return s3Error(c, 403, 'AccessDenied')

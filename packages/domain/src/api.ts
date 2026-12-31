@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FILE_PROBLEMS } from './files.ts'
 import { memberSchema } from './members.ts'
 import { RECORD_TYPES, recordIdSchema } from './records.ts'
 
@@ -36,6 +37,8 @@ export const apiErrorSchema = z.object({
   issues: z.array(validationIssueSchema).optional(),
   /** For `conflict`: each record that stopped the change. */
   conflicts: z.array(conflictSchema).optional(),
+  /** For `file_refused`: why an uploaded file wasn't kept. */
+  reason: z.enum(FILE_PROBLEMS).optional(),
   /** For `record_too_large`: which record. */
   record: z.object({ type: z.enum(RECORD_TYPES), id: recordIdSchema }).optional(),
   /** For `email_failed`: the member, who was added though their email wasn't sent. */

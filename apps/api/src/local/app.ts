@@ -21,6 +21,8 @@ import type { ImportStepRequest } from '../imports/event.ts'
 import { createS3ImportFileStore } from '../imports/files.ts'
 import { runImportStep } from '../imports/run-merge.ts'
 import { createS3UploadSigner } from '../imports/uploads.ts'
+import { createDynamoFileRepository } from '../media/dynamodb.ts'
+import { createS3MediaStorage } from '../media/storage.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { createDynamoNameRepository } from '../names/dynamodb.ts'
@@ -29,7 +31,7 @@ import { createDynamoSignInRepository } from '../sign-in/dynamodb.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import { localBucketClient, type LocalBucketFiles } from './bucket.ts'
 import { readTestSignIn } from './test-sign-in.ts'
-import { localTransferRoutes } from './transfers.ts'
+import { localMediaRoutes, localTransferRoutes } from './transfers.ts'
 
 /** The functions the local server stands in for. */
 type LocalRole = 'api' | 'clear' | 'import'
@@ -43,7 +45,7 @@ export interface LocalTable {
    * allow is refused as in AWS (testing/roles.ts); the local server's functions share a client.
    */
   asRole?: (role: LocalRole) => LocalTable
-  /** The same for a client of the bucket (#234). */
+  /** The same for a client of the buckets (#234). */
   s3AsRole?: (client: S3Client, role: LocalRole) => S3Client
 }
 
@@ -53,6 +55,9 @@ export interface LocalTable {
  */
 export const LOCAL_TRANSFERS_BUCKET = 'local-transfers'
 
+/** The bucket for photos and documents (ADR 0015), at `<transfersUrl>/local-media/` likewise. */
+export const LOCAL_MEDIA_BUCKET = 'local-media'
+
 /** The local server's own address, where its links point unless told otherwise. */
 export const DEFAULT_TRANSFERS_URL = 'http://127.0.0.1:3001'
 
@@ -61,11 +66,13 @@ const LOCAL_CREDENTIALS = { accessKeyId: 'local', secretAccessKey: 'local' }
 export interface LocalAppOptions {
   /**
    * The address upload and download links name: the local server itself, or a web server
-   * that passes `/local-transfers/` on to it. Defaults to DEFAULT_TRANSFERS_URL.
+   * that passes `/local-transfers/` and `/local-media/` on to it. Defaults to DEFAULT_TRANSFERS_URL.
    */
   transfersUrl?: string
   /** What the transfers bucket holds; tests pass their own to read it. */
   transferFiles?: LocalBucketFiles
+  /** The same for the media bucket. */
+  mediaFiles?: LocalBucketFiles
   /**
    * Starts a stored clear job. By default the clear runs within the request, so the job is
    * done when the response comes; tests pass their own to see it running.
@@ -94,6 +101,7 @@ export function createLocalApp(
   {
     transfersUrl = DEFAULT_TRANSFERS_URL,
     transferFiles = new Map(),
+    mediaFiles = new Map(),
     startClear,
     startClone,
     startImport,
@@ -110,12 +118,17 @@ export function createLocalApp(
     endpoint: transfersUrl,
     forcePathStyle: true,
   })
-  const bucketClient = localBucketClient(s3, transferFiles)
+  const transfersClient = localBucketClient(s3, transferFiles)
   const bucketFor = (role: LocalRole) => ({
-    client: table.s3AsRole?.(bucketClient, role) ?? bucketClient,
+    client: table.s3AsRole?.(transfersClient, role) ?? transfersClient,
     bucket: LOCAL_TRANSFERS_BUCKET,
   })
   const apiBucket = bucketFor('api')
+  const mediaClient = localBucketClient(s3, mediaFiles)
+  const mediaBucket = {
+    client: table.s3AsRole?.(mediaClient, 'api') ?? mediaClient,
+    bucket: LOCAL_MEDIA_BUCKET,
+  }
   const importFiles = createS3ImportFileStore(bucketFor('import'))
   const { client, tableName } = table.asRole?.('api') ?? table
   const records = createDynamoRecordRepository({ client, tableName })
@@ -153,6 +166,8 @@ export function createLocalApp(
     imports,
     uploads: createS3UploadSigner(apiBucket),
     proposals: createS3ImportFileStore(apiBucket),
+    files: createDynamoFileRepository({ client, tableName }),
+    mediaStorage: createS3MediaStorage(mediaBucket),
     importStarter: { start: startImport ?? stepInRequest },
     exportStore: createS3ExportStore(apiBucket),
     clears,
@@ -178,6 +193,14 @@ export function createLocalApp(
       secretAccessKey: LOCAL_CREDENTIALS.secretAccessKey,
       files: transferFiles,
       importer: { ...importing, files: importFiles },
+    }),
+  )
+  app.route(
+    `/${LOCAL_MEDIA_BUCKET}`,
+    localMediaRoutes({
+      s3: mediaBucket.client,
+      bucket: LOCAL_MEDIA_BUCKET,
+      secretAccessKey: LOCAL_CREDENTIALS.secretAccessKey,
     }),
   )
   return app
