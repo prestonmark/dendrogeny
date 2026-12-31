@@ -38,9 +38,23 @@ export const TABLE_DEFINITION: Omit<CreateTableCommandInput, 'TableName'> = {
   StreamSpecification: { StreamEnabled: true, StreamViewType: 'NEW_AND_OLD_IMAGES' },
 }
 
-/** Creates the table in DynamoDB Local and waits until it can be used. */
-export async function createTable(client: DynamoDBClient, tableName: string): Promise<void> {
-  await client.send(new CreateTableCommand({ ...TABLE_DEFINITION, TableName: tableName }))
+/**
+ * Creates the table in DynamoDB Local and waits until it can be used. Tests that don't read the
+ * stream leave it out: DynamoDB Local writes about ten times slower with one on CI.
+ */
+export async function createTable(
+  client: DynamoDBClient,
+  tableName: string,
+  { stream = true }: { stream?: boolean } = {},
+): Promise<void> {
+  const { StreamSpecification, ...definition } = TABLE_DEFINITION
+  await client.send(
+    new CreateTableCommand({
+      ...definition,
+      ...(stream && { StreamSpecification }),
+      TableName: tableName,
+    }),
+  )
   await waitUntilTableExists({ client, maxWaitTime: 30 }, { TableName: tableName })
 }
 

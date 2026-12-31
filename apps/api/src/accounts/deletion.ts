@@ -10,6 +10,7 @@ import type { AuthEnv } from '../auth/middleware.ts'
 import type { ClearRepository } from '../clear/repository.ts'
 import type { ClearStarter } from '../clear/starter.ts'
 import type { MembershipRepository } from '../members/repository.ts'
+import type { BusyError } from '../running-job.ts'
 import { startTreeDeletion } from '../trees/deletion.ts'
 import type { TreeRepository } from '../trees/repository.ts'
 import type { AccountDirectory } from './directory.ts'
@@ -34,12 +35,7 @@ function log(event: string, fields: Record<string, unknown>) {
 
 /** Why an account couldn't be deleted, as the API's error code, with the trees that stopped it. */
 export interface AccountDeletionRefusal {
-  refused:
-    | 'admin_account'
-    | 'last_owner'
-    | 'confirmation_mismatch'
-    | 'import_in_progress'
-    | 'clear_in_progress'
+  refused: 'admin_account' | 'last_owner' | 'confirmation_mismatch' | BusyError
   trees: string[]
 }
 

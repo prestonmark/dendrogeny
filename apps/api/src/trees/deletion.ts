@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ClearRepository } from '../clear/repository.ts'
 import type { ClearStarter } from '../clear/starter.ts'
+import { busyError, type BusyError } from '../running-job.ts'
 
 export interface TreeDeletionOptions {
   clears: ClearRepository
@@ -9,7 +10,7 @@ export interface TreeDeletionOptions {
 }
 
 /** Why a deletion couldn't start, as the API's error code. */
-export type TreeDeletionRefusal = 'not_found' | 'import_in_progress' | 'clear_in_progress'
+export type TreeDeletionRefusal = 'not_found' | BusyError
 
 /**
  * Starts deleting a tree (#109, ADR 0011): stores a running clear job that deletes the tree
@@ -31,8 +32,7 @@ export async function startTreeDeletion(
     deletesTree: true,
   })
   if (outcome === 'no_tree') return { refused: 'not_found' }
-  if (outcome === 'import_running') return { refused: 'import_in_progress' }
-  if (outcome === 'clear_running') return { refused: 'clear_in_progress' }
+  if (outcome !== 'started') return { refused: busyError(outcome) }
 
   // IDs only: never the tree's name (CLAUDE.md).
   console.info(

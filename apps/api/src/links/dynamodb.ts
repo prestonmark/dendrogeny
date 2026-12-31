@@ -3,10 +3,10 @@ import {
   type TransactWriteCommandInput,
   type TransactWriteCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
-import { runningKindOf } from '../clear/dynamodb.ts'
 import { entryPut } from '../history/dynamodb.ts'
 import { summaryEntry } from '../history/summary.ts'
 import { TreeBusyError, TreeNotFoundError } from '../records/repository.ts'
+import { runningKindOf } from '../running-job.ts'
 import type { LinkOutcome, PersonLinkRepository } from './repository.ts'
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -99,7 +99,7 @@ export function createDynamoLinkRepository({
       const [tree, ...rest] = reasons
       if (failed(tree)) {
         if (!tree?.Item) throw new TreeNotFoundError(`Tree ${treeId} doesn't exist`)
-        throw new TreeBusyError(runningKindOf(tree.Item) === 'clear' ? 'clear' : 'import')
+        throw new TreeBusyError(runningKindOf(tree.Item))
       }
       if (hasPerson && failed(rest[0])) return 'person_missing'
       if (hasMember && failed(rest.at(-1))) return 'not_member'

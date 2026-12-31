@@ -201,6 +201,8 @@ describe('entrySummary of other changes', () => {
       'Tried to delete the tree, which failed',
     ],
     [{ kind: 'download' }, 'Downloaded the tree'],
+    [{ kind: 'cloned' }, 'Cloned the tree'],
+    [{ kind: 'copied_from_tree' }, 'Copied from another tree'],
   ])('summarises %j', (fields, words) => {
     expect(text({ ...base, ...fields } as HistoryEntry)).toBe(words)
   })

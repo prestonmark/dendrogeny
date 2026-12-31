@@ -5,6 +5,7 @@ import type {
   ImportFailure,
   Role,
 } from '@dendrogeny/domain'
+import type { BusyOutcome } from '../running-job.ts'
 import type { CopyKey, ReadCopy } from './copies.ts'
 import type { CopyStore } from './save.ts'
 
@@ -65,6 +66,8 @@ export type HistorySummary =
       deletesTree?: true
     }
   | { kind: 'download' }
+  | { kind: 'cloned' }
+  | { kind: 'copied_from_tree' }
   | { kind: 'history_removed'; record: CopyKey }
 
 export type StoredSummaryEntry = StoredEntryBase & HistorySummary
@@ -91,7 +94,7 @@ export interface RecordCopies {
 }
 
 /** What removing a record's copies did: refused when a job holds the tree, as for other changes. */
-export type RemoveOutcome = 'removed' | 'no_tree' | 'import_running' | 'clear_running'
+export type RemoveOutcome = 'removed' | 'no_tree' | BusyOutcome
 
 export interface RecordCopiesOptions {
   cursor?: string

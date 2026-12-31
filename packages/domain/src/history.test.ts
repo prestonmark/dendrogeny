@@ -224,3 +224,18 @@ describe("a record's history removed", () => {
     expect(recordHistoryPageSchema.parse(page)).toEqual(page)
   })
 })
+
+// Cloning a tree (#199).
+
+describe('a clone', () => {
+  const base = { entryId: ENTRY, at: '2026-12-30T10:00:00.000Z', by: { kind: 'member' } }
+
+  it.each(['cloned', 'copied_from_tree'])('reads a %s entry', (kind) => {
+    expect(historyEntrySchema.parse({ ...base, kind })).toEqual({ ...base, kind })
+  })
+
+  it("never passes on the other tree's ID or name", () => {
+    const entry = { ...base, kind: 'copied_from_tree', treeId: PERSON, name: 'Test tree' }
+    expect(historyEntrySchema.parse(entry)).toEqual({ ...base, kind: 'copied_from_tree' })
+  })
+})

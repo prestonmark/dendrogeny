@@ -138,6 +138,10 @@ const entryOptions = [
   }),
   /** A member downloaded the tree as a GEDCOM file. */
   z.object({ ...entryBase, kind: z.literal('download') }),
+  /** A member cloned the tree (#199). */
+  z.object({ ...entryBase, kind: z.literal('cloned') }),
+  /** The tree began as a clone. Which tree it came from isn't kept here. */
+  z.object({ ...entryBase, kind: z.literal('copied_from_tree') }),
   /** An owner removed every copy kept of one record until then (#211). */
   z.object({
     ...entryBase,

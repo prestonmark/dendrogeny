@@ -20,6 +20,7 @@ import type { MembershipRepository } from '../members/repository.ts'
 import type { NameRepository } from '../names/repository.ts'
 import { InvalidCursorError } from '../paging.ts'
 import type { RecordRepository } from '../records/repository.ts'
+import { busyError } from '../running-job.ts'
 import type { HistoryRepository, StoredHistoryEntry } from './repository.ts'
 
 /**
@@ -266,8 +267,7 @@ export function historyRoutes(
 
         const outcome = await history.removeCopies(treeId, key, { userId: c.var.userId })
         if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
-        if (outcome === 'import_running') return c.json({ error: 'import_in_progress' }, 409)
-        if (outcome === 'clear_running') return c.json({ error: 'clear_in_progress' }, 409)
+        if (outcome !== 'removed') return c.json({ error: busyError(outcome) }, 409)
         return c.body(null, 204)
       },
     )

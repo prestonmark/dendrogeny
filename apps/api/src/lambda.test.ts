@@ -5,6 +5,7 @@ vi.hoisted(() => {
   process.env.TABLE_NAME = 'test-table'
   process.env.TRANSFERS_BUCKET = 'test-transfers'
   process.env.CLEAR_FUNCTION_NAME = 'test-clear'
+  process.env.IMPORT_FUNCTION_NAME = 'test-import'
   process.env.USER_POOL_ID = 'us-east-2_test'
   process.env.SITE_NAME = 'Example Family Tree'
   process.env.SITE_URL = 'https://tree.example.com'
