@@ -5,7 +5,7 @@ import type { HistoryAuthor } from '../history/repository.ts'
  * (ADR 0010): `homePersonId` on the tree's META item, `personId` on the member's item. Neither
  * changes the tree version, so the graph's ETag stays the same.
  *
- * Both throw TreeBusyError while an import or clear holds the tree, and TreeNotFoundError when
+ * Both throw TreeBusyError while a background job holds the tree, and TreeNotFoundError when
  * the tree has gone. Null clears the link.
  */
 export interface PersonLinkRepository {

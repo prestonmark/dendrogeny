@@ -42,6 +42,8 @@ Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use t
 | `POST /api/trees`                           | owner of any tree        | Creates a tree owned by the caller (#109, ADR 0011)           |
 | `POST /api/trees/:treeId/deletions`         | owner                    | Starts deleting the whole tree (#109, ADR 0011)               |
 | `GET /api/trees/:treeId/deletions/:id`      | owner, or who started it | A deletion's state and counts (#109, ADR 0011)                |
+| `POST /api/trees/:treeId/clones`            | viewer who owns a tree   | Copies the tree into a new one (#199, ADR 0014)               |
+| `GET /api/trees/:treeId/clones/:id`         | owner of the new tree    | A clone's state and counts (#199, ADR 0014)                   |
 | `GET /api/trees/:treeId/history`            | viewer                   | The tree's history, 50 entries a page (#195, ADR 0014)        |
 | `GET /api/trees/:treeId/history/:id`        | viewer                   | One history entry, with its copies (#195, #196, ADR 0014)     |
 | `GET /api/trees/:treeId/people/:id/history` | viewer                   | One person's changes; families and sources alike (#196)       |
@@ -67,18 +69,18 @@ Every error is JSON with a stable `error` code, which the web app turns into wor
 }
 ```
 
-| Status | `error`                                                     | When                                                                                        |
-| ------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| 400    | `invalid_request`                                           | Bad JSON, malformed ID, or a body that fails its schema. `issues` gives paths and codes     |
-| 400    | `invalid_reference`                                         | A family names a person, or a citation names a source, that won't exist after the change    |
-| 400    | `confirmation_mismatch`                                     | Clearing without the tree's exact name                                                      |
-| 401    | `unauthenticated`                                           | No valid access token                                                                       |
-| 403    | `forbidden`                                                 | Not a member of the tree, or the role is too low                                            |
-| 404    | `not_found`                                                 | No such route or record in this tree                                                        |
-| 409    | `conflict`                                                  | A version is stale, a record to create exists, or a referenced record has gone: `conflicts` |
-| 409    | `tree_not_empty`, `import_in_progress`, `clear_in_progress` | Import into a tree with records; edit, clear or import while an import or a clear runs      |
-| 413    | `request_too_large`, `record_too_large`, `change_too_large` | See [Limits](#limits)                                                                       |
-| 500    | `internal_error`                                            | Anything unexpected; details only in logs, by error type                                    |
+| Status | `error`                                                                          | When                                                                                                   |
+| ------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 400    | `invalid_request`                                                                | Bad JSON, malformed ID, or a body that fails its schema. `issues` gives paths and codes                |
+| 400    | `invalid_reference`                                                              | A family names a person, or a citation names a source, that won't exist after the change               |
+| 400    | `confirmation_mismatch`                                                          | Clearing without the tree's exact name                                                                 |
+| 401    | `unauthenticated`                                                                | No valid access token                                                                                  |
+| 403    | `forbidden`                                                                      | Not a member of the tree, or the role is too low                                                       |
+| 404    | `not_found`                                                                      | No such route or record in this tree                                                                   |
+| 409    | `conflict`                                                                       | A version is stale, a record to create exists, or a referenced record has gone: `conflicts`            |
+| 409    | `tree_not_empty`, `import_in_progress`, `clear_in_progress`, `clone_in_progress` | Import into a tree with records; edit, clear, import or clone while an import, a clear or a clone runs |
+| 413    | `request_too_large`, `record_too_large`, `change_too_large`                      | See [Limits](#limits)                                                                                  |
+| 500    | `internal_error`                                                                 | Anything unexpected; details only in logs, by error type                                               |
 
 Validation issues carry the field path, the Zod issue code and the schema's own message. They never quote the submitted values, so an error response or log can't leak a name or note. 304 is a success, for the graph (below). 412 is not used: record versions travel in the request body, because one change can touch several records, and `If-Match` would need a strong ETag that compressed responses can't have.
 

@@ -19,12 +19,13 @@ module "function" {
   timeout     = 10
 
   environment_variables = {
-    TABLE_NAME          = var.table_name
-    TRANSFERS_BUCKET    = var.transfers_bucket_name
-    CLEAR_FUNCTION_NAME = var.clear_function_name
-    USER_POOL_ID        = var.user_pool_id
-    SITE_NAME           = var.site_name
-    SITE_URL            = var.site_url
+    TABLE_NAME           = var.table_name
+    TRANSFERS_BUCKET     = var.transfers_bucket_name
+    CLEAR_FUNCTION_NAME  = var.clear_function_name
+    IMPORT_FUNCTION_NAME = var.import_function_name
+    USER_POOL_ID         = var.user_pool_id
+    SITE_NAME            = var.site_name
+    SITE_URL             = var.site_url
     # The same sender as Cognito's sign-in codes (see the auth module).
     EMAIL_FROM = "${var.site_name} <${var.sender_address}>"
   }
@@ -77,7 +78,7 @@ resource "aws_iam_role_policy" "transfers" {
   policy = data.aws_iam_policy_document.transfers.json
 }
 
-# Starts the clear function for a clear job, asynchronously; no other function.
+# Starts the clear function for a clear job, asynchronously.
 data "aws_iam_policy_document" "clear" {
   statement {
     sid       = "StartClears"
@@ -90,6 +91,21 @@ resource "aws_iam_role_policy" "clear" {
   name   = "start-clears"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.clear.json
+}
+
+# Starts the import function for a clone (ADR 0014), asynchronously. S3 starts it for uploads.
+data "aws_iam_policy_document" "clone" {
+  statement {
+    sid       = "StartClones"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [var.import_function_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "clone" {
+  name   = "start-clones"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.clone.json
 }
 
 # Accounts in the environment's own user pool (ADR 0012): finding one by user ID or email,

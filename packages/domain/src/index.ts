@@ -267,6 +267,20 @@ export {
   type ClearState,
   type ClearTreeRequest,
 } from './clear.ts'
+export {
+  CLONE_FAILURES,
+  CLONE_STATES,
+  cloneCountsSchema,
+  cloneJobSchema,
+  cloneTreeRequestSchema,
+  startedCloneSchema,
+  type CloneCounts,
+  type CloneFailure,
+  type CloneJob,
+  type CloneState,
+  type CloneTreeRequest,
+  type StartedClone,
+} from './clones.ts'
 export { exportResponseSchema, type ExportResponse } from './exports.ts'
 export {
   MAX_OWNED_TREES,

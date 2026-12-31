@@ -273,6 +273,10 @@ export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart
       ]
     case 'download':
       return ['Downloaded the tree']
+    case 'cloned':
+      return ['Cloned the tree']
+    case 'copied_from_tree':
+      return ['Copied from another tree']
     case 'history_removed':
       return [
         'Removed the history of ',

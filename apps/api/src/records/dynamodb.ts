@@ -24,6 +24,7 @@ import { z } from 'zod'
 import { entryPut } from '../history/dynamodb.ts'
 import { newEntryId } from '../history/ids.ts'
 import type { StoredHistoryEntry } from '../history/repository.ts'
+import { RUNNING_JOB_KINDS, type RunningJobKind } from '../running-job.ts'
 import {
   ChangeTooLargeError,
   ConflictError,
@@ -43,7 +44,6 @@ import {
   type RecordRepository,
   type RecordWrite,
   type RecordsByType,
-  type RunningJobKind,
   type WriteResult,
 } from './repository.ts'
 
@@ -60,8 +60,8 @@ import {
  * because raw GEDCOM can nest deeper than the 32 levels DynamoDB allows, and so the size
  * limit measures exactly what is stored. Every write increases `version` on the tree's META
  * item in the same transaction, unless META marks a background job running: `runningJob`,
- * its ID; `runningJobKind`, import or clear; and `runningUntil`, when the mark lapses, in
- * milliseconds (imports/dynamodb.ts, clear/dynamodb.ts).
+ * its ID; `runningJobKind`, import, clear or clone; and `runningUntil`, when the mark lapses, in
+ * milliseconds (imports/dynamodb.ts, clear/dynamodb.ts, clones/dynamodb.ts).
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -105,7 +105,7 @@ const storedItemSchema = z.object({ version: z.number().int().min(1), data: z.st
 const metaVersionSchema = z.object({
   version: z.number().int().min(0),
   runningUntil: z.number().optional(),
-  runningJobKind: z.enum(['import', 'clear']).optional(),
+  runningJobKind: z.enum(RUNNING_JOB_KINDS).optional(),
   homePersonId: z.string().optional(),
 })
 const memberLinkSchema = z.object({ SK: z.string(), personId: z.string().optional() })
@@ -549,7 +549,7 @@ export function createDynamoRecordRepository({
     const worker = async () => {
       while (next < batches.length) {
         if (stopAt && now().getTime() >= stopAt.getTime()) {
-          throw new DeadlineReachedError('Stopped deleting at the stop time')
+          throw new DeadlineReachedError('Stopped at the stop time')
         }
         const batch = batches[next]
         next += 1
@@ -746,7 +746,7 @@ export function createDynamoRecordRepository({
       throw new ConflictError([], true)
     },
 
-    async putMany(treeId, records) {
+    async putMany(treeId, records, options) {
       const timestamp = now().toISOString()
       const requests = records.map(({ type, record }) => {
         const encoded = encode(type, record, 1)
@@ -764,14 +764,14 @@ export function createDynamoRecordRepository({
           },
         }
       })
-      await batchWrite(requests)
+      await batchWrite(requests, options)
     },
 
     async deleteMany(treeId, keys) {
       await batchWrite(keys.map((key) => ({ DeleteRequest: { Key: recordKey(treeId, key) } })))
     },
 
-    async putRawRecords(treeId, raw) {
+    async putRawRecords(treeId, raw, options) {
       const timestamp = now().toISOString()
       const requests = raw.map((record, index) => {
         // Validated like raw GEDCOM inside records, and kept as JSON for the same reasons.
@@ -783,7 +783,7 @@ export function createDynamoRecordRepository({
           PutRequest: { Item: { PK: treeKey(treeId), SK: sk, data, createdAt: timestamp } },
         }
       })
-      await batchWrite(requests)
+      await batchWrite(requests, options)
     },
 
     async listRawRecords(treeId) {
@@ -810,6 +810,8 @@ export function createDynamoRecordRepository({
       } while (startKey)
       return found
     },
+
+    getTreeState: readMeta,
 
     async runningJob(treeId) {
       return (await readMeta(treeId))?.busy

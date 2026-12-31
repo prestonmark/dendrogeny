@@ -8,6 +8,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { AuthEnv, createAuth } from '../auth/middleware.ts'
 import type { RecordRepository } from '../records/repository.ts'
+import { busyError } from '../running-job.ts'
 import type { ImportRepository } from './repository.ts'
 import { blocksNewImport, jobAsSeen, UPLOAD_LINK_SECONDS } from './state.ts'
 import type { UploadSigner } from './uploads.ts'
@@ -65,9 +66,11 @@ export function importRoutes(
       if ((await records.getTreeVersion(treeId)) === undefined) {
         return c.json({ error: 'not_found' }, 404)
       }
-      // A clear may not have deleted everything yet, and the tree will be empty after it.
-      if ((await records.runningJob(treeId)) === 'clear') {
-        return c.json({ error: 'clear_in_progress' }, 409)
+      // A clear may not have deleted everything yet, and the tree will be empty after it. A
+      // clone may not have copied anything yet, and the tree won't be. Imports are below.
+      const running = await records.runningJob(treeId)
+      if (running === 'clear' || running === 'clone') {
+        return c.json({ error: busyError(`${running}_running`) }, 409)
       }
       // Imports only go into an empty tree. Two owners starting at once could both pass
       // these checks; the import function checks again and fails with tree_not_empty.

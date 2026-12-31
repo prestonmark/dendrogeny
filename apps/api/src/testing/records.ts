@@ -1,5 +1,7 @@
 import type { ClearRepository } from '../clear/repository.ts'
 import type { ClearStarter } from '../clear/starter.ts'
+import type { CloneRepository } from '../clones/repository.ts'
+import type { CloneStarter } from '../clones/starter.ts'
 import type { AccountDirectory } from '../accounts/directory.ts'
 import type { Site } from '../email/invitation.ts'
 import type { Mailer } from '../email/mailer.ts'
@@ -30,6 +32,7 @@ export function unusedRecords(): RecordRepository {
     listRawRecords: unused,
     deleteRawRecords: unused,
     runningJob: unused,
+    getTreeState: unused,
     deleteAll: unused,
   }
 }
@@ -45,6 +48,8 @@ export function unusedDependencies(): {
   exportStore: ExportStore
   clears: ClearRepository
   clearStarter: ClearStarter
+  clones: CloneRepository
+  cloneStarter: CloneStarter
   links: PersonLinkRepository
   accounts: AccountDirectory
   signIns: SignInRepository
@@ -75,6 +80,8 @@ export function unusedDependencies(): {
     exportStore: { save: unused, signDownload: unused },
     clears: { start: unused, get: unused, finish: unused, finishDeletion: unused, fail: unused },
     clearStarter: { start: unused },
+    clones: { start: unused, get: unused, claim: unused, finish: unused, fail: unused },
+    cloneStarter: { start: unused },
     links: { setHomePerson: unused, setOwnPerson: unused },
     accounts: {
       emailOf: unused,

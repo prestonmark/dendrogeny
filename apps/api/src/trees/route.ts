@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import {
-  MAX_OWNED_TREES,
   createTreeRequestSchema,
   deleteTreeRequestSchema,
   recordIdSchema,
@@ -17,7 +16,9 @@ import type { ClearStarter } from '../clear/starter.ts'
 import { clearJobAsSeen } from '../clear/state.ts'
 import type { AccountDirectory } from '../accounts/directory.ts'
 import type { MembershipRepository } from '../members/repository.ts'
+import { busyError } from '../running-job.ts'
 import { startTreeDeletion } from './deletion.ts'
+import { newOwner, newTreeRefusal } from './new-owner.ts'
 import type { TreeRepository } from './repository.ts'
 
 /** Requests are only `{ name }` or `{ confirm }`. */
@@ -38,13 +39,14 @@ function log(event: string, fields: Record<string, unknown>) {
   console.info(JSON.stringify({ level: 'info', event, ...fields }))
 }
 
-const limit = bodyLimit({
+/** For a request that is only a name, or a confirmation. */
+export const nameBodyLimit = bodyLimit({
   maxSize: MAX_BODY_BYTES,
   onError: (c) => c.json({ error: 'request_too_large' }, 413),
 })
 
 /** The body checked against the schema, or the 400 response to send. */
-async function readBody<T>(
+export async function readBody<T>(
   c: Context<AuthEnv>,
   schema: z.ZodType<T>,
 ): Promise<{ data: T } | { response: Response }> {
@@ -88,47 +90,29 @@ export function treeRoutes(
 ) {
   const routes = new Hono<AuthEnv>()
 
-  routes.post('/trees', limit, async (c) => {
+  routes.post('/trees', nameBodyLimit, async (c) => {
     const body = await readBody(c, createTreeRequestSchema)
     if ('response' in body) return body.response
 
     const userId = c.var.userId
-    const owned = (await memberships.listTreesForUser(userId)).filter(
-      (tree) => tree.role === 'owner',
-    )
-    if (owned.length === 0) return c.json({ error: 'forbidden' }, 403)
-    if (owned.length >= MAX_OWNED_TREES) return c.json({ error: 'tree_limit' }, 409)
+    const refused = await newTreeRefusal(memberships, userId)
+    if (refused) return c.json({ error: refused }, refused === 'forbidden' ? 403 : 409)
 
     const tree = { treeId: randomUUID(), name: body.data.name }
-    // The owner's email goes on their member item (ADR 0012); the tree is made without it if
-    // the lookup fails, and the backfill can fill it in.
-    const email = await accounts.emailOf(userId).catch((error: unknown) => {
-      const errorType = error instanceof Error ? error.name : 'unknown'
-      console.warn(JSON.stringify({ level: 'warn', event: 'owner_email_not_found', errorType }))
-      return undefined
-    })
-    await trees.createTreeWithOwner(tree, {
-      treeId: tree.treeId,
-      userId,
-      role: 'owner',
-      ...(email !== undefined && { email }),
-      // They're signed in as they create it.
-      joined: true,
-    })
+    await trees.createTreeWithOwner(tree, await newOwner(accounts, tree.treeId, userId))
     log('tree_created', { treeId: tree.treeId })
     const summary: TreeSummary = { ...tree, role: 'owner' }
     return c.json(summary, 201)
   })
 
-  routes.put('/trees/:treeId/name', auth.requireRole('owner'), limit, async (c) => {
+  routes.put('/trees/:treeId/name', auth.requireRole('owner'), nameBodyLimit, async (c) => {
     const treeId = c.req.param('treeId')
     const body = await readBody(c, renameTreeRequestSchema)
     if ('response' in body) return body.response
 
     const outcome = await trees.renameTree(treeId, body.data.name, { userId: c.var.userId })
     if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
-    if (outcome === 'import_running') return c.json({ error: 'import_in_progress' }, 409)
-    if (outcome === 'clear_running') return c.json({ error: 'clear_in_progress' }, 409)
+    if (outcome !== 'renamed') return c.json({ error: busyError(outcome) }, 409)
 
     // The ID only: a tree's name is the family's own text (CLAUDE.md).
     log('tree_renamed', { treeId, by: c.var.userId })
@@ -136,7 +120,7 @@ export function treeRoutes(
     return c.json(renamed)
   })
 
-  routes.post('/trees/:treeId/deletions', auth.requireRole('owner'), limit, async (c) => {
+  routes.post('/trees/:treeId/deletions', auth.requireRole('owner'), nameBodyLimit, async (c) => {
     const treeId = c.req.param('treeId')
     const body = await readBody(c, deleteTreeRequestSchema)
     if ('response' in body) return body.response

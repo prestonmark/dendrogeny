@@ -7,6 +7,7 @@ import type {
   RecordType,
   Source,
 } from '@dendrogeny/domain'
+import type { RunningJobKind } from '../running-job.ts'
 
 /*
  * Storage for a tree's people, families and sources (ADR 0002, ADR 0009). Route handlers and
@@ -69,6 +70,14 @@ export interface WriteResult {
   records: (RecordKey & ({ version: number } | { deleted: true }))[]
 }
 
+/** A tree's META item, as the clone job needs it. */
+export interface TreeState {
+  version: number
+  /** The background job holding the tree now, if any. */
+  busy?: RunningJobKind | undefined
+  homePersonId?: string | undefined
+}
+
 export interface RecordRepository {
   /** The tree's version, or undefined when the tree doesn't exist. */
   getTreeVersion(treeId: string): Promise<number | undefined>
@@ -99,26 +108,27 @@ export interface RecordRepository {
   write(treeId: string, writes: RecordWrite[], options?: WriteOptions): Promise<WriteResult>
 
   /**
-   * For import: stores new records at version 1 in batches, retrying what DynamoDB doesn't
-   * get to. Not atomic, and doesn't change the tree version; the import job does that once
-   * at the end.
+   * For imports and clones: stores new records at version 1 in batches, retrying what DynamoDB
+   * doesn't get to. Not atomic, and doesn't change the tree version; the job does that once at
+   * the end. Throws DeadlineReachedError before a batch once `stopAt`, if given, has come.
    */
   putMany(
     treeId: string,
     records: {
       [T in RecordType]: { type: T; record: Unversioned<RecordsByType[T]> }
     }[RecordType][],
+    options?: { stopAt?: Date },
   ): Promise<void>
 
   /** For import clean-up: deletes in batches. Not atomic. */
   deleteMany(treeId: string, keys: RecordKey[]): Promise<void>
 
   /**
-   * For import: stores records the model doesn't hold, such as repositories and submitters,
+   * For imports and clones: stores records the model doesn't hold, such as repositories and submitters,
    * whole and in file order, so export can write them back (ADR 0008). Not atomic, and
-   * doesn't change the tree version.
+   * doesn't change the tree version. `stopAt` is as for putMany.
    */
-  putRawRecords(treeId: string, records: RawGedcom[]): Promise<void>
+  putRawRecords(treeId: string, records: RawGedcom[], options?: { stopAt?: Date }): Promise<void>
 
   /** The records kept raw, in the order they were stored. */
   listRawRecords(treeId: string): Promise<RawGedcom[]>
@@ -130,6 +140,13 @@ export interface RecordRepository {
   runningJob(treeId: string): Promise<RunningJobKind | undefined>
 
   /**
+   * The tree's version, running job and home person as they are at one moment, or undefined when
+   * the tree doesn't exist. Imports and clears change records without moving the version until
+   * they finish, so a consistent copy needs both checked (#199).
+   */
+  getTreeState(treeId: string): Promise<TreeState | undefined>
+
+  /**
    * For the clear function: deletes every person, family, source, record kept raw and import
    * job in the tree, keeping its META item, members and clear jobs. First removes the home
    * person and every member's own person (ADR 0010). Not atomic, and leaves the
@@ -138,9 +155,6 @@ export interface RecordRepository {
    */
   deleteAll(treeId: string, options: { stopAt: Date }): Promise<ClearCounts>
 }
-
-/** The background jobs that hold a tree while they run, refusing edits. */
-export type RunningJobKind = 'import' | 'clear'
 
 /** The largest record stored, as UTF-8 JSON: well under DynamoDB's 400 KB item limit. */
 export const MAX_RECORD_BYTES = 300_000
@@ -178,7 +192,7 @@ export class TreeNotFoundError extends Error {
   override name = 'TreeNotFoundError'
 }
 
-/** Nothing was written, because an import or a clear holds the tree (ADR 0009). */
+/** Nothing was written, because a background job holds the tree (ADR 0009). */
 export class TreeBusyError extends Error {
   override name = 'TreeBusyError'
   readonly job: RunningJobKind
@@ -194,7 +208,7 @@ export class BatchWriteIncompleteError extends Error {
   override name = 'BatchWriteIncompleteError'
 }
 
-/** Deleting stopped because its stop time came. */
+/** Writing or deleting in batches stopped because its stop time came. */
 export class DeadlineReachedError extends Error {
   override name = 'DeadlineReachedError'
 }

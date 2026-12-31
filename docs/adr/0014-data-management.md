@@ -168,9 +168,9 @@ A request to remove someone's details covers the history too. `DELETE /api/trees
   - holds the new tree with a running mark of kind `clone`;
   - writes an entry in each tree: "Cloned" in the source and "Copied from another tree" in the new one, without the source's name.
 
-  It then starts the job and answers with the new tree's ID and the job's ID.
+  It then starts the job and answers 202 with the new tree and the job. If the job can't be started, it fails the job and still answers with both, as the new tree is already in the member's list.
 
-- **The job runs in the import function**, invoked by the API as the clear function is. It reads a consistent copy of the source: the tree version, every record, then the version again, retrying up to three times if it moved. The source isn't held, so members keep editing it. The job then writes the copy into the new tree in batches, and finishes in one transaction that marks the job done, releases the new tree and increases its version.
+- **The job runs in the import function**, invoked by the API as the clear function is. It reads a consistent copy of the source: the tree version, every record, then the version again, retrying up to three times if it moved. The source isn't held, so members keep editing it. Imports and clears change records but only move the version when they finish, so a copy also counts as moved if one of them holds the source at either end; that, or a third moved copy, fails the clone with `source_changed` before anything is written. The job then writes the copy into the new tree in batches, and finishes in one transaction that marks the job done, releases the new tree and increases its version.
 - **What's copied:**
   - people, families, sources and records kept raw;
   - "not the same person" marks (below);
@@ -178,8 +178,9 @@ A request to remove someone's details covers the history too. `DELETE /api/trees
 
   Members, "This is me" links, jobs and history aren't copied. **Records keep their IDs**, so a download of the clone carries the original IDs and can be merged back into the source exactly.
 
+- **Only one run writes.** A run claims the job before it reads anything, and any other run of the same job does nothing. Lambda can deliver an event twice, and a second run could copy another version of the source, or overwrite edits made after the first finished. So a run that dies isn't retried: the clone times out.
 - **While it runs**, the new tree refuses edits with 409 `clone_in_progress`. `GET /api/trees/:treeId/clones/:id`, for the new tree's owner, gives the job's state. The web app shows progress, then opens the new tree.
-- **A failed or timed-out clone** releases the new tree and leaves what was written. The owner deletes that tree and clones again.
+- **A failed or timed-out clone** releases the new tree and leaves what was written. The owner deletes that tree, which removes its clone job too, and clones again.
 
 ### Finding duplicates (#200)
 

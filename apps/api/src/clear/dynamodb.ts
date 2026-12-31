@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { entryPut, historyKey } from '../history/dynamodb.ts'
 import { summaryEntry } from '../history/summary.ts'
 import { JOB_KEPT_DAYS } from '../imports/dynamodb.ts'
+import { busyOutcome } from '../running-job.ts'
 import {
   InvalidStoredClearError,
   type ClearRepository,
@@ -31,8 +32,8 @@ import { CLEAR_TIMEOUT_SECONDS } from './state.ts'
  *          import (imports/dynamodb.ts). Clearing never deletes CLEAR# items.
  *
  * A deletion (#109) is a clear job with deletesTree. Once the tree is cleared it deletes the
- * other CLEAR# items and every MEMBER# item, then META, leaving only its own job, which
- * expires with the others.
+ * other CLEAR# items, every CLONE# item (clones/dynamodb.ts) and every MEMBER# item, then META,
+ * leaving only its own job, which expires with the others.
  */
 
 /** The subset of DynamoDBDocumentClient this repository uses. */
@@ -62,17 +63,6 @@ const storedJobSchema = z
     deletesTree: z.literal(true).optional(),
   })
   .and(clearJobSchema)
-
-/**
- * The kind of job holding the tree, from META as a cancelled transaction returns it: the
- * document client leaves it in DynamoDB's own form, `{ S: 'clear' }`.
- */
-export function runningKindOf(item: Record<string, unknown>): string | undefined {
-  const kind = item.runningJobKind
-  if (typeof kind === 'string') return kind
-  const parsed = z.object({ S: z.string() }).safeParse(kind)
-  return parsed.success ? parsed.data.S : undefined
-}
 
 function jobKey(treeId: string, clearId: string) {
   return { PK: `TREE#${treeId}`, SK: `CLEAR#${clearId}` }
@@ -282,7 +272,7 @@ export function createDynamoClearRepository({
         const meta = reasons?.[0]
         if (meta?.Code !== 'ConditionalCheckFailed') throw error
         if (meta.Item === undefined) return 'no_tree'
-        return runningKindOf(meta.Item) === 'clear' ? 'clear_running' : 'import_running'
+        return busyOutcome(meta.Item)
       }
     },
 
@@ -294,8 +284,9 @@ export function createDynamoClearRepository({
 
     async finishDeletion(treeId, clearId, deleted, finishedAt) {
       // The tree's history has its own partition (ADR 0014), and goes with the tree.
-      const [jobs, members, history] = await Promise.all([
+      const [jobs, cloneJobs, members, history] = await Promise.all([
         keysUnder(treeId, 'CLEAR#'),
+        keysUnder(treeId, 'CLONE#'),
         keysUnder(treeId, 'MEMBER#'),
         keysIn(historyKey(treeId)),
       ])
@@ -305,6 +296,7 @@ export function createDynamoClearRepository({
       await batchDelete([
         ...history,
         ...jobs.filter((key) => key.SK !== ownJob),
+        ...cloneJobs,
         ...members.slice(TRANSACTION_LIMIT - 2),
       ])
       await client.send(

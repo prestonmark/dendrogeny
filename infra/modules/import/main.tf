@@ -1,6 +1,9 @@
 # The import function (ADR 0009): S3 invokes it when a file arrives under imports/ in the
 # transfers bucket. It reads the file, writes the tree's records and finishes the job. Its
 # own role carries the environment's permissions boundary.
+#
+# It also runs clones (ADR 0014): the API invokes it asynchronously with a clone's tree and job
+# IDs, and it copies one tree's records into another.
 
 data "aws_caller_identity" "current" {}
 
@@ -8,14 +11,14 @@ module "function" {
   source = "../function"
 
   name                     = "${var.name_prefix}-import"
-  description              = "Imports uploaded GEDCOM files into empty trees"
+  description              = "Imports uploaded GEDCOM files into empty trees, and clones trees"
   source_dir               = "${var.lambda_dist_dir}/import"
   permissions_boundary_arn = var.permissions_boundary_arn
   log_retention_days       = var.log_retention_days
   # A 20 MB file is parsed in memory; CPU scales with memory too.
   memory_size = 1024
   # IMPORT_TIMEOUT_SECONDS in apps/api/src/imports/state.ts must match: the API reports a run
-  # past it as timed out, and the tree's import mark lapses then.
+  # past it as timed out, and the tree's mark lapses then. Clones have the same limit.
   timeout = 300
 
   environment_variables = {

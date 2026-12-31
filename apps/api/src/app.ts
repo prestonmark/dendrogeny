@@ -9,6 +9,9 @@ import { changeRoutes } from './changes/route.ts'
 import type { ClearRepository } from './clear/repository.ts'
 import { clearRoutes } from './clear/route.ts'
 import type { ClearStarter } from './clear/starter.ts'
+import type { CloneRepository } from './clones/repository.ts'
+import { cloneRoutes } from './clones/route.ts'
+import type { CloneStarter } from './clones/starter.ts'
 import type { Site } from './email/invitation.ts'
 import type { Mailer } from './email/mailer.ts'
 import type { ExportStore } from './exports/files.ts'
@@ -44,6 +47,9 @@ export interface AppDependencies {
   clears: ClearRepository
   /** Starts the clear function for a stored job. */
   clearStarter: ClearStarter
+  clones: CloneRepository
+  /** Starts the import function for a stored clone. */
+  cloneStarter: CloneStarter
   /** The tree's home person and each member's own person. */
   links: PersonLinkRepository
   /** Sign-in accounts: finding and creating them for invitations, and deleting them. */
@@ -80,6 +86,8 @@ function apiRoutes({
   exportStore,
   clears,
   clearStarter,
+  clones,
+  cloneStarter,
   links,
   accounts: directory,
   signIns,
@@ -155,6 +163,8 @@ function apiRoutes({
   api.route('/', historyRoutes({ records, history, memberships, names }, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
+  // Any member may clone a tree they can see, if they own one, which the route checks itself.
+  api.route('/', cloneRoutes({ memberships, accounts, clones, starter: cloneStarter }, auth))
   api.route('/', exportRoutes({ records, trees, store: exportStore, history }, auth))
   api.route('/', linkRoutes(links, auth))
   api.route('/', memberRoutes({ memberships, accounts }, auth))

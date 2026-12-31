@@ -11,11 +11,12 @@ import {
   type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
-import { runningKindOf } from '../clear/dynamodb.ts'
 import { entryPut } from '../history/dynamodb.ts'
 import { summaryEntry } from '../history/summary.ts'
 import { memberItem } from '../members/dynamodb.ts'
+import type { NewMembership } from '../members/repository.ts'
 import { InvalidCursorError } from '../paging.ts'
+import { busyOutcome } from '../running-job.ts'
 import type { Tree, TreeInfo, TreeRepository } from './repository.ts'
 
 /** The subset of DynamoDBDocumentClient this repository uses, so tests can fake it. */
@@ -69,6 +70,49 @@ function decodeCursor(cursor: string): Record<string, unknown> {
 function toTreeInfo(item: Record<string, unknown>): TreeInfo {
   const { treeId, name, createdAt } = treeInfoSchema.parse(item)
   return { treeId, name, ...(createdAt !== undefined && { createdAt }) }
+}
+
+/**
+ * The transaction items that create a tree with its first member, who must be its owner. Fails
+ * if the tree exists. `meta` adds to the tree's own item, such as a running clone's mark (#199).
+ */
+export function newTreePuts(
+  tableName: string,
+  tree: Tree,
+  owner: NewMembership,
+  createdAt: Date,
+  meta: Record<string, unknown> = {},
+) {
+  if (owner.treeId !== tree.treeId || owner.role !== 'owner') {
+    throw new Error("A new tree's first member must be its owner")
+  }
+  return [
+    {
+      Put: {
+        TableName: tableName,
+        Item: {
+          PK: `TREE#${tree.treeId}`,
+          SK: 'META',
+          // The admin lists every tree from the index (ADR 0012).
+          GSI1PK: 'TREES',
+          GSI1SK: `TREE#${tree.treeId}`,
+          treeId: tree.treeId,
+          name: tree.name,
+          version: 0,
+          createdAt: createdAt.toISOString(),
+          ...meta,
+        },
+        ConditionExpression: 'attribute_not_exists(PK)',
+      },
+    },
+    {
+      Put: {
+        TableName: tableName,
+        Item: memberItem(owner, createdAt),
+        ConditionExpression: 'attribute_not_exists(PK)',
+      },
+    },
+  ]
 }
 
 export function createDynamoTreeRepository({
@@ -166,44 +210,13 @@ export function createDynamoTreeRepository({
         if (meta?.Code !== 'ConditionalCheckFailed') throw error
         // The document client leaves the old item in DynamoDB's own form.
         if (!meta.Item) return 'no_tree'
-        return runningKindOf(meta.Item) === 'clear' ? 'clear_running' : 'import_running'
+        return busyOutcome(meta.Item)
       }
     },
 
     async createTreeWithOwner(tree: Tree, owner) {
-      if (owner.treeId !== tree.treeId || owner.role !== 'owner') {
-        throw new Error("A new tree's first member must be its owner")
-      }
-      const createdAt = now()
       await client.send(
-        new TransactWriteCommand({
-          TransactItems: [
-            {
-              Put: {
-                TableName: tableName,
-                Item: {
-                  PK: `TREE#${tree.treeId}`,
-                  SK: 'META',
-                  // The admin lists every tree from the index (ADR 0012).
-                  GSI1PK: 'TREES',
-                  GSI1SK: `TREE#${tree.treeId}`,
-                  treeId: tree.treeId,
-                  name: tree.name,
-                  version: 0,
-                  createdAt: createdAt.toISOString(),
-                },
-                ConditionExpression: 'attribute_not_exists(PK)',
-              },
-            },
-            {
-              Put: {
-                TableName: tableName,
-                Item: memberItem(owner, createdAt),
-                ConditionExpression: 'attribute_not_exists(PK)',
-              },
-            },
-          ],
-        }),
+        new TransactWriteCommand({ TransactItems: newTreePuts(tableName, tree, owner, now()) }),
       )
     },
   }

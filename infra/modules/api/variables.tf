@@ -53,6 +53,16 @@ variable "clear_function_arn" {
   type        = string
 }
 
+variable "import_function_name" {
+  description = "Name of the import function, which the API invokes for each clone."
+  type        = string
+}
+
+variable "import_function_arn" {
+  description = "ARN of the import function."
+  type        = string
+}
+
 variable "user_pool_id" {
   description = "The environment's Cognito user pool, whose accounts the API finds, creates and deletes."
   type        = string

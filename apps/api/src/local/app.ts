@@ -10,6 +10,9 @@ import type { Mailer } from '../email/mailer.ts'
 import { createMemoryMailer } from '../email/memory.ts'
 import type { ClearRequest } from '../clear/event.ts'
 import { runClear } from '../clear/run.ts'
+import { createDynamoCloneRepository } from '../clones/dynamodb.ts'
+import type { CloneRequest } from '../clones/event.ts'
+import { runClone } from '../clones/run.ts'
 import type { ExportStore } from '../exports/files.ts'
 import { createS3ExportStore } from '../exports/files.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
@@ -57,6 +60,8 @@ export interface LocalAppOptions {
    * done when the response comes; tests pass their own to see it running.
    */
   startClear?: (request: ClearRequest) => Promise<void>
+  /** Starts a stored clone, which by default runs within the request, as a clear does. */
+  startClone?: (request: CloneRequest) => Promise<void>
   /** Sign-in accounts. There is no local Cognito, so by default an empty one in memory. */
   accounts?: AccountDirectory
   /** Sends email. By default one that keeps it in memory: the local server sends none. */
@@ -77,6 +82,7 @@ export function createLocalApp(
     transfersUrl = DEFAULT_TRANSFERS_URL,
     exportFiles = new Map(),
     startClear,
+    startClone,
     accounts = createMemoryAccountDirectory(),
     mailer = createMemoryMailer(),
     site = LOCAL_SITE,
@@ -101,6 +107,10 @@ export function createLocalApp(
   const records = createDynamoRecordRepository({ client, tableName })
   const imports = createDynamoImportRepository({ client, tableName })
   const clears = createDynamoClearRepository({ client, tableName })
+  const clones = createDynamoCloneRepository({ client, tableName })
+  const cloneInRequest = async (request: CloneRequest) => {
+    await runClone({ records, clones }, request)
+  }
   const runInRequest = async (request: ClearRequest) => {
     await runClear({ records, clears }, request)
   }
@@ -113,6 +123,8 @@ export function createLocalApp(
     exportStore,
     clears,
     clearStarter: { start: startClear ?? runInRequest },
+    clones,
+    cloneStarter: { start: startClone ?? cloneInRequest },
     links: createDynamoLinkRepository({ client, tableName }),
     accounts,
     signIns: createDynamoSignInRepository({ client, tableName }),

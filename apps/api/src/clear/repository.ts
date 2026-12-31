@@ -1,4 +1,5 @@
 import type { ClearCounts, ClearFailure, ClearJob } from '@dendrogeny/domain'
+import type { BusyOutcome } from '../running-job.ts'
 
 /**
  * A clear job as stored (ADR 0009): what the owner sees, plus its tree and who started it.
@@ -7,7 +8,7 @@ import type { ClearCounts, ClearFailure, ClearJob } from '@dendrogeny/domain'
 export type StoredClearJob = ClearJob & { treeId: string; createdBy: string; deletesTree?: true }
 
 /** What starting a clear did: started it, or found the tree missing or held by another job. */
-export type ClearStartOutcome = 'started' | 'no_tree' | 'import_running' | 'clear_running'
+export type ClearStartOutcome = 'started' | 'no_tree' | BusyOutcome
 
 /** Where clear jobs are kept, and how the route and the clear function move them on. */
 export interface ClearRepository {
@@ -35,8 +36,8 @@ export interface ClearRepository {
 
   /**
    * Finishes a deletion once the tree is cleared: removes the tree's history, its other clear
-   * jobs and its members, then, in one transaction, marks the job done and removes META. Only the job
-   * itself is left, so the person who deleted the tree can follow it. Until that transaction,
+   * jobs, its clone job and its members, then, in one transaction, marks the job done and
+   * removes META. Only the job itself is left, so the person who deleted the tree can follow it. Until that transaction,
    * the tree and its owner remain, so a failure can be followed by deleting again.
    */
   finishDeletion(

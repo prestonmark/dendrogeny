@@ -21,6 +21,7 @@ import {
 } from '@aws-sdk/lib-dynamodb'
 import { z } from 'zod'
 import { InvalidCursorError } from '../paging.ts'
+import { busyOutcome } from '../running-job.ts'
 import {
   copyItems,
   copySortKey,
@@ -149,6 +150,8 @@ const storedEntrySchema = z.discriminatedUnion('kind', [
     deletesTree: z.literal(true).optional(),
   }),
   z.object({ ...base, kind: z.literal('download') }),
+  z.object({ ...base, kind: z.literal('cloned') }),
+  z.object({ ...base, kind: z.literal('copied_from_tree') }),
   z.object({
     ...base,
     kind: z.literal('history_removed'),
@@ -181,7 +184,7 @@ function decodeCursor(cursor: string): string {
 interface CancellationReason {
   Code?: string
   /** The item as it was, in DynamoDB's own JSON: the document client leaves it so. */
-  Item?: { sequence?: { S?: string }; runningJobKind?: { S?: string } }
+  Item?: { sequence?: { S?: string } }
 }
 
 function cancellationReasons(error: unknown): CancellationReason[] | undefined {
@@ -469,7 +472,7 @@ export function createDynamoHistoryRepository({
         const [meta] = cancellationReasons(error) ?? []
         if (meta?.Code !== 'ConditionalCheckFailed') throw error
         if (!meta.Item) return 'no_tree'
-        return meta.Item.runningJobKind?.S === 'clear' ? 'clear_running' : 'import_running'
+        return busyOutcome(meta.Item)
       }
 
       // Every copy kept until now, by entry, by keys alone.

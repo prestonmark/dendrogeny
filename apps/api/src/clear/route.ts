@@ -3,6 +3,7 @@ import { clearTreeRequestSchema, recordIdSchema } from '@dendrogeny/domain'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { AuthEnv, createAuth } from '../auth/middleware.ts'
+import { busyError } from '../running-job.ts'
 import type { TreeRepository } from '../trees/repository.ts'
 import type { ClearRepository } from './repository.ts'
 import type { ClearStarter } from './starter.ts'
@@ -74,8 +75,7 @@ export function clearRoutes(
         startedAt,
       })
       if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
-      if (outcome === 'import_running') return c.json({ error: 'import_in_progress' }, 409)
-      if (outcome === 'clear_running') return c.json({ error: 'clear_in_progress' }, 409)
+      if (outcome !== 'started') return c.json({ error: busyError(outcome) }, 409)
 
       try {
         await starter.start({ treeId, clearId })

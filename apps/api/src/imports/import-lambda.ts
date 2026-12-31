@@ -1,6 +1,9 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { S3Client } from '@aws-sdk/client-s3'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
+import { createDynamoCloneRepository } from '../clones/dynamodb.ts'
+import { cloneRequestFromEvent } from '../clones/event.ts'
+import { runClone } from '../clones/run.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { createDynamoImportRepository } from './dynamodb.ts'
 import { uploadsFromEvent } from './event.ts'
@@ -16,13 +19,20 @@ const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 const dependencies = {
   records: createDynamoRecordRepository({ client, tableName }),
   imports: createDynamoImportRepository({ client, tableName }),
+  clones: createDynamoCloneRepository({ client, tableName }),
   files: createS3UploadStore({ client: new S3Client({}), bucket: transfersBucket }),
 }
 
 /**
- * Entry point for the import Lambda, invoked by S3 when a file arrives under imports/. An
- * error before a job starts lets Lambda retry the event; starting a job is idempotent.
+ * Entry point for the import Lambda, which fills trees: invoked by S3 when a file arrives under
+ * imports/, and by the API to run a clone (ADR 0014). An error before a job starts lets Lambda
+ * retry the event; starting a job is idempotent.
  */
 export async function handler(event: unknown): Promise<void> {
+  const clone = cloneRequestFromEvent(event)
+  if (clone) {
+    await runClone(dependencies, clone)
+    return
+  }
   for (const upload of uploadsFromEvent(event)) await runImport(dependencies, upload)
 }

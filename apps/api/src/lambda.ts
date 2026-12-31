@@ -10,6 +10,8 @@ import { createCognitoAccountDirectory } from './accounts/cognito.ts'
 import { createApp } from './app.ts'
 import { createDynamoClearRepository } from './clear/dynamodb.ts'
 import { createLambdaClearStarter } from './clear/starter.ts'
+import { createDynamoCloneRepository } from './clones/dynamodb.ts'
+import { createLambdaCloneStarter } from './clones/starter.ts'
 import { createSesMailer } from './email/ses.ts'
 import { createS3ExportStore } from './exports/files.ts'
 import { createDynamoImportRepository } from './imports/dynamodb.ts'
@@ -41,6 +43,8 @@ const transfersBucket = process.env.TRANSFERS_BUCKET
 if (!transfersBucket) throw new Error('TRANSFERS_BUCKET is not set')
 const clearFunctionName = process.env.CLEAR_FUNCTION_NAME
 if (!clearFunctionName) throw new Error('CLEAR_FUNCTION_NAME is not set')
+const importFunctionName = process.env.IMPORT_FUNCTION_NAME
+if (!importFunctionName) throw new Error('IMPORT_FUNCTION_NAME is not set')
 const userPoolId = process.env.USER_POOL_ID
 if (!userPoolId) throw new Error('USER_POOL_ID is not set')
 const siteName = process.env.SITE_NAME
@@ -52,6 +56,7 @@ if (!emailFrom) throw new Error('EMAIL_FROM is not set')
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 const s3 = new S3Client({})
+const lambda = new LambdaClient({})
 
 const app = createApp({
   memberships: createDynamoMembershipRepository({ client, tableName }),
@@ -62,8 +67,13 @@ const app = createApp({
   exportStore: createS3ExportStore({ client: s3, bucket: transfersBucket }),
   clears: createDynamoClearRepository({ client, tableName }),
   clearStarter: createLambdaClearStarter({
-    client: new LambdaClient({}),
+    client: lambda,
     functionName: clearFunctionName,
+  }),
+  clones: createDynamoCloneRepository({ client, tableName }),
+  cloneStarter: createLambdaCloneStarter({
+    client: lambda,
+    functionName: importFunctionName,
   }),
   links: createDynamoLinkRepository({ client, tableName }),
   accounts: createCognitoAccountDirectory({
