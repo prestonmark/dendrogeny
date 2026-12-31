@@ -93,6 +93,8 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 - **Copies are compressed** with gzip. A record is at most 300 KB (ADR 0009), so a pair almost always fits one item. One that doesn't is split into two items, `…#before` and `…#after`.
 - **Saving is idempotent**: each copy carries the stream position it came from, and is put only if it isn't there. A repeated batch finds its own copies and writes nothing new.
 - **A copy is saved only while its entry exists**, in a transaction that checks it. So an edit just before a tree deletion can't leave family data behind once the tree's history has gone.
+- **Copies under one entry are saved together** (#227): up to 49 records in a transaction, which checks the entry once. DynamoDB refuses transactions that meet on an item, and every copy's meets on its entry, so one tree's copies are also saved one transaction at a time. A transaction refused because DynamoDB was busy is tried again for a few seconds. If one record can't be saved, the others under its entry are saved one by one.
+  - At first each copy had a transaction of its own, 10 at once. A merged import that changed 4,844 records in dev had its copies saved at about 10 a second, with over 4,000 refused.
 - **Retries:** the function reports the first record that failed, and Lambda retries the batch from there, splitting it in half to isolate a bad record. Stream records that still fail go to an SQS queue, which keeps their positions for 14 days, and the function logs counts and error types. Their entries still exist, without copies, and the history says no details were kept.
 - **Locally**, a reader drains DynamoDB Local's stream and hands the records to the same code, as Lambda would: tests when they choose, and the local server every second.
 
@@ -277,7 +279,7 @@ Importing into an empty tree works as before. A tree with data takes a merged im
 - **Proposals and their files expire after 7 days**, with their own lifecycle rule in the transfers bucket. An expired job reports `expired`. They're deleted sooner once the import is applied, fails or is replaced, or when the tree is cleared or deleted. Only an import that can be matched again, or whose run died, leaves them for the rule.
 - **The job's new states** are `matching`, `review` and `applying`. Its new failures are `tree_changed` (when the tree moves during matching, after which `rematch` can try again), `expired` and `replaced`.
 - **A failed or timed-out apply** leaves part of the file written. It releases the tree, the report says so, and the history entry records it. As for imports, a repeated run does nothing. Point-in-time recovery is the fallback.
-- **Owner only**, like imports. A 10,000-person tree with a 5,000-person file must finish within the function's 5 minutes. On a laptop with DynamoDB Local (#202), matching takes about 0.5 seconds and applying another 0.5, with a proposal of 1.1 MB gzipped. Lambda has been about ten times slower for matching.
+- **Owner only**, like imports. A 10,000-person tree with a 5,000-person file must finish within the function's 5 minutes. On a laptop with DynamoDB Local (#202), matching takes about 0.5 seconds and applying another 0.5, with a proposal of 1.1 MB gzipped. In dev the function took 6.9 seconds to match and 17.1 to apply, changing 4,689 people, with at most 320 of its 1,024 MB. Ending the import updates the entry that the history function is checking for its copies, so that is tried again if they meet (#227).
 
 ### Routes
 

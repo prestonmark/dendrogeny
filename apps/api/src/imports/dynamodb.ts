@@ -16,6 +16,7 @@ import { entryKey, entryPut } from '../history/dynamodb.ts'
 import type { HistoryCounts } from '../history/repository.ts'
 import { summaryEntry } from '../history/summary.ts'
 import { busyOutcome } from '../running-job.ts'
+import { backoff, refusedAsBusy } from '../transaction-busy.ts'
 import {
   ImportMovedOnError,
   InvalidStoredImportError,
@@ -59,10 +60,11 @@ export interface DynamoImportOptions {
 
 const MAX_START_ATTEMPTS = 5
 
-function backoff(attempt: number): Promise<void> {
-  const delay = Math.random() * 50 * 2 ** attempt
-  return new Promise((resolve) => setTimeout(resolve, delay))
-}
+/**
+ * How many times ending a job that holds the tree is tried: up to about 6 seconds in all, so
+ * finishing and then failing fit in the 20 kept for them (IMPORT_STOP_SECONDS).
+ */
+const MAX_END_ATTEMPTS = 7
 
 interface CancellationReason {
   Code?: string
@@ -139,6 +141,22 @@ export function createDynamoImportRepository({
         ExpressionAttributeNames: { '#version': 'version' },
         ExpressionAttributeValues: { ':one': 1, ':now': finishedAt.toISOString(), ':id': importId },
       },
+    }
+  }
+
+  /**
+   * Ends a job that holds the tree. The history function checks a merged import's entry for the
+   * copies it saves, and this updates it, so the two can meet (#227): then it's tried again.
+   */
+  async function end(command: TransactWriteCommand): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await client.send(command)
+        return
+      } catch (error) {
+        if (!refusedAsBusy(error) || attempt >= MAX_END_ATTEMPTS) throw error
+        await wait(attempt)
+      }
     }
   }
 
@@ -235,7 +253,7 @@ export function createDynamoImportRepository({
       const from = job?.state === 'applying' ? 'applying' : 'running'
       const { merge } = report
       const { people, families, sources } = merge?.added ?? report.counts
-      await client.send(
+      await end(
         new TransactWriteCommand({
           TransactItems: [
             {
@@ -281,7 +299,7 @@ export function createDynamoImportRepository({
         },
       }
       if (job?.state === 'running' || job?.state === 'applying') {
-        await client.send(
+        await end(
           new TransactWriteCommand({
             TransactItems: [
               { Update: update },

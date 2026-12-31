@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CopyStore } from './save.ts'
-import { handleStreamEvent, saveCopies } from './save.ts'
+import { handleStreamEvent, HistoryBusyError, saveCopies } from './save.ts'
 import type { StreamRecord } from './stream.ts'
 import type { StoredEditEntry } from './repository.ts'
 
@@ -61,9 +61,18 @@ function entry(entryId: string, records: StoredEditEntry['records']): StoredEdit
 
 /** A store that saves everything and finds no entries, unless told otherwise. */
 function fakeStore(implementation: Partial<CopyStore> = {}) {
+  const saveCopy = vi.fn<CopyStore['saveCopy']>(
+    implementation.saveCopy ?? (() => Promise.resolve('saved')),
+  )
   return {
-    saveCopy: vi.fn<CopyStore['saveCopy']>(
-      implementation.saveCopy ?? (() => Promise.resolve('saved')),
+    saveCopy,
+    // An entry's copies together are, by default, as they'd be one by one.
+    saveTogether: vi.fn<CopyStore['saveTogether']>(
+      implementation.saveTogether ??
+        ((treeId, entryId, copies) =>
+          Promise.all(
+            copies.map((each) => saveCopy(treeId, entryId, each.key, each.copies, each.sequence)),
+          )),
     ),
     entriesBetween: vi.fn<CopyStore['entriesBetween']>(
       implementation.entriesBetween ?? (() => Promise.resolve([])),
@@ -207,6 +216,96 @@ describe('saveCopies', () => {
       counts: { saved: 1, already: 0, skipped: 0, invalid: 0, noEntry: 0, removed: 0, failed: 2 },
       firstFailure: '2',
     })
+  })
+})
+
+// A merged import changes thousands of records under one entry (#227). DynamoDB refuses
+// transactions that meet on an item, as any two copies' do on their entry.
+describe('saveCopies: many records under one entry', () => {
+  const ids = Array.from(
+    { length: 30 },
+    (_, n) => `44444444-4444-4444-8444-${String(n).padStart(12, '0')}`,
+  )
+  const edits = ids.map((id, n) => streamRecord(String(n + 1), 'INSERT', item(id, 2, ENTRY)))
+  const silent = () => vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+  it("saves each entry's copies together, in the order they came", async () => {
+    const store = fakeStore()
+    const other = streamRecord('99', 'INSERT', item(BEA, 1, LATER))
+    const summary = await saveCopies(store, [...edits.slice(0, 10), other, ...edits.slice(10)])
+    expect(store.saveTogether).toHaveBeenCalledTimes(2)
+    const calls = store.saveTogether.mock.calls.map(([treeId, entryId, copies]) => ({
+      treeId,
+      entryId,
+      ids: copies.map(({ key }) => key.id),
+    }))
+    expect(calls).toEqual([
+      { treeId: TREE, entryId: ENTRY, ids },
+      { treeId: TREE, entryId: LATER, ids: [BEA] },
+    ])
+    expect(summary.counts).toMatchObject({ saved: 31, failed: 0 })
+  })
+
+  it('counts what became of each', async () => {
+    const outcomes = ['saved', 'already', 'removed', 'saved', 'no_entry'] as const
+    const store = fakeStore({ saveTogether: () => Promise.resolve([...outcomes]) })
+    const summary = await saveCopies(store, edits.slice(0, 5))
+    expect(summary.counts).toMatchObject({ saved: 2, already: 1, removed: 1, noEntry: 1 })
+    expect(summary.firstFailure).toBeUndefined()
+  })
+
+  it("saves the rest one by one when one of them can't be saved", async () => {
+    silent()
+    const bad = ids[12]
+    const store = fakeStore({
+      saveTogether: () => Promise.reject(new TypeError(SECRET_NAME)),
+      saveCopy: (_tree, _entry, key) =>
+        key.id === bad ? Promise.reject(new TypeError(SECRET_NAME)) : Promise.resolve('saved'),
+    })
+    const summary = await saveCopies(store, edits)
+    expect(summary.counts).toMatchObject({ saved: 29, failed: 1 })
+    expect(summary.firstFailure).toBe('13')
+  })
+
+  it("doesn't try one by one when DynamoDB is too busy, leaving the batch to be retried", async () => {
+    const errors = silent()
+    const store = fakeStore({ saveTogether: () => Promise.reject(new HistoryBusyError()) })
+    const summary = await saveCopies(store, edits)
+    expect(store.saveCopy).not.toHaveBeenCalled()
+    expect(summary.counts).toMatchObject({ saved: 0, failed: 30 })
+    expect(summary.firstFailure).toBe('1')
+    // Once for them all, not once for each.
+    expect(errors).toHaveBeenCalledTimes(1)
+  })
+
+  it('never saves two things under one tree at once, deletions included', async () => {
+    const deleted = ids.map((id) => ({
+      type: 'person' as const,
+      id,
+      action: 'delete' as const,
+      version: 1,
+    }))
+    let running = 0
+    let most = 0
+    const slowly = async <T>(result: T) => {
+      running += 1
+      most = Math.max(most, running)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      running -= 1
+      return result
+    }
+    const store = fakeStore({
+      entriesBetween: () => Promise.resolve([entry(ENTRY, deleted)]),
+      saveCopy: () => slowly('saved' as const),
+      saveTogether: (_tree, _entry, copies) => slowly(copies.map(() => 'saved' as const)),
+    })
+    const summary = await saveCopies(store, [
+      ...ids.map((id, n) => streamRecord(String(n + 1), 'REMOVE', item(id, 1))),
+      streamRecord('98', 'INSERT', item(ADA, 2, ENTRY)),
+      streamRecord('99', 'INSERT', item(BEA, 2, ENTRY)),
+    ])
+    expect(summary.counts).toMatchObject({ saved: 32, failed: 0 })
+    expect(most).toBe(1)
   })
 })
 
