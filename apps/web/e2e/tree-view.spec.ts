@@ -9,6 +9,7 @@ import {
   setMyPerson,
   signInAs,
   TREE,
+  treeAtRest,
 } from './fixtures.ts'
 
 let ids: Map<string, string>
@@ -18,15 +19,7 @@ let ids: Map<string, string>
  * its usual size, where grandparents can be outside the view, most of all on a phone.
  */
 async function dragIntoView(page: Page, tree: Locator, box: Locator) {
-  // Recentering glides, so wait until the drawing stops moving before measuring.
-  const viewport = tree.locator('[data-viewport]')
-  await expect
-    .poll(async () => {
-      const before = await viewport.getAttribute('transform')
-      await page.waitForTimeout(100)
-      return before === (await viewport.getAttribute('transform'))
-    })
-    .toBe(true)
+  await treeAtRest(page)
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const frame = await tree.boundingBox()
     const target = await box.boundingBox()

@@ -499,6 +499,18 @@ describe('the list of trees', () => {
     expect(api.fetchGraph).toHaveBeenCalledWith(USER.accessToken, 'tree-b', undefined)
   })
 
+  it('lets someone who has just chosen another page go there, not to their only tree', async () => {
+    let answer: (me: Me) => void = () => undefined
+    const fetchMe = () => new Promise<Me>((resolve) => (answer = resolve))
+    const { history } = renderApp({ api: treeApi({ fetchMe }) })
+    await pageHeading('Your family trees')
+    // /api/me answers just after the click, while the account page's code is still loading.
+    fireEvent.click(within(openMenu('Your account')).getByRole('link', { name: 'Your account' }))
+    answer(ONE_TREE)
+    await pageHeading('Your account')
+    expect(history.location.pathname).toBe('/account')
+  })
+
   it('says so when the user belongs to no tree', async () => {
     renderApp({ api: treeApi({ me: [{ userId: 'user-1', trees: [] }] }) })
     expect(await screen.findByText(/haven't been added to a family tree yet/)).toBeDefined()

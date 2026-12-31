@@ -60,8 +60,9 @@ function renderAt(path: string, me: Me, options: { email?: string } = {}) {
 }
 
 /**
- * Renders the page and waits for its heading, once /api/me has loaded and the header shows
- * what it holds: someone in one tree goes straight to it, as the list of trees does.
+ * Renders the page and waits for its heading: someone in one tree goes straight to it, as the
+ * list of trees does. The list's heading shows before /api/me loads, so wait for what the
+ * header takes from that, such as the Admin button.
  */
 async function renderPage(path: string, me: Me, options: { email?: string } = {}) {
   const rendered = renderAt(path, me, options)
@@ -78,6 +79,8 @@ const banner = () => screen.getByRole('banner')
 const profileButton = () => screen.findByRole('button', { name: 'Your account' })
 const treeButton = () => screen.queryByRole('button', { name: 'Tree' })
 const adminButton = () => screen.queryByRole('button', { name: 'Admin' })
+/** The Admin button, once /api/me says who the admin is. */
+const findAdminButton = () => screen.findByRole('button', { name: 'Admin' })
 const list = (name: string) => screen.queryByRole('list', { name })
 
 /** Each item's text, in order; an item holding a group gives the group's name. */
@@ -172,7 +175,7 @@ describe('the profile button', () => {
 describe('the Tree menu', () => {
   it('is only inside a tree: the list of trees has none', async () => {
     await renderPage('/', meWith([ASH, BIRCH]))
-    await profileButton()
+    await screen.findByRole('link', { name: ASH.name })
     expect(treeButton()).toBeNull()
   })
 
@@ -261,10 +264,7 @@ describe('the Admin menu', () => {
 
   it('gives the admin Users, Trees and Create a tree for someone', async () => {
     await renderPage('/', meWith([], { admin: true }))
-    await profileButton()
-    const button = adminButton()
-    if (!button) throw new Error('No Admin button')
-    fireEvent.click(button)
+    fireEvent.click(await findAdminButton())
     const menu = list('Admin')
     expect(itemsOf(menu)).toEqual(ADMIN_LINKS.map(([name]) => name))
     for (const [name, href] of ADMIN_LINKS) {
@@ -278,8 +278,7 @@ describe('the Admin menu', () => {
 
   it('is shown from a small screen up; on a phone its links are a group in the profile menu', async () => {
     await renderPage('/', meWith([], { admin: true }))
-    await profileButton()
-    expect(adminButton()?.closest('[data-from-small]')).not.toBeNull()
+    expect((await findAdminButton()).closest('[data-from-small]')).not.toBeNull()
     const menu = await openProfile()
     expect(itemsOf(menu)).toEqual([
       `Signed in as ${EMAIL}`,
