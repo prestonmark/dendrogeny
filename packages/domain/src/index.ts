@@ -242,6 +242,7 @@ export {
   type UndoRefusal,
 } from './undo.ts'
 export {
+  currentImportResponseSchema,
   IMPORT_CONFLICT_FACTS,
   IMPORT_FAILURES,
   IMPORT_STATES,
@@ -256,6 +257,8 @@ export {
   startImportRequestSchema,
   startImportResponseSchema,
   type ApplyImportRequest,
+  type CurrentImport,
+  type CurrentImportResponse,
   type ImportConflictFact,
   type ImportFailure,
   type ImportJob,

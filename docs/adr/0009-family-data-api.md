@@ -33,6 +33,7 @@ Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use t
 | `GET /api/trees/:treeId/sources`              | viewer                   | Every source's ID and title, for choosing a citation (#59)        |
 | `POST /api/trees/:treeId/changes`             | editor                   | Creates, updates and deletes, applied atomically (#60)            |
 | `POST /api/trees/:treeId/imports`             | owner                    | Starts an import and returns an upload link (#61)                 |
+| `GET /api/trees/:treeId/imports`              | owner                    | The merged import under way, if any (#203, ADR 0014)              |
 | `GET /api/trees/:treeId/imports/:id`          | owner                    | An import's state and report (#61)                                |
 | `POST /api/trees/:treeId/imports/:id/apply`   | owner                    | Applies the matches accepted for a merged import (#202, ADR 0014) |
 | `POST /api/trees/:treeId/imports/:id/rematch` | owner                    | Matches a merged import's file again (#202, ADR 0014)             |

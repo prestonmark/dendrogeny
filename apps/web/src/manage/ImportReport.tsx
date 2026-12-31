@@ -53,7 +53,8 @@ export function ImportReport({ report }: { report: ImportJobReport }) {
   )
 }
 
-function CountTable({
+/** Counts with what each is of. */
+export function CountTable({
   caption,
   rows,
 }: {
@@ -69,7 +70,9 @@ function CountTable({
             <th scope="row" className="py-1 font-normal text-quiet">
               {label}
             </th>
-            <td className="py-1 text-right tabular-nums text-ink">{count}</td>
+            <td className="py-1 text-right tabular-nums text-ink">
+              {count.toLocaleString('en-US')}
+            </td>
           </tr>
         ))}
       </tbody>

@@ -1,31 +1,15 @@
-import { MAX_IMPORT_BYTES, type ImportFailure, type ImportJobReport } from '@dendrogeny/domain'
+import { MAX_IMPORT_BYTES, type ImportJobReport } from '@dendrogeny/domain'
 import { useId, useState, type SubmitEvent } from 'react'
 import { ApiError, type Api } from '../api.ts'
 import { LongWait } from '../brand/Loading.tsx'
+import { IMPORT_FAILURE_WORDS } from '../imports/failures.ts'
 import { Alert, Button, FIELD, LABEL, SESSION_ENDED, sleep } from '../ui.tsx'
 import { ImportReport } from './ImportReport.tsx'
 import { useAlive } from './useAlive.ts'
 
-const FAILURES: Record<ImportFailure, string> = {
-  unreadable_file: "This doesn't look like a GEDCOM file, or it couldn't be read.",
-  unsupported_encoding:
-    "This file uses an old character set (ANSEL) that isn't supported. Export it from your genealogy program again as UTF-8.",
-  tree_not_empty: 'The tree already has people in it. Clear it first, then import.',
-  file_too_large: 'The file was larger than allowed.',
-  record_too_large: 'One record in the file is too large to store, so nothing was imported.',
-  not_uploaded: "The file didn't arrive in time. Please try again.",
-  timed_out: 'The import took too long and stopped. Clear the tree, then try again.',
-  internal_error: 'Something went wrong while importing, so nothing was kept. Please try again.',
-  // Only an import into a tree with data ends these ways, from the review page (#203).
-  tree_changed:
-    'The tree was changed while the file was being compared with it. Please import the file again.',
-  expired: "The import wasn't reviewed in time, so the file was deleted. Please import it again.",
-  replaced: 'Another import was started, which took the place of this one.',
-}
-
 /** What the API's refusals mean to the owner. */
 const REFUSALS: Record<string, string> = {
-  tree_not_empty: FAILURES.tree_not_empty,
+  tree_not_empty: IMPORT_FAILURE_WORDS.tree_not_empty,
   import_in_progress: 'Another import is already running. Wait for it to finish.',
   clear_in_progress: "The tree is being cleared. Import when it's done.",
   clone_in_progress: 'The tree is still being copied. Wait for it to finish.',
@@ -45,11 +29,16 @@ export interface ImportSectionProps {
   pollMs?: number
   /** Called once when an import finishes, done or failed, as either changes the tree. */
   onTreeChanged?: () => void
+  /** Whether the tree has people in it, so the file is merged into it once reviewed (#203). */
+  hasPeople?: boolean
+  /** Called with a merged import once its file is uploaded, to go to its review. */
+  onReview?: (importId: string) => void
 }
 
 /**
  * Choosing a GEDCOM file, uploading it straight to storage, then following the import job
- * until it is done (ADR 0009).
+ * until it is done (ADR 0009). In a tree with people in it, the job is followed and reviewed on
+ * a page of its own instead (ADR 0014).
  */
 export function ImportSection({
   api,
@@ -57,6 +46,8 @@ export function ImportSection({
   treeId,
   pollMs = 2000,
   onTreeChanged,
+  hasPeople = false,
+  onReview,
 }: ImportSectionProps) {
   const [state, setState] = useState<State>({ kind: 'choosing' })
   const [file, setFile] = useState<File | undefined>()
@@ -70,8 +61,22 @@ export function ImportSection({
   async function run(chosen: File) {
     setState({ kind: 'uploading' })
     let importId: string
+    let merged = hasPeople && onReview !== undefined
+    const startMerged = () => api.startImport(accessToken, treeId, chosen.size, { merge: true })
     try {
-      const started = await api.startImport(accessToken, treeId, chosen.size)
+      let started
+      try {
+        started = merged
+          ? await startMerged()
+          : await api.startImport(accessToken, treeId, chosen.size)
+      } catch (error) {
+        // Someone has added people since this page loaded the tree. Nothing is written before
+        // the review, so the file can be compared with them.
+        const found = error instanceof ApiError && error.code === 'tree_not_empty'
+        if (merged || !found || !onReview) throw error
+        merged = true
+        started = await startMerged()
+      }
       importId = started.importId
       try {
         await api.uploadImport(started.upload, chosen)
@@ -81,6 +86,11 @@ export function ImportSection({
       }
     } catch (error) {
       fail(refusal(error))
+      return
+    }
+
+    if (merged) {
+      if (isAlive()) onReview?.(importId)
       return
     }
 
@@ -103,7 +113,7 @@ export function ImportSection({
         return
       }
       if (job.state === 'failed') {
-        fail(FAILURES[job.failure])
+        fail(IMPORT_FAILURE_WORDS[job.failure])
         return
       }
       setState({ kind: 'importing' })
@@ -130,8 +140,9 @@ export function ImportSection({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-quiet">
-        Imports go into an empty tree. The file goes straight to private storage and is deleted once
-        it has been read.
+        {hasPeople
+          ? "The file is compared with the people already in this tree. You choose who is the same person, and nothing changes until then. The file goes straight to private storage, and is deleted once it's merged, or after a week."
+          : 'Imports go into an empty tree. The file goes straight to private storage and is deleted once it has been read.'}
       </p>
       {state.kind === 'choosing' && (
         <form onSubmit={submit} className="flex flex-col gap-3">

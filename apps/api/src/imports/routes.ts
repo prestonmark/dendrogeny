@@ -5,6 +5,7 @@ import {
   importProposalSchema,
   recordIdSchema,
   startImportRequestSchema,
+  type CurrentImportResponse,
   type ImportJob,
   type StartImportResponse,
 } from '@dendrogeny/domain'
@@ -179,6 +180,16 @@ export function importRoutes(
       return c.json(response, 201)
     },
   )
+
+  routes.get('/trees/:treeId/imports', auth.requireRole('owner'), async (c) => {
+    const response: CurrentImportResponse = {}
+    for (const job of await imports.list(c.req.param('treeId'))) {
+      const { id, state, ...seen } = jobAsSeen(job, now())
+      if (state !== 'matching' && state !== 'review' && state !== 'applying') continue
+      response.current = { id, state, ...('expiresAt' in seen && { expiresAt: seen.expiresAt }) }
+    }
+    return c.json(response)
+  })
 
   routes.get('/trees/:treeId/imports/:importId', auth.requireRole('owner'), async (c) => {
     const found = await findJob(c)

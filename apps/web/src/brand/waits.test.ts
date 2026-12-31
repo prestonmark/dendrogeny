@@ -37,6 +37,7 @@ describe('waiting', () => {
     const users = sources.filter((path) => /<LongWait>/.test(read(path)))
     expect(users).toEqual([
       'download/ExportSection.tsx',
+      'imports/ReviewImportPage.tsx',
       'manage/ClearSection.tsx',
       'manage/DeleteSection.tsx',
       'manage/ImportSection.tsx',
