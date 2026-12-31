@@ -262,9 +262,15 @@ export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart
     case 'member_left':
       return ['Left the tree']
     case 'import':
-      return entry.outcome === 'done' && entry.counts
-        ? [`Imported ${countsWords(entry.counts)}`]
-        : ['Tried to import a file, which failed']
+      if (entry.outcome === 'started') return ['Started merging a file into the tree']
+      if (entry.outcome === 'failed' || !entry.counts) {
+        return ['Tried to import a file, which failed']
+      }
+      return [
+        entry.changed
+          ? `Merged a file into the tree: added ${countsWords(entry.counts)}; changed ${countsWords(entry.changed)}`
+          : `Imported ${countsWords(entry.counts)}`,
+      ]
     case 'clear':
       if (entry.outcome === 'done' && entry.counts) {
         return [`Cleared the tree of ${countsWords(entry.counts)}`]

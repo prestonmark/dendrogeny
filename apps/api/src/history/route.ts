@@ -5,6 +5,7 @@ import {
   type HistoryActor,
   type HistoryCopy,
   type HistoryEditEntry,
+  type HistoryImportEntry,
   type HistoryEntry,
   type HistoryEntryDetail,
   type HistoryMember,
@@ -106,10 +107,11 @@ export function historyRoutes(
     })
   }
 
-  /** Edit entries as the caller may see them, for a record's own history. */
-  async function shownEdits(c: Context<AuthEnv>, entries: StoredHistoryEntry[]) {
+  /** The entries that change records, as the caller may see them, for a record's own history. */
+  async function shownChanges(c: Context<AuthEnv>, entries: StoredHistoryEntry[]) {
     return (await shown(c, entries)).filter(
-      (entry): entry is HistoryEditEntry => entry.kind === 'edit',
+      (entry): entry is HistoryEditEntry | HistoryImportEntry =>
+        entry.kind === 'edit' || entry.kind === 'import',
     )
   }
 
@@ -146,7 +148,8 @@ export function historyRoutes(
     if (!entry) return c.json({ error: 'not_found' }, 404)
     const [shownEntry] = await shown(c, [entry])
     if (!shownEntry) return c.json({ error: 'not_found' }, 404)
-    // Only edits change records, so only they have copies.
+    // Only edits list the records they change. A merged import can change thousands, whose copies
+    // are in each record's own history (#202).
     if (entry.kind !== 'edit') {
       const detail: HistoryEntryDetail = { ...shownEntry, copies: [] }
       return c.json(detail)
@@ -223,7 +226,9 @@ export function historyRoutes(
           treeId,
           page.copies.map((copy) => copy.entryId),
         )
-        const byId = new Map((await shownEdits(c, entries)).map((entry) => [entry.entryId, entry]))
+        const byId = new Map(
+          (await shownChanges(c, entries)).map((entry) => [entry.entryId, entry]),
+        )
         const changes = page.copies.flatMap(({ entryId, copy }): RecordChange[] => {
           const entry = byId.get(entryId)
           if (!entry) return []

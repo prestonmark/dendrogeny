@@ -7,9 +7,10 @@ import { runClone } from '../clones/run.ts'
 import { createDynamoDistinctRepository } from '../duplicates/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { createDynamoImportRepository } from './dynamodb.ts'
-import { uploadsFromEvent } from './event.ts'
-import { createS3UploadStore } from './files.ts'
+import { importStepFromEvent, uploadsFromEvent } from './event.ts'
+import { createS3ImportFileStore } from './files.ts'
 import { runImport } from './run.ts'
+import { runImportStep } from './run-merge.ts'
 
 const tableName = process.env.TABLE_NAME
 if (!tableName) throw new Error('TABLE_NAME is not set')
@@ -22,18 +23,23 @@ const dependencies = {
   imports: createDynamoImportRepository({ client, tableName }),
   clones: createDynamoCloneRepository({ client, tableName }),
   distinct: createDynamoDistinctRepository({ client, tableName }),
-  files: createS3UploadStore({ client: new S3Client({}), bucket: transfersBucket }),
+  files: createS3ImportFileStore({ client: new S3Client({}), bucket: transfersBucket }),
 }
 
 /**
  * Entry point for the import Lambda, which fills trees: invoked by S3 when a file arrives under
- * imports/, and by the API to run a clone (ADR 0014). An error before a job starts lets Lambda
- * retry the event; starting a job is idempotent.
+ * imports/, and by the API to run a clone, or a merged import's next step (ADR 0014). An error
+ * before a job starts lets Lambda retry the event; starting a job is idempotent.
  */
 export async function handler(event: unknown): Promise<void> {
   const clone = cloneRequestFromEvent(event)
   if (clone) {
     await runClone(dependencies, clone)
+    return
+  }
+  const step = importStepFromEvent(event)
+  if (step) {
+    await runImportStep(dependencies, step)
     return
   }
   for (const upload of uploadsFromEvent(event)) await runImport(dependencies, upload)

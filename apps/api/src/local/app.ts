@@ -18,6 +18,9 @@ import type { ExportStore } from '../exports/files.ts'
 import { createS3ExportStore } from '../exports/files.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import { createDynamoLinkRepository } from '../links/dynamodb.ts'
+import type { ImportStepRequest } from '../imports/event.ts'
+import { createS3ImportFileStore, type ProposalStore } from '../imports/files.ts'
+import { runImportStep } from '../imports/run-merge.ts'
 import { createS3UploadSigner } from '../imports/uploads.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
@@ -48,6 +51,9 @@ const LOCAL_CREDENTIALS = { accessKeyId: 'local', secretAccessKey: 'local' }
 /** Exports saved by the local server, by key, in memory: there is no local S3. */
 export type LocalExportFiles = Map<string, { bytes: Uint8Array; fileName: string }>
 
+/** What merged imports keep for review, by key and compressed, in memory as exports are. */
+export type LocalProposalFiles = Map<string, Uint8Array>
+
 export interface LocalAppOptions {
   /**
    * The address upload and download links name: the local server itself, or a web server
@@ -56,6 +62,8 @@ export interface LocalAppOptions {
   transfersUrl?: string
   /** Where exports go; tests pass their own to read them. */
   exportFiles?: LocalExportFiles
+  /** Where merged imports keep their files; tests pass their own to read them. */
+  proposalFiles?: LocalProposalFiles
   /**
    * Starts a stored clear job. By default the clear runs within the request, so the job is
    * done when the response comes; tests pass their own to see it running.
@@ -63,6 +71,8 @@ export interface LocalAppOptions {
   startClear?: (request: ClearRequest) => Promise<void>
   /** Starts a stored clone, which by default runs within the request, as a clear does. */
   startClone?: (request: CloneRequest) => Promise<void>
+  /** Starts a merged import's next step, which by default runs within the request too. */
+  startImport?: (request: ImportStepRequest) => Promise<void>
   /** Sign-in accounts. There is no local Cognito, so by default an empty one in memory. */
   accounts?: AccountDirectory
   /** Sends email. By default one that keeps it in memory: the local server sends none. */
@@ -82,8 +92,10 @@ export function createLocalApp(
   {
     transfersUrl = DEFAULT_TRANSFERS_URL,
     exportFiles = new Map(),
+    proposalFiles = new Map(),
     startClear,
     startClone,
+    startImport,
     accounts = createMemoryAccountDirectory(),
     mailer = createMemoryMailer(),
     site = LOCAL_SITE,
@@ -105,6 +117,22 @@ export function createLocalApp(
     },
     signDownload: (key, expiresInSeconds) => signer.signDownload(key, expiresInSeconds),
   }
+  const proposalSigner = createS3ImportFileStore({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET })
+  const proposals: ProposalStore = {
+    read(key) {
+      const file = proposalFiles.get(key)
+      return file ? Promise.resolve(file) : Promise.reject(new Error('No such file'))
+    },
+    save(key, gzipped) {
+      proposalFiles.set(key, gzipped)
+      return Promise.resolve()
+    },
+    delete(key) {
+      proposalFiles.delete(key)
+      return Promise.resolve()
+    },
+    signDownload: (key, expiresInSeconds) => proposalSigner.signDownload(key, expiresInSeconds),
+  }
   const records = createDynamoRecordRepository({ client, tableName })
   const imports = createDynamoImportRepository({ client, tableName })
   const clears = createDynamoClearRepository({ client, tableName })
@@ -116,12 +144,17 @@ export function createLocalApp(
   const runInRequest = async (request: ClearRequest) => {
     await runClear({ records, clears }, request)
   }
+  const stepInRequest = async (request: ImportStepRequest) => {
+    await runImportStep({ records, imports, files: proposals }, request)
+  }
   const app = createApp({
     memberships: createDynamoMembershipRepository({ client, tableName }),
     records,
     trees: createDynamoTreeRepository({ client, tableName }),
     imports,
     uploads: createS3UploadSigner({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET }),
+    proposals,
+    importStarter: { start: startImport ?? stepInRequest },
     exportStore,
     clears,
     clearStarter: { start: startClear ?? runInRequest },
@@ -145,6 +178,8 @@ export function createLocalApp(
       bucket: LOCAL_TRANSFERS_BUCKET,
       secretAccessKey: LOCAL_CREDENTIALS.secretAccessKey,
       exportFiles,
+      proposals,
+      proposalFiles,
       importer: { records, imports },
     }),
   )

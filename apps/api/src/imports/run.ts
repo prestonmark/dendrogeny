@@ -1,19 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { MAX_IMPORT_BYTES, type ImportFailure } from '@dendrogeny/domain'
-import { importGedcom, readGedcom, type ImportedTree } from '@dendrogeny/gedcom'
-import {
-  RawRecordTooLargeError,
-  RecordTooLargeError,
-  type RecordRepository,
-} from '../records/repository.ts'
+import { MAX_IMPORT_BYTES } from '@dendrogeny/domain'
+import { importGedcom, type ImportedTree } from '@dendrogeny/gedcom'
+import type { RecordRepository } from '../records/repository.ts'
 import type { Upload } from './event.ts'
-import type { UploadStore } from './files.ts'
+import { ImportFailed, failureOf } from './failures.ts'
+import type { ImportFileStore } from './files.ts'
+import { readUpload } from './read-upload.ts'
 import type { ImportRepository } from './repository.ts'
+import { matchUpload } from './run-merge.ts'
 
 export interface ImportDependencies {
   records: RecordRepository
   imports: ImportRepository
-  files: UploadStore
+  files: ImportFileStore
   /** The current time; tests may fix it. */
   now?: () => Date
   /** New record IDs; tests may make them predictable. */
@@ -23,30 +22,12 @@ export interface ImportDependencies {
 /** done or failed: this run moved the job on. skipped: there was nothing for it to do. */
 export type ImportOutcome = 'done' | 'failed' | 'skipped'
 
-/** A reason to fail the job that the owner can act on. */
-class ImportFailed extends Error {
-  override name = 'ImportFailed'
-  readonly failure: ImportFailure
-
-  constructor(failure: ImportFailure) {
-    super(failure)
-    this.failure = failure
-  }
-}
-
-function failureOf(error: unknown): ImportFailure {
-  if (error instanceof ImportFailed) return error.failure
-  if (error instanceof RecordTooLargeError || error instanceof RawRecordTooLargeError) {
-    return 'record_too_large'
-  }
-  return 'internal_error'
-}
-
 /**
  * Imports one uploaded GEDCOM file into its job's tree (ADR 0009): starts the job once,
  * reads and imports the file with packages/gedcom, writes the records in batches, then
  * finishes the job, increasing the tree version once. A failure deletes what it wrote and
- * fails the job with a code. The upload is deleted at the end, either way.
+ * fails the job with a code. The upload is deleted at the end, either way. A file for a merged
+ * import is matched with the tree instead, for its owner to review (run-merge.ts).
  *
  * Logs hold only IDs, counts, codes, durations and error types: never the file's contents.
  */
@@ -67,6 +48,7 @@ export async function runImport(
     log('import_skipped', { reason: job === undefined ? 'no_job' : 'finished' })
     return 'skipped'
   }
+  if (job.merge) return matchUpload({ records, imports, files, now }, upload, job)
   const started =
     job.state === 'waiting' ? await imports.start(treeId, importId, startedAt) : 'not_waiting'
   if (started === 'not_waiting') {
@@ -91,13 +73,7 @@ export async function runImport(
     const bytes = await files.read(key)
     if (bytes.length > job.size) throw new ImportFailed('file_too_large')
 
-    const read = readGedcom(bytes)
-    if (!read.ok) {
-      throw new ImportFailed(
-        read.error === 'unsupported-encoding' ? 'unsupported_encoding' : 'unreadable_file',
-      )
-    }
-    imported = importGedcom(read.file, { newId })
+    imported = importGedcom(readUpload(bytes), { newId })
     if (await records.hasRecords(treeId)) throw new ImportFailed('tree_not_empty')
 
     writing = true

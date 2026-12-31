@@ -1,6 +1,7 @@
 import {
   hasAtLeastRole,
   type HistoryCopy,
+  type HistoryRecord,
   type Person,
   type RecordChange,
   type RecordHistoryPage,
@@ -40,10 +41,18 @@ function versionIn(change: RecordChange | undefined): Person | undefined {
 
 /**
  * What a change did to the person, as its entry has it: the version it wrote, or deleted. It's
- * known even once an owner has removed the change's copies (#211).
+ * known even once an owner has removed the change's copies (#211). A merged import's entry
+ * doesn't list its records (#202), so theirs is known only from the copies, and an import
+ * never deletes anyone.
  */
-function recordIn(change: RecordChange | undefined, personId: string) {
-  return change?.entry.records.find(({ type, id }) => type === 'person' && id === personId)
+function recordIn(
+  change: RecordChange | undefined,
+  personId: string,
+): Pick<HistoryRecord, 'action' | 'version'> | undefined {
+  if (change?.entry.kind === 'edit') {
+    return change.entry.records.find(({ type, id }) => type === 'person' && id === personId)
+  }
+  return change?.after && { action: 'update', version: change.after.version }
 }
 
 /** Whether the person's current version is newer than the latest change listed. */
@@ -53,7 +62,10 @@ function isBehind(
   version: number | undefined,
 ): boolean {
   if (data === undefined || version === undefined) return false
-  return version > (recordIn(data.pages[0]?.changes[0], personId)?.version ?? 1)
+  const latest = data.pages[0]?.changes[0]
+  // With its copies removed, there's no telling which version an import wrote.
+  if (latest?.removed && latest.entry.kind === 'import') return false
+  return version > (recordIn(latest, personId)?.version ?? 1)
 }
 
 /**

@@ -1,6 +1,7 @@
 import {
   CLEAR_FAILURES,
   HISTORY_OUTCOMES,
+  IMPORT_OUTCOMES,
   RECORD_TYPES,
   IMPORT_FAILURES,
   changeAboutSchema,
@@ -136,8 +137,9 @@ const storedEntrySchema = z.discriminatedUnion('kind', [
     ...base,
     kind: z.literal('import'),
     importId: z.string().min(1),
-    outcome: z.enum(HISTORY_OUTCOMES),
+    outcome: z.enum(IMPORT_OUTCOMES),
     counts: countsSchema.optional(),
+    changed: countsSchema.optional(),
     failure: z.enum(IMPORT_FAILURES).optional(),
   }),
   z.object({

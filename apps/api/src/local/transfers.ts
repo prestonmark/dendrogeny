@@ -1,10 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { Hono, type Context } from 'hono'
 import { contentDisposition } from '../exports/names.ts'
 import { uploadsFromEvent } from '../imports/event.ts'
-import type { UploadStore } from '../imports/files.ts'
+import type { ImportFileStore } from '../imports/files.ts'
 import type { ImportDependencies } from '../imports/run.ts'
 import { runImport } from '../imports/run.ts'
 import { decodeUploadPolicy } from '../imports/uploads.ts'
@@ -24,6 +25,9 @@ export interface LocalTransfersOptions {
   /** The local server's fake secret key, to check presigned POST signatures. */
   secretAccessKey: string
   exportFiles: Map<string, { bytes: Uint8Array; fileName: string }>
+  /** What merged imports keep for review, and those files by key. */
+  proposals: ImportFileStore
+  proposalFiles: ReadonlyMap<string, Uint8Array>
   /** What the import needs, apart from the uploaded files, which are kept here. */
   importer: Omit<ImportDependencies, 'files'>
 }
@@ -116,18 +120,20 @@ export function localTransferRoutes({
   bucket,
   secretAccessKey,
   exportFiles,
+  proposals,
+  proposalFiles,
   importer,
 }: LocalTransfersOptions) {
   const uploaded = new Map<string, Uint8Array>()
-  const files: UploadStore = {
+  const files: ImportFileStore = {
     read(key) {
       const bytes = uploaded.get(key)
-      return bytes ? Promise.resolve(bytes) : Promise.reject(new Error('No such upload'))
+      return bytes ? Promise.resolve(bytes) : proposals.read(key)
     },
     delete(key) {
-      uploaded.delete(key)
-      return Promise.resolve()
+      return uploaded.delete(key) ? Promise.resolve() : proposals.delete(key)
     },
+    save: (key, gzipped, contentType) => proposals.save(key, gzipped, contentType),
   }
 
   const routes = new Hono()
@@ -233,6 +239,14 @@ export function localTransferRoutes({
       return s3Error(c, 403, 'SignatureDoesNotMatch')
     }
     if (Date.now() > signedAt + expiresIn * 1000) return s3Error(c, 403, 'AccessDenied')
+
+    const proposal = proposalFiles.get(key)
+    // S3 says the file is gzipped, and browsers decompress it.
+    if (proposal) {
+      return c.body(new Uint8Array(gunzipSync(proposal)), 200, {
+        'content-type': 'application/json',
+      })
+    }
 
     const file = exportFiles.get(key)
     if (!file) return s3Error(c, 404, 'NoSuchKey')

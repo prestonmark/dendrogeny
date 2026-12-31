@@ -47,3 +47,18 @@ export function uploadsFromEvent(event: unknown): Upload[] {
     return [{ treeId: treeId ?? '', importId: importId ?? '', key, size: record.s3.object.size }]
   })
 }
+
+/** What the API sends the import function to match a merged import again, or apply it: IDs only. */
+export const importStepRequestSchema = z.strictObject({
+  treeId: z.string().min(1),
+  importId: recordIdSchema,
+  step: z.enum(['match', 'apply']),
+})
+
+export type ImportStepRequest = z.infer<typeof importStepRequestSchema>
+
+/** The step to run, or undefined for any other event, such as an upload from S3. */
+export function importStepFromEvent(event: unknown): ImportStepRequest | undefined {
+  const parsed = importStepRequestSchema.safeParse(event)
+  return parsed.success ? parsed.data : undefined
+}

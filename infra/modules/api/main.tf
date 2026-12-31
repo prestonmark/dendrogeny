@@ -57,7 +57,9 @@ resource "aws_iam_role_policy" "table" {
 # Links are signed with this role's credentials, so the role needs what each link allows.
 # Upload links are presigned POSTs, so imports/ needs s3:PutObject only: S3 still enforces
 # each link's own key, size and expiry, and the API never reads uploads. Exports are
-# written to exports/ and downloaded with presigned GETs.
+# written to exports/ and downloaded with presigned GETs. For a merged import (ADR 0014) it signs
+# a GET of the proposal, checks the owner's choices against it and saves them, and deletes them
+# all when the import is replaced or the tree cleared.
 data "aws_iam_policy_document" "transfers" {
   statement {
     sid       = "SignUploads"
@@ -69,6 +71,12 @@ data "aws_iam_policy_document" "transfers" {
     sid       = "WriteAndSignExports"
     actions   = ["s3:PutObject", "s3:GetObject"]
     resources = ["${var.transfers_bucket_arn}/exports/*"]
+  }
+
+  statement {
+    sid       = "ReviewProposals"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${var.transfers_bucket_arn}/proposals/*"]
   }
 }
 
@@ -93,7 +101,8 @@ resource "aws_iam_role_policy" "clear" {
   policy = data.aws_iam_policy_document.clear.json
 }
 
-# Starts the import function for a clone (ADR 0014), asynchronously. S3 starts it for uploads.
+# Starts the import function for a clone or a merged import's next step (ADR 0014),
+# asynchronously. S3 starts it for uploads.
 data "aws_iam_policy_document" "clone" {
   statement {
     sid       = "StartClones"

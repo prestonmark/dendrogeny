@@ -4,7 +4,13 @@ import { importJobSchema, importReportSchema, type ImportJobReport } from '@dend
 import { importGedcom, readGedcom } from '@dendrogeny/gedcom'
 import { describe, expect, it } from 'vitest'
 import type { StoredImportJob } from './repository.ts'
-import { blocksNewImport, IMPORT_TIMEOUT_SECONDS, jobAsSeen, UPLOAD_LINK_SECONDS } from './state.ts'
+import {
+  blocksNewImport,
+  IMPORT_TIMEOUT_SECONDS,
+  jobAsSeen,
+  PROPOSAL_DAYS,
+  UPLOAD_LINK_SECONDS,
+} from './state.ts'
 
 const CREATED = new Date('2026-12-26T10:00:00.000Z')
 const at = (seconds: number) => new Date(CREATED.getTime() + seconds * 1000)
@@ -114,6 +120,56 @@ describe('blocksNewImport', () => {
     const failed = stored({ state: 'failed', finishedAt: iso(90), failure: 'internal_error' })
     expect(blocksNewImport(done, at(91))).toBe(false)
     expect(blocksNewImport(failed, at(91))).toBe(false)
+  })
+})
+
+describe('a merged import (#202)', () => {
+  const EXPIRES = PROPOSAL_DAYS * 24 * 60 * 60
+  const matching = () => stored({ state: 'matching', startedAt: iso(60) })
+  const applying = () => stored({ state: 'applying', startedAt: iso(60) })
+  const review = () =>
+    stored({
+      state: 'review',
+      matchedAt: iso(90),
+      expiresAt: iso(EXPIRES),
+      treeVersion: 3,
+      counts: {
+        people: { sure: 1, likely: 0, possible: 0, new: 0 },
+        differing: 0,
+        families: 0,
+        sources: { matched: 0, new: 0 },
+      },
+    })
+
+  it('keeps a proposal for a week', () => {
+    expect(PROPOSAL_DAYS).toBe(7)
+  })
+
+  it.each([
+    ['matching', matching],
+    ['applying', applying],
+  ])('reports %s past the timeout as failed with timed_out', (state, job) => {
+    expect(jobAsSeen(job(), at(61)).state).toBe(state)
+    expect(jobAsSeen(job(), at(60 + IMPORT_TIMEOUT_SECONDS))).toMatchObject({
+      state: 'failed',
+      failure: 'timed_out',
+      finishedAt: iso(60 + IMPORT_TIMEOUT_SECONDS),
+    })
+  })
+
+  it('reports a review past its time as failed with expired', () => {
+    expect(jobAsSeen(review(), at(EXPIRES - 1)).state).toBe('review')
+    expect(jobAsSeen(review(), at(EXPIRES))).toMatchObject({
+      state: 'failed',
+      failure: 'expired',
+      finishedAt: iso(EXPIRES),
+    })
+  })
+
+  it('blocks a new import while it matches or is applied, but not while it waits for review', () => {
+    expect(blocksNewImport(matching(), at(61))).toBe(true)
+    expect(blocksNewImport(applying(), at(61))).toBe(true)
+    expect(blocksNewImport(review(), at(100))).toBe(false)
   })
 })
 

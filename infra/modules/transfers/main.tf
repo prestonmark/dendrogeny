@@ -1,5 +1,6 @@
-# The transfers bucket (ADR 0009): GEDCOM uploads for import under imports/, and exports
-# under exports/ (#64). The browser uploads straight here with a presigned POST from the
+# The transfers bucket (ADR 0009): GEDCOM uploads for import under imports/, exports under
+# exports/ (#64), and what a merged import keeps while its owner reviews it under proposals/
+# (ADR 0014, #202). The browser uploads straight here with a presigned POST from the
 # API, so files never pass through API Gateway. Everything in it is a short-lived copy, and
 # object keys hold only IDs, never a file's name.
 
@@ -10,7 +11,7 @@ resource "aws_s3_bucket" "this" {
   # from being taken by anyone else.
   bucket = "${var.name_prefix}-transfers-${data.aws_caller_identity.current.account_id}"
 
-  # Only copies that expire within a day live here.
+  # Only copies that expire within a week live here.
   force_destroy = true
 }
 
@@ -42,33 +43,47 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   }
 }
 
-# The import function deletes each upload when it finishes; this catches anything left.
+# The import function deletes each upload when it finishes, and what a merged import kept once
+# it's applied or replaced; these catch anything left. Every prefix needs a rule of its own: S3
+# applies the shortest of those that match, so one for the whole bucket would also delete
+# proposals after a day. PROPOSAL_DAYS in apps/api/src/imports/state.ts must match the week.
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
-  rule {
-    id     = "delete-after-a-day"
-    status = "Enabled"
-
-    filter {}
-
-    expiration {
-      days = 1
+  dynamic "rule" {
+    for_each = {
+      imports   = 1
+      exports   = 1
+      proposals = 7
     }
 
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 1
+    content {
+      id     = "delete-${rule.key}"
+      status = "Enabled"
+
+      filter {
+        prefix = "${rule.key}/"
+      }
+
+      expiration {
+        days = rule.value
+      }
+
+      abort_incomplete_multipart_upload {
+        days_after_initiation = 1
+      }
     }
   }
 }
 
-# Only the site itself may upload from a browser. Downloads use presigned GET links, which
-# browsers follow without CORS.
+# Only the site itself may upload from a browser, or read a merged import's proposal (ADR
+# 0014), with links the API signs. Downloads of exports are links that browsers follow without
+# CORS.
 resource "aws_s3_bucket_cors_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
   cors_rule {
-    allowed_methods = ["POST"]
+    allowed_methods = ["GET", "POST"]
     allowed_origins = ["https://${var.site_address}"]
     max_age_seconds = 3600
   }

@@ -189,6 +189,20 @@ describe('entrySummary of other changes', () => {
       'Tried to import a file, which failed',
     ],
     [
+      {
+        kind: 'import',
+        importId: ENTRY,
+        outcome: 'done',
+        counts,
+        changed: { ...counts, people: 2 },
+      },
+      'Merged a file into the tree: added 1,234 people, 1 family and 12 sources; changed 2 people, 1 family and 12 sources',
+    ],
+    [
+      { kind: 'import', importId: ENTRY, outcome: 'started' },
+      'Started merging a file into the tree',
+    ],
+    [
       { kind: 'clear', clearId: ENTRY, outcome: 'done', counts },
       'Cleared the tree of 1,234 people, 1 family and 12 sources',
     ],

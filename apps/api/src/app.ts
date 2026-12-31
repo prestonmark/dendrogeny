@@ -20,7 +20,10 @@ import type { ExportStore } from './exports/files.ts'
 import { exportRoutes } from './exports/routes.ts'
 import { graphRoutes } from './graph/route.ts'
 import type { ImportRepository } from './imports/repository.ts'
+import { discardingProposals } from './imports/discard.ts'
+import type { ProposalStore } from './imports/files.ts'
 import { importRoutes } from './imports/routes.ts'
+import type { ImportStarter } from './imports/starter.ts'
 import type { UploadSigner } from './imports/uploads.ts'
 import { linkRoutes } from './links/route.ts'
 import type { PersonLinkRepository } from './links/repository.ts'
@@ -44,6 +47,10 @@ export interface AppDependencies {
   imports: ImportRepository
   /** Makes upload links for the transfers bucket. */
   uploads: UploadSigner
+  /** What merged imports keep in the transfers bucket while they're reviewed (ADR 0014). */
+  proposals: ProposalStore
+  /** Starts the import function for a merged import's next step. */
+  importStarter: ImportStarter
   /** Saves exports in the transfers bucket and makes their download links. */
   exportStore: ExportStore
   clears: ClearRepository
@@ -87,9 +94,11 @@ function apiRoutes({
   trees,
   imports,
   uploads,
+  proposals,
+  importStarter,
   exportStore,
   clears,
-  clearStarter,
+  clearStarter: clearFunction,
   clones,
   cloneStarter,
   links,
@@ -106,6 +115,8 @@ function apiRoutes({
   const auth = createAuth({ memberships, signIns, getClaims })
   // However an account is deleted, its display name goes first (ADR 0012).
   const accounts = forgettingNames(directory, names)
+  // However a tree is cleared or deleted, files waiting for review go first.
+  const clearStarter = discardingProposals(clearFunction, { imports, proposals })
   const api = new Hono<AuthEnv>()
 
   // Family data must never land in a browser's or a shared computer's cache (ADR 0009). The
@@ -167,7 +178,10 @@ function apiRoutes({
   api.route('/', changeRoutes({ records, history }, auth))
   api.route('/', duplicateRoutes({ records, distinct }, auth))
   api.route('/', historyRoutes({ records, history, memberships, names }, auth))
-  api.route('/', importRoutes({ records, imports, uploads }, auth))
+  api.route(
+    '/',
+    importRoutes({ records, imports, uploads, proposals, starter: importStarter }, auth),
+  )
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))
   // Any member may clone a tree they can see, if they own one, which the route checks itself.
   api.route('/', cloneRoutes({ memberships, accounts, clones, starter: cloneStarter }, auth))

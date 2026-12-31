@@ -1,4 +1,4 @@
-import type { UploadStore } from '../imports/files.ts'
+import type { ImportFileStore } from '../imports/files.ts'
 
 /** Uploaded files kept in memory, standing in for the transfers bucket in tests. */
 export function createMemoryUploadStore() {
@@ -14,9 +14,13 @@ export function createMemoryUploadStore() {
         ? Promise.resolve(bytes)
         : Promise.reject(new Error('No such upload in the memory store'))
     },
+    save(key: string, gzipped: Uint8Array) {
+      files.set(key, gzipped)
+      return Promise.resolve()
+    },
     delete(key: string) {
       files.delete(key)
       return Promise.resolve()
     },
-  } satisfies UploadStore & Record<string, unknown>
+  } satisfies ImportFileStore & Record<string, unknown>
 }

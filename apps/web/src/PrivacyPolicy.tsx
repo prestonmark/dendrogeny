@@ -86,6 +86,10 @@ export function PrivacyPolicy({
           With Amazon Web Services in the United States, encrypted when stored and when sent.
           Backups are kept for up to 35 days.
         </p>
+        <p>
+          A file you import is deleted once it&apos;s been read. If it&apos;s being merged into a
+          tree that already has people in it, it&apos;s kept while you review it, for up to a week.
+        </p>
       </Section>
 
       <Section title="Changing or removing details">

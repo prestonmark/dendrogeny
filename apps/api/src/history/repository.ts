@@ -53,8 +53,11 @@ export type HistorySummary =
   | {
       kind: 'import'
       importId: string
-      outcome: 'done' | 'failed'
+      /** started: a merged import, whose entry the copies of what it changes need (#202). */
+      outcome: 'started' | 'done' | 'failed'
       counts?: HistoryCounts
+      /** What a merged import changed, besides what it added. */
+      changed?: HistoryCounts
       failure?: ImportFailure
     }
   | {
