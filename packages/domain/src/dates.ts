@@ -419,6 +419,19 @@ function endOf(point: DatePoint): number {
   return julianDay(point.calendar, year + 1, 1, 1) - 1
 }
 
+/** The days a date covers, as Julian Day Numbers, and its modern year. */
+export interface CoveredDays {
+  first: number
+  last: number
+  year: number
+}
+
+/** The days a point covers: one, or all of its month or year. Undefined when it isn't sorted. */
+export function coveredDays(point: DatePoint): CoveredDays | undefined {
+  if (!isSortable(point)) return undefined
+  return { first: startOf(point), last: endOf(point), year: astronomicalYear(point) }
+}
+
 function sortKeyOf(date: GenealogicalDate): number | undefined {
   switch (date.kind) {
     case 'phrase':

@@ -1,3 +1,4 @@
+import { fold, wordsOf } from './folding.ts'
 import type { LifeEvent, TreeGraph } from './tree-graph.ts'
 
 /**
@@ -26,37 +27,6 @@ export interface SearchResults {
 
 export interface PeopleIndex {
   search(query: string, options?: { limit?: number }): SearchResults
-}
-
-// --- Words ---
-
-/** Letters that don't break down into a base letter and an accent. */
-const LETTERS: Record<string, string> = {
-  ø: 'o',
-  ł: 'l',
-  đ: 'd',
-  ð: 'd',
-  þ: 'th',
-  æ: 'ae',
-  œ: 'oe',
-  ß: 'ss',
-  ı: 'i',
-}
-
-/** Lower case, without accents or apostrophes. */
-function normalise(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[øłđðþæœßı]/g, (letter) => LETTERS[letter] ?? letter)
-    .replace(/['’ʼ`]/g, '')
-}
-
-function wordsOf(text: string): string[] {
-  return normalise(text)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== '')
 }
 
 const YEAR = /^\d{4}$/
@@ -163,7 +133,7 @@ export function indexPeople(graph: TreeGraph): PeopleIndex {
       words: [...new Set([person.name, ...(person.otherNames ?? [])].flatMap(wordsOf))],
       life: lifeOf(person.birth, person.death),
       birthYear: person.birth?.year,
-      sortName: normalise(person.name),
+      sortName: fold(person.name),
       ...(hint && { hint }),
     }
   })
