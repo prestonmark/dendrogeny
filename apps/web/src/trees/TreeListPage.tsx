@@ -1,6 +1,7 @@
 import { NoTreesPicture } from '../brand/Pictures.tsx'
 import type { Me, Role } from '@dendrogeny/domain'
-import { Link, Navigate, useLocation } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
+import { useLayoutEffect } from 'react'
 import { Loading } from '../brand/Loading.tsx'
 import { AcornMark } from '../brand/Marks.tsx'
 import { LINK } from '../ui.tsx'
@@ -31,7 +32,7 @@ export function TreeListPage() {
 
   const only = me.data?.trees.length === 1 ? me.data.trees[0] : undefined
   if (only && deleted === undefined && left === undefined) {
-    return <Navigate to="/trees/$treeId" params={{ treeId: only.treeId }} replace />
+    return <GoToOnlyTree treeId={only.treeId} />
   }
   const ownsATree = me.data?.trees.some((tree) => tree.role === 'owner') ?? false
 
@@ -78,6 +79,21 @@ export function TreeListPage() {
       </section>
     </SitePage>
   )
+}
+
+/**
+ * Goes to the person's one tree, unless they've already chosen another page: this page stays
+ * up while that one loads, and going to the tree then would undo their click.
+ */
+function GoToOnlyTree({ treeId }: { treeId: string }) {
+  const router = useRouter()
+  const navigate = useNavigate()
+  useLayoutEffect(() => {
+    // The address changes as soon as a link is clicked, before the new page is drawn.
+    if (router.history.location.pathname !== '/') return
+    void navigate({ to: '/trees/$treeId', params: { treeId }, replace: true })
+  }, [router, navigate, treeId])
+  return null
 }
 
 function TreeList({ me }: { me: Me }) {

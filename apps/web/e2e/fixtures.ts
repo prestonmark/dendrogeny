@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { E2E_SIGNED_IN_KEY, E2E_USER_KEY, TEST_SITE } from '../src/testing/e2e-sign-in.ts'
@@ -47,9 +48,31 @@ export async function signInAsUser(page: Page, userId: string, { signedIn = true
   )
 }
 
-/** The page's heading, which every page has once. */
+/**
+ * The page's heading, which every page has once. A string must match all of it: otherwise
+ * "Family tree" also finds "Your family trees", which / shows before going to your only tree.
+ */
 export function heading(page: Page, name: string | RegExp) {
-  return page.getByRole('heading', { level: 1, name })
+  return page.getByRole('heading', { level: 1, name, exact: true })
+}
+
+/**
+ * Waits until the family tree stops moving, if the page has one: recentering glides. Until
+ * then its boxes can't be measured, by a test or by axe.
+ */
+export async function treeAtRest(page: Page) {
+  const position = () =>
+    page
+      .locator('[data-viewport]')
+      .evaluateAll((drawings) => drawings.map((drawing) => drawing.getAttribute('transform')))
+  await expect
+    .poll(async () => {
+      const before = await position()
+      if (before.length === 0) return true
+      await page.waitForTimeout(100)
+      return isDeepStrictEqual(before, await position())
+    })
+    .toBe(true)
 }
 
 /**
@@ -84,8 +107,13 @@ export async function openMore(page: Page) {
 /**
  * Checks the page with axe for WCAG 2.2 A and AA problems, failing on serious or critical
  * ones, in whichever colour scheme the project uses (ADR 0010).
+ *
+ * Waits for the family tree to stop gliding first. axe compares each box's name with the lines
+ * of it that are in view, so a box caught crossing the edge, with a short middle line already
+ * out of view, looks as if its name were wrong (label-content-name-mismatch).
  */
 export async function expectAccessible(page: Page, { include }: { include?: string } = {}) {
+  await treeAtRest(page)
   const builder = new AxeBuilder({ page }).withTags([
     'wcag2a',
     'wcag2aa',
