@@ -18,6 +18,7 @@ Short records of significant decisions: the context, what was decided, and the c
 | [0012](0012-members-invitations-and-the-system-admin.md) | Members, invitations and the system admin             | Accepted |
 | [0013](0013-tree-views.md)                               | Tree views                                            | Accepted |
 | [0014](0014-data-management.md)                          | Data management                                       | Accepted |
+| [0015](0015-photos-and-documents.md)                     | Photos and documents                                  | Accepted |
 
 ## Template
 

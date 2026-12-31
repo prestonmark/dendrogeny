@@ -10,7 +10,7 @@ Each milestone ends with something working and is delivered as small pull reques
 - One tree, with every record and permission tied to a tree ID so more trees can be added later.
 - Signed-in relatives see everything in the tree. Nothing is visible without signing in.
 
-**Not in the first release:** photo and document uploads, merging an import into existing data, duplicate detection, sign-up for new trees, change history, maps, DNA. Milestone 8 adds merging, duplicates and history.
+**Not in the first release:** photo and document uploads, merging an import into existing data, duplicate detection, sign-up for new trees, change history, maps, DNA. Milestone 8 adds merging, duplicates and history, and Milestone 9 photos and documents.
 
 ## Milestones
 
@@ -141,7 +141,7 @@ Done when the person page is easier to read and use, the header's menus are sort
 - [x] Style the Cognito sign-in pages to match the app (#180)
 - [x] Illustrations for sign-in, empty pages, Page not found and help (#181)
 
-### 8. Data management
+### 8. Data management (done)
 
 Done when every member can download the tree, the app records who changed what and can put it back, members can clone a tree, duplicate people can be found and merged, and a GEDCOM file can be imported into a tree that already has people, merging the records that match after the owner has reviewed them. The design is in ADR 0014.
 
@@ -162,6 +162,25 @@ Done when every member can download the tree, the app records who changed what a
 - [x] Import into a tree with data: matching and merging (#202)
 - [x] Save a large merged import's history quickly (#227)
 - [x] Review a merged import before applying it (#203)
+- [x] Let the clear function write its history entry (#230)
+
+### 9. Photos and documents
+
+Done when owners and editors can add photos and PDFs to people, families and sources, every member can see them, and a person's main photo shows in the tree. The design is in ADR 0015.
+
+- [x] Photos and documents, ADR 0015 (#232)
+- [ ] Photo and document records, and what links to them (#233)
+- [ ] Permanent private storage for photos and documents (#234)
+- [ ] API to upload, check and view files (#235)
+- [ ] Clearing, deleting, cloning and merging handle files (#236)
+- [ ] Prepare photos in the browser: remove location, make small versions (#237)
+- [ ] Photos and documents on the person page (#238)
+- [ ] A page for one photo or document (#239)
+- [ ] Choose a person's main photo (#240)
+- [ ] Main photos in the tree, in print and in the saved image (#241)
+- [ ] All of a tree's photos, and photos of families and sources (#242)
+- [ ] Photos in the history: what changed, undo and restore (#243)
+- [ ] Photos in GEDCOM files, and on the help and privacy pages (#244)
 
 **Likely next:**
 
@@ -169,5 +188,5 @@ Done when every member can download the tree, the app records who changed what a
 - a data check for impossible facts, such as a birth after a death;
 - download options: leave out living people, or download one branch;
 - a places list that renames a place everywhere;
-- photos and documents;
+- a ZIP download of the tree with its photos and documents;
 - suggested edits from relatives.
