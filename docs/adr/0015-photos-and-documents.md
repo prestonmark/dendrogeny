@@ -1,0 +1,138 @@
+# 0015. Photos and documents
+
+- Status: Accepted
+- Date: 2026-12-31
+
+## Context
+
+The first release left out photo and document uploads (roadmap). Milestone 9 adds them. Today:
+
+- No file is kept for longer than a week. The transfers bucket holds imports, exports and proposals, and deletes everything in it (ADR 0009).
+- An imported file's media links are kept as raw GEDCOM and written back on download. The pictures they name aren't in the file, and the app doesn't show the links (ADR 0008).
+- API requests and answers are capped at 6 MB, and family data is never kept in the browser's cache (ADR 0009).
+
+The owner agreed these points while planning (#232):
+
+- Photos and PDFs. No audio or video.
+- A photo's location is removed before it leaves the device. The picture keeps its full size and quality, and the date it was taken.
+- A person's main photo shows on their page, in lists and in the tree's boxes.
+- Owners and editors add; every member sees. One photo can be linked to several people, families and sources.
+- A deleted file can be put back for 30 days.
+- At most 25 MB a file and 5 GB a tree.
+- A ZIP download with the files comes later. Until then the only full copy is in AWS, and the app asks people to keep their originals.
+
+## Decision
+
+### Records and links (#233)
+
+- **A `media` record** is a fourth type beside people, families and sources. It has a UUID, a version, its file's ID, format, size in bytes, a photo's width and height, a title, a date (`dates.ts`), a place and notes. It goes through the changes endpoint, with the same versions, conflicts and history as the others.
+- **Links are on the person, family or source**, as a list of media IDs, as citations are. The other way round, a list of people on each photo, would need every photo of a person changed when they're merged or deleted, which can be more than one request allows. This way:
+  - deleting a person or undoing it touches no photos;
+  - merging two people joins two lists in one record;
+  - a person's history shows photos being added to them;
+  - GEDCOM already works like this.
+- **Deleting media removes its links**, as deleting a source removes its citations.
+- **Limits:** 500 media on one record, and 50 records linked to one photo or document, so that deleting it fits in one transaction.
+- **A main photo** is on the person: the ID of a small square file, and of the photo it was cropped from. It's a file of its own, as a face cut from a group photo's small version would be blurred. It stays if the photo it came from is deleted.
+- **`GET /media`** gives a compact list of the tree's media, each with what it's linked to, and carries the tree version as its ETag, as the graph does (ADR 0002). The web app sorts, narrows and searches it in the browser. The graph gains only each person's main photo.
+
+### Where files are kept (#234)
+
+A private S3 bucket, `<project>-<env>-media-<account ID>`, set up as the transfers bucket is: encrypted, HTTPS only, nothing public, and open in a browser only to the site.
+
+| Key                                        | Holds                                        | Kept                                   |
+| ------------------------------------------ | -------------------------------------------- | -------------------------------------- |
+| `uploads/<treeId>/<fileId>/<version>`      | What a browser sent, not yet checked         | A day                                  |
+| `trees/<treeId>/<fileId>/original`         | The photo or PDF                             | While its file item exists (see below) |
+| `trees/<treeId>/<fileId>/preview`, `small` | A photo to fill a screen, and one for a list | The same                               |
+
+- **Keys hold only IDs**, never a title or file name.
+- **Files never change.** Replacing a picture makes a new file with a new ID.
+- **Old versions are kept for 35 days** after a file is deleted, then S3 removes them. That matches the table's point-in-time recovery, so a restored table's files can be restored too. Only someone with AWS access can reach them, as with the table's backups.
+- **A file item**, `FILE#<fileId>` in the tree's partition, says that a file was checked, its format and its size. It's what the API trusts, not what the browser says.
+
+### Preparing a photo (#237)
+
+The browser does this, so a location never leaves the device and no function has to process pictures.
+
+- **Only three hidden details are kept:** orientation, the date taken and the color profile. Everything else goes: EXIF, XMP, IPTC, embedded previews, and anything after the end of the picture. A list of what to keep is safer than a list of what to remove, because phones record a location in several places, including in a motion clip added to the end of the photo. It does mean that details such as the camera's model are lost.
+- **The picture itself isn't compressed again**, so its quality is the original's.
+- **Smaller versions** are drawn by the browser: a preview at most 2,048 pixels across and a small one at most 400. Drawing them leaves all hidden details behind.
+- **HEIC:** most browsers can't show it, so it isn't stored. An iPhone converts a chosen photo to JPEG when the page asks only for other formats. It may drop the date taken when it does, which #237 tests on real phones. Anywhere else, a HEIC file that the browser can't open is refused, with how to save it as JPEG.
+- **PDFs are uploaded as they are.** One can hold hidden details too, such as its author, and the help page says so.
+
+### Uploading (#235)
+
+1. The browser prepares the photo, then calls `POST /files` with the format and size of each version. The API checks the role and how much the tree holds, and returns a presigned POST for each, limited to its stated size and to 15 minutes.
+2. The browser sends the files straight to `uploads/`.
+3. `POST /files/:id/check` reads them. It checks the size, that the content is really the format stated, and that a photo has no location left. It then copies them to `trees/` and writes the file item. Anything else is deleted and refused with a reason.
+4. `POST /changes` creates the media record and its links in one transaction, which also checks and claims the file item.
+
+The API looks for a location as well as the browser, because a request needn't come from our page. The 5 GB limit adds up the tree's file items when an upload starts, so several uploads at once can pass it by a few files.
+
+### Viewing (#235)
+
+- **`POST /file-links`** gives presigned links for up to 100 of a tree's files, for any member. Each lasts 15 minutes. The key is built from the tree in the address, whose membership was checked, so a link can't reach another tree.
+- **Someone removed from a tree** can use the links they already have for up to 15 minutes.
+- **Nothing is kept in the browser's cache:** links ask S3 to send `no-store`, as every API answer does. The app keeps what it has loaded in memory while it's open.
+- **PDFs open in a new tab** from the bucket's address, so a script in one can't reach the app.
+- **Lists and the tree** ask for links only for pictures near what's on screen.
+
+CloudFront with signed cookies was considered. It would cache files closer to people, but needs a private key to look after and a second way to check who may see what. A family's use doesn't need it.
+
+### Deleting and putting back (#236, #243)
+
+The file item decides how long a file lives, using the table's own expiry (`ttl`):
+
+| When                                              | The file item                              |
+| ------------------------------------------------- | ------------------------------------------ |
+| A file passes its check                           | Written, expiring in a day                 |
+| A change starts using it                          | The expiry is removed, in that transaction |
+| A change stops using it, such as deleting a photo | Set to expire in 30 days, in the same way  |
+| Undo or restore uses it again                     | The expiry is removed                      |
+| The tree is cleared or deleted                    | Deleted                                    |
+| An owner removes a deleted photo's history (#211) | Deleted                                    |
+
+- **When a file item goes, for any reason, the history function deletes the files.** It already reads the table's stream, with retries and a failure queue (ADR 0014). So there's one place that deletes files, and none are left behind when a tree is cleared.
+- **DynamoDB can take a few days to delete an expired item.** One past its time is treated as gone.
+- **Undo is a normal change**, so it's refused if the file has gone, and the page says why. Restoring an older version of a person leaves out photos that no longer exist.
+- **After a clear, files go at once.** As now, a clear can't be undone in the app.
+
+### Cloning and merging (#236)
+
+- **A clone copies** media records, file items and files, under the same IDs in the new tree. The two trees' files are separate, so clearing one leaves the other's alone. The copying is done inside S3, by the job that copies the records.
+- **Merging two people** keeps both lists without repeats, and the kept person's main photo, or the other's if they have none.
+- **A merged import** adds no files, as a GEDCOM file holds none.
+
+### GEDCOM (#244)
+
+- **A download has an `OBJE` record** for each photo and document, linked from its people, families and sources. It has the title, date, place, notes and `_UID`, and names the file `media/<fileId>.<format>`, as the later ZIP will. A person's main photo comes first and is marked `_PRIM Y`, which some other programs read.
+- **Importing a download into the same tree** matches each `OBJE` record by its `_UID` and changes nothing.
+- **Importing into another tree**, or after a clear, keeps `OBJE` records raw, as today, because there's no file to show.
+
+### Permissions
+
+- Each function's role names the prefixes and actions it needs. The integration tests refuse a bucket action that a role doesn't allow, as they do for the main table since #230.
+- Clearing and cloning handle files (#236) before any page can upload (#238), so no release can leave files behind.
+- Logs hold IDs, formats and sizes, never titles or file names.
+
+### Cost
+
+At about $0.023 per GB a month:
+
+| Held                                                 | A month     |
+| ---------------------------------------------------- | ----------- |
+| One tree at its 5 GB limit: about 900 photos of 5 MB | about $0.12 |
+| All 20 trees one person may own, all full            | about $2.30 |
+
+Requests cost a fraction of a cent for a family's use. AWS includes 100 GB a month of downloads. No new function or fixed cost is added. The budget alerts from ADR 0004 still apply.
+
+## Consequences
+
+- Photos are as private as the rest of the tree: only signed-in members see them, and nothing is public.
+- Changes, undo, history and merging work for photos without rules of their own, because media are records and links are fields.
+- A lost AWS account would lose the photos, as there's no other copy until the ZIP download is built.
+- Someone who removes a photo should know it can be put back for 30 days, and stays in backups for up to 35 more. The privacy page says so (#244).
+- A browser that can't read or draw a photo can't upload it, as nothing on the server can prepare it instead.
+- The app doesn't scan PDFs for harmful content. Only owners and editors can add them, and the browser's own viewer opens them.
+- Marking where someone is in a picture, albums, and reading pictures that an imported file points to are left for later.
