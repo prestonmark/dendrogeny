@@ -5,6 +5,7 @@ import { IMPORT_FAILURES } from './imports.ts'
 import {
   RECORD_TYPES,
   familySchema,
+  mediaSchema,
   personSchema,
   recordIdSchema,
   sourceSchema,
@@ -206,6 +207,7 @@ export const historyCopySchema = z.union([
   copiesOf('person', personSchema),
   copiesOf('family', familySchema),
   copiesOf('source', sourceSchema),
+  copiesOf('media', mediaSchema),
 ])
 
 export type HistoryCopy = z.infer<typeof historyCopySchema>
@@ -221,7 +223,8 @@ export const historyEntryDetailSchema = z.intersection(
 
 export type HistoryEntryDetail = z.infer<typeof historyEntryDetailSchema>
 
-const anyRecordSchema = z.union([personSchema, familySchema, sourceSchema])
+// Media come before sources: one with a title has all a source needs, and would lose the rest.
+const anyRecordSchema = z.union([personSchema, familySchema, mediaSchema, sourceSchema])
 
 /**
  * One change to a record: the entry that made it, an edit or a merged import, and the record
@@ -237,7 +240,7 @@ export const recordChangeSchema = z.object({
 export type RecordChange = z.infer<typeof recordChangeSchema>
 
 /**
- * Response of GET /api/trees/:treeId/{people,families,sources}/:id/history: newest first, with a
+ * Response of GET /api/trees/:treeId/{people,families,sources,media}/:id/history: newest first, with a
  * cursor while there may be more.
  */
 export const recordHistoryPageSchema = z.object({

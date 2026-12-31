@@ -146,6 +146,17 @@ describe('entrySummary of an edit', () => {
     expect(text(edit([record('source', SOURCE, 'delete')]))).toBe('Deleted a source')
   })
 
+  it('says when a photo or document was added, edited or deleted (#233)', () => {
+    const PHOTO = id(301)
+    const added = record('media', PHOTO, 'create')
+    expect(text(edit([added]))).toBe('Added a photo or document')
+    expect(text(edit([record('media', PHOTO, 'update')]))).toBe('Edited a photo or document')
+    expect(text(edit([record('media', PHOTO, 'delete')]))).toBe('Deleted a photo or document')
+    expect(text(edit([added, record('media', id(302), 'create')]))).toBe(
+      'Added 2 photos or documents',
+    )
+  })
+
   it('shows someone with no name recorded, and someone who has since gone, without a link', () => {
     const parts = entrySummary(
       edit([record('person', FERN, 'update'), record('person', GONE, 'update')]),
@@ -243,6 +254,7 @@ describe('an edit that put something back', () => {
       'Undid a change to the family of Ivy Larkspur and Rowan Larkspur',
     )
     expect(undo([record('source', SOURCE, 'update')])).toBe('Undid a change to a source')
+    expect(undo([record('media', id(301), 'delete')])).toBe('Undid a change to a photo or document')
   })
 
   it('says when undoing took someone out of the tree', () => {

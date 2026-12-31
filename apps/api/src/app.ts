@@ -28,6 +28,7 @@ import type { UploadSigner } from './imports/uploads.ts'
 import { linkRoutes } from './links/route.ts'
 import type { PersonLinkRepository } from './links/repository.ts'
 import { invitationRoutes } from './members/invitations.ts'
+import { mediaRoutes } from './media/route.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import { memberRoutes } from './members/routes.ts'
 import type { NameRepository } from './names/repository.ts'
@@ -174,6 +175,7 @@ function apiRoutes({
   // following a deletion checks for itself, as its tree may have gone.
   api.route('/', treeRoutes({ trees, memberships, accounts, clears, starter: clearStarter }, auth))
   api.route('/', graphRoutes(records, auth))
+  api.route('/', mediaRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes({ records, history }, auth))
   api.route('/', duplicateRoutes({ records, distinct }, auth))

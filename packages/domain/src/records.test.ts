@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { parseDate } from './dates.ts'
 import {
   LONG_TEXT,
+  MAX_FILE_BYTES,
+  MAX_MEDIA_PER_RECORD,
   SHORT_TEXT,
   familySchema,
+  mediaSchema,
   personSchema,
   rawGedcomSchema,
   sourceSchema,
   type Family,
+  type Media,
   type Person,
   type Source,
 } from './records.ts'
@@ -277,5 +281,87 @@ describe('rawGedcomSchema', () => {
     ['missing children', { tag: 'OBJE' }],
   ])('rejects %s', (_case, raw) => {
     rejects(rawGedcomSchema, raw)
+  })
+})
+
+// Photos and documents (ADR 0015, #233).
+
+const PHOTO_ID = '2f4e6d8c-1a3b-4c5d-8e7f-9a0b1c2d3e4f'
+const PDF_ID = '3a5c7e9b-2d4f-4a6c-9b8d-0e1f2a3b4c5d'
+const FILE_ID = '4b6d8f0a-3e5c-4b7d-8a9e-1f2a3b4c5d6e'
+
+const photo: Media = {
+  id: PHOTO_ID,
+  fileId: FILE_ID,
+  format: 'jpeg',
+  size: 4_200_000,
+  width: 4032,
+  height: 3024,
+  title: 'Harvest at Little Mossbury',
+  date: date('ABT 1890'),
+  place: { name: 'Little Mossbury, Esterland' },
+  notes: ['Charity is second from the left.'],
+  version: 1,
+}
+const pdf: Media = { id: PDF_ID, fileId: FILE_ID, format: 'pdf', size: 90_000, version: 1 }
+
+describe('mediaSchema', () => {
+  it('accepts a photo with every detail, and a document with none', () => {
+    expect(mediaSchema.parse(photo)).toEqual(photo)
+    expect(mediaSchema.parse(pdf)).toEqual(pdf)
+  })
+
+  it.each(['jpeg', 'png', 'webp'] as const)('needs the width and height of a %s', (format) => {
+    expect(mediaSchema.safeParse({ ...photo, format }).success).toBe(true)
+    expect(mediaSchema.safeParse({ ...photo, format, width: undefined }).success).toBe(false)
+    expect(mediaSchema.safeParse({ ...photo, format, height: undefined }).success).toBe(false)
+  })
+
+  it('refuses a width or height for a PDF', () => {
+    expect(mediaSchema.safeParse({ ...pdf, width: 100, height: 100 }).success).toBe(false)
+  })
+
+  it.each(['heic', 'gif', 'svg', 'mp4', 'image/jpeg'])('refuses the format %s', (format) => {
+    expect(mediaSchema.safeParse({ ...photo, format }).success).toBe(false)
+  })
+
+  it('takes a file of up to 25 MB, and never an empty one', () => {
+    expect(MAX_FILE_BYTES).toBe(25_000_000)
+    expect(mediaSchema.safeParse({ ...pdf, size: MAX_FILE_BYTES }).success).toBe(true)
+    expect(mediaSchema.safeParse({ ...pdf, size: MAX_FILE_BYTES + 1 }).success).toBe(false)
+    expect(mediaSchema.safeParse({ ...pdf, size: 0 }).success).toBe(false)
+  })
+
+  it('needs a file, and refuses an empty title or one too long', () => {
+    expect(mediaSchema.safeParse({ ...photo, fileId: undefined }).success).toBe(false)
+    expect(mediaSchema.safeParse({ ...photo, title: '' }).success).toBe(false)
+    expect(mediaSchema.safeParse({ ...photo, title: 'x'.repeat(SHORT_TEXT + 1) }).success).toBe(
+      false,
+    )
+  })
+})
+
+describe('the media a record is linked to', () => {
+  const family: Family = { id: FAMILY_ID, partners: [], children: [], version: 1 }
+  const source: Source = { id: SOURCE_ID, title: 'Parish register', version: 1 }
+  const newIds = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    )
+
+  it.each([
+    ['person', personSchema, minimalPerson],
+    ['family', familySchema, family],
+    ['source', sourceSchema, source],
+  ] as const)('is a list on a %s, in order, each once, 500 at most', (_, schema, record) => {
+    const linked = { ...record, media: [PDF_ID, PHOTO_ID] }
+    expect(schema.parse(linked)).toEqual(linked)
+    expect(schema.safeParse({ ...record, media: [PHOTO_ID, PHOTO_ID] }).success).toBe(false)
+    expect(schema.safeParse({ ...record, media: ['photo-1'] }).success).toBe(false)
+
+    expect(MAX_MEDIA_PER_RECORD).toBe(500)
+    expect(schema.safeParse({ ...record, media: newIds(500) }).success).toBe(true)
+    expect(schema.safeParse({ ...record, media: newIds(501) }).success).toBe(false)
   })
 })

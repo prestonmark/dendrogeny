@@ -1,5 +1,5 @@
 # The history function (ADR 0014, #196): reads the main table's stream and saves each changed
-# person, family and source as it was before and after, under the history entry that changed
+# person, family, source, photo and document as it was before and after, under the history entry that changed
 # it. Its own role carries the environment's permissions boundary.
 
 module "function" {
@@ -28,9 +28,13 @@ resource "aws_sqs_queue" "failures" {
 }
 
 locals {
-  # People, families and sources only: never members, jobs, the tree's META or the history.
+  # People, families, sources, and photos and documents only: never members, jobs, the tree's META or the history.
   record_keys = {
-    SK = { S = [{ prefix = "PERSON#" }, { prefix = "FAMILY#" }, { prefix = "SOURCE#" }] }
+    SK = {
+      S = [
+        { prefix = "PERSON#" }, { prefix = "FAMILY#" }, { prefix = "SOURCE#" }, { prefix = "MEDIA#" }
+      ]
+    }
   }
 }
 

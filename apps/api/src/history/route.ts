@@ -38,6 +38,7 @@ const COLLECTIONS: Record<RecordType, string> = {
   person: 'people',
   family: 'families',
   source: 'sources',
+  media: 'media',
 }
 
 export interface HistoryRouteDependencies {

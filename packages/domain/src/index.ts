@@ -77,6 +77,10 @@ export {
   FAMILY_EVENT_TYPES,
   LONG_TEXT,
   MEDIUM_TEXT,
+  MAX_FILE_BYTES,
+  MAX_LINKS_PER_MEDIA,
+  MAX_MEDIA_PER_RECORD,
+  MEDIA_FORMATS,
   NAME_TYPES,
   PERSON_EVENT_TYPES,
   RECORD_TYPES,
@@ -88,6 +92,8 @@ export {
   familyContentSchema,
   familyEventSchema,
   familySchema,
+  mediaContentSchema,
+  mediaSchema,
   nameSchema,
   personContentSchema,
   personEventSchema,
@@ -103,6 +109,8 @@ export {
   type Family,
   type FamilyChild,
   type FamilyEvent,
+  type Media,
+  type MediaFormat,
   type Name,
   type Person,
   type PersonEvent,
@@ -111,6 +119,14 @@ export {
   type RecordType,
   type Source,
 } from './records.ts'
+export {
+  mediaListSchema,
+  mediaSummarySchema,
+  toMediaList,
+  type MediaHolders,
+  type MediaList,
+  type MediaSummary,
+} from './media-list.ts'
 export {
   buildFamilyGraph,
   type ChildLink,

@@ -27,7 +27,12 @@ const records = createDynamoRecordRepository(table)
 const history = createDynamoHistoryRepository(table.asRole('history'))
 const stream = await openLocalStream(table)
 
-const COLLECTIONS = { person: 'people', family: 'families', source: 'sources' } as const
+const COLLECTIONS = {
+  person: 'people',
+  family: 'families',
+  source: 'sources',
+  media: 'media',
+} as const
 
 /** Gives the history function everything written since it last ran. */
 async function runHistoryFunction() {

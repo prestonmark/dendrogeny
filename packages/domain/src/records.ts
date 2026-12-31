@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { genealogicalDateSchema } from './dates.ts'
 
 /**
- * The records a tree holds: people, families and sources (ADR 0008). Shared by the web app,
+ * The records a tree holds: people, families and sources (ADR 0008), and photos and documents,
+ * called media (ADR 0015). Shared by the web app,
  * the API and GEDCOM import, so data is validated the same way everywhere.
  */
 
@@ -20,7 +21,7 @@ const longText = z.string().max(LONG_TEXT)
 export const recordIdSchema = z.uuid()
 
 /** The kinds of record a tree holds, as the API names them (ADR 0009). */
-export const RECORD_TYPES = ['person', 'family', 'source'] as const
+export const RECORD_TYPES = ['person', 'family', 'source', 'media'] as const
 
 export type RecordType = (typeof RECORD_TYPES)[number]
 
@@ -78,6 +79,25 @@ const annotations = {
   citations: z.array(citationSchema).optional(),
   raw: z.array(rawGedcomSchema).optional(),
 }
+
+// --- Links to photos and documents ---
+
+/** The most photos and documents one record can be linked to. */
+export const MAX_MEDIA_PER_RECORD = 500
+/**
+ * The most records one photo or document can be linked to, so deleting it, which takes it off
+ * them all, fits in one transaction. The API checks it, as no one record shows it.
+ */
+export const MAX_LINKS_PER_MEDIA = 50
+
+/** The media a person, family or source is linked to, in the order they show. */
+const mediaLinksSchema = z
+  .array(recordIdSchema)
+  .max(MAX_MEDIA_PER_RECORD)
+  .refine((ids) => new Set(ids).size === ids.length, {
+    error: 'A photo or document is listed twice',
+  })
+  .optional()
 
 // --- Names ---
 
@@ -181,6 +201,7 @@ export const personSchema = z.object({
   names: z.array(nameSchema),
   events: z.array(personEventSchema).optional(),
   attributes: z.array(attributeSchema).optional(),
+  media: mediaLinksSchema,
   ...annotations,
   version: versionSchema,
 })
@@ -211,6 +232,7 @@ const familyShape = z.object({
   events: z.array(familyEventSchema).optional(),
   /** In birth order, as the tree shows them. */
   children: z.array(familyChildSchema),
+  media: mediaLinksSchema,
   ...annotations,
 })
 
@@ -262,10 +284,48 @@ export const sourceSchema = z.object({
       callNumber: shortText.optional(),
     })
     .optional(),
+  media: mediaLinksSchema,
   notes: annotations.notes,
   raw: annotations.raw,
   version: versionSchema,
 })
+
+// --- Photos and documents ---
+
+export const MEDIA_FORMATS = ['jpeg', 'png', 'webp', 'pdf'] as const
+
+/** The largest photo or PDF. */
+export const MAX_FILE_BYTES = 25_000_000
+
+const pixelsSchema = z.number().int().min(1)
+
+const mediaShape = z.object({
+  id: recordIdSchema,
+  /** The stored file. It never changes: another picture is another record. */
+  fileId: recordIdSchema,
+  format: z.enum(MEDIA_FORMATS),
+  size: z.number().int().min(1).max(MAX_FILE_BYTES),
+  /** In pixels, for photos only. */
+  width: pixelsSchema.optional(),
+  height: pixelsSchema.optional(),
+  title: shortText.min(1).optional(),
+  /** When a photo was taken, or a document made. */
+  date: genealogicalDateSchema.optional(),
+  place: placeSchema.optional(),
+  notes: annotations.notes,
+})
+
+/** A photo has a width and height, and a PDF has neither. */
+function checkMedia(media: z.infer<typeof mediaShape>, context: z.RefinementCtx): void {
+  for (const side of ['width', 'height'] as const) {
+    if ((media[side] === undefined) !== (media.format === 'pdf')) {
+      const message = 'A photo needs a width and height, and a PDF has none'
+      context.addIssue({ code: 'custom', message, path: [side] })
+    }
+  }
+}
+
+export const mediaSchema = mediaShape.extend({ version: versionSchema }).superRefine(checkMedia)
 
 /*
  * Records as edited (ADR 0009): without the version, which the API sets and each change
@@ -274,6 +334,7 @@ export const sourceSchema = z.object({
 export const personContentSchema = personSchema.omit({ version: true })
 export const familyContentSchema = familyShape.superRefine(checkFamily)
 export const sourceContentSchema = sourceSchema.omit({ version: true })
+export const mediaContentSchema = mediaShape.superRefine(checkMedia)
 
 export type Place = z.infer<typeof placeSchema>
 export type Citation = z.infer<typeof citationSchema>
@@ -286,3 +347,5 @@ export type FamilyChild = z.infer<typeof familyChildSchema>
 export type ChildRelationship = (typeof CHILD_RELATIONSHIPS)[number]
 export type Family = z.infer<typeof familySchema>
 export type Source = z.infer<typeof sourceSchema>
+export type MediaFormat = (typeof MEDIA_FORMATS)[number]
+export type Media = z.infer<typeof mediaSchema>

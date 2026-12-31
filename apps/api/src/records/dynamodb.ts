@@ -13,6 +13,7 @@ import {
 } from '@aws-sdk/lib-dynamodb'
 import {
   familySchema,
+  mediaSchema,
   personSchema,
   rawGedcomSchema,
   sourceSchema,
@@ -23,6 +24,7 @@ import {
 import { z } from 'zod'
 import { entryPut } from '../history/dynamodb.ts'
 import { newEntryId } from '../history/ids.ts'
+import { fileTransactItem } from '../media/files.ts'
 import type { StoredHistoryEntry } from '../history/repository.ts'
 import { RUNNING_JOB_KINDS, type RunningJobKind } from '../running-job.ts'
 import {
@@ -40,6 +42,7 @@ import {
   TreeBusyError,
   TreeNotFoundError,
   type Conflict,
+  type FileChange,
   type RecordKey,
   type RecordRepository,
   type RecordWrite,
@@ -53,6 +56,7 @@ import {
  *   Person  PK TREE#<treeId>  SK PERSON#<id>   type, id, version, data, createdAt, updatedAt
  *   Family  PK TREE#<treeId>  SK FAMILY#<id>   (the same)
  *   Source  PK TREE#<treeId>  SK SOURCE#<id>   (the same)
+ *   Media   PK TREE#<treeId>  SK MEDIA#<id>    (the same); its file is in media/files.ts
  *   Raw     PK TREE#<treeId>  SK RAW#<0000000>  data, createdAt: a record kept raw, numbered
  *           in file order (ADR 0008)
  *
@@ -86,9 +90,15 @@ const PREFIXES: Record<RecordType, string> = {
   person: 'PERSON#',
   family: 'FAMILY#',
   source: 'SOURCE#',
+  media: 'MEDIA#',
 }
 
-const SCHEMAS = { person: personSchema, family: familySchema, source: sourceSchema }
+const SCHEMAS = {
+  person: personSchema,
+  family: familySchema,
+  source: sourceSchema,
+  media: mediaSchema,
+}
 
 const MAX_TRANSACTION_ITEMS = 100
 /** DynamoDB allows 4 MB in a transaction; this leaves room for keys and attribute names. */
@@ -219,7 +229,7 @@ export function cancellationReasons(error: unknown): CancellationReason[] | unde
 /** What each transaction item is, so a cancellation reason can be turned into a conflict. */
 type ItemRole =
   | { kind: 'create' | 'update' | 'delete'; key: RecordKey }
-  | { kind: 'check'; key: RecordKey }
+  | { kind: 'check' | 'file'; key: RecordKey }
   | { kind: 'link' }
   | { kind: 'history' }
   | { kind: 'tree' }
@@ -313,6 +323,7 @@ export function createDynamoRecordRepository({
     treeId: string,
     writes: RecordWrite[],
     requireExisting: RecordKey[],
+    files: FileChange[],
     changeId: string | undefined,
   ) {
     const written = new Set<string>()
@@ -416,6 +427,10 @@ export function createDynamoRecordRepository({
       })
       roles.push({ kind: 'check', key })
     }
+    for (const file of files) {
+      items.push(fileTransactItem(tableName, treeKey(treeId), file, now()))
+      roles.push({ kind: 'file', key: { type: 'media', id: file.mediaId } })
+    }
 
     const results: WriteResult['records'] = writes.map((write) =>
       write.action === 'delete'
@@ -513,7 +528,7 @@ export function createDynamoRecordRepository({
   }
 
   function conflictsFrom(reasons: CancellationReason[], roles: ItemRole[]): Conflict[] {
-    return roles.flatMap((role, index): Conflict[] => {
+    const conflicts = roles.flatMap((role, index): Conflict[] => {
       const reason = reasons[index]
       if (role.kind === 'tree' || role.kind === 'link' || role.kind === 'history') return []
       if (reason?.Code !== 'ConditionalCheckFailed') return []
@@ -522,6 +537,8 @@ export function createDynamoRecordRepository({
       switch (role.kind) {
         case 'check':
           return [{ ...role.key, reason: 'missing' }]
+        case 'file':
+          return [{ ...role.key, reason: 'file_missing' }]
         case 'create':
           return [{ ...role.key, reason: 'exists', ...withVersion }]
         default:
@@ -530,6 +547,12 @@ export function createDynamoRecordRepository({
             : [{ ...role.key, reason: 'changed', currentVersion }]
       }
     })
+    // A record that conflicts itself says enough: its file is in use because it exists.
+    return conflicts.filter(
+      (conflict) =>
+        conflict.reason !== 'file_missing' ||
+        !conflicts.some((other) => other !== conflict && keyText(other) === keyText(conflict)),
+    )
   }
 
   /** One batch of up to 25, retrying unprocessed items with backoff. */
@@ -747,6 +770,7 @@ export function createDynamoRecordRepository({
         treeId,
         writes,
         options.requireExisting ?? [],
+        options.files ?? [],
         entryId,
       )
       // Deleting a person also unlinks them as home person and as members' own (ADR 0010).
@@ -908,10 +932,16 @@ export function createDynamoRecordRepository({
     async deleteAll(treeId, { stopAt }) {
       // Links go first, so a clear that stops part way leaves none to deleted people.
       await unlinkEveryone(treeId)
-      const prefixes = [...Object.values(PREFIXES), RAW_PREFIX, IMPORT_PREFIX, DISTINCT_PREFIX]
-      const [people = [], families = [], sources = [], rawRecords = [], jobs = [], distinct = []] =
-        await Promise.all(prefixes.map((prefix) => keysUnder(treeId, prefix)))
-      const keys = [people, families, sources, rawRecords, jobs, distinct].flat()
+      const [people, families, sources, media, rawRecords, jobs, distinct] = await Promise.all([
+        keysUnder(treeId, PREFIXES.person),
+        keysUnder(treeId, PREFIXES.family),
+        keysUnder(treeId, PREFIXES.source),
+        keysUnder(treeId, PREFIXES.media),
+        keysUnder(treeId, RAW_PREFIX),
+        keysUnder(treeId, IMPORT_PREFIX),
+        keysUnder(treeId, DISTINCT_PREFIX),
+      ])
+      const keys = [people, families, sources, media, rawRecords, jobs, distinct].flat()
       await batchWrite(
         keys.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })),
         { concurrency: CLEAR_CONCURRENCY, stopAt },

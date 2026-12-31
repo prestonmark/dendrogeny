@@ -18,13 +18,14 @@ import {
   TreeNotFoundError,
   type Conflict,
   type RecordRepository,
+  type TypedRecord,
 } from '../records/repository.ts'
-import { planChanges, storedRecordsNeeded, type StoredRecords } from './plan.ts'
+import { planChanges, recordsToRead, storedRecordsNeeded, type StoredRecords } from './plan.ts'
 
 /** The largest JSON request body (ADR 0009). */
 const MAX_BODY_BYTES = 1_000_000
-/** Tries at a cascade, worked out again each time another edit changed the tree meanwhile. */
-const MAX_CASCADE_ATTEMPTS = 3
+/** Tries at a plan that needs the tree unchanged, made again each time another edit changed it. */
+const MAX_PLAN_ATTEMPTS = 3
 
 export interface ChangeRouteDependencies {
   records: RecordRepository
@@ -36,7 +37,7 @@ export interface ChangeRouteDependencies {
 function missedFamilies(
   changes: readonly Change[],
   merged: string,
-  { families }: StoredRecords,
+  families: readonly Family[],
 ): Family[] {
   const named = new Set(
     changes.map((change) => (change.action === 'delete' ? change.id : change.record.id)),
@@ -89,6 +90,16 @@ export function changeRoutes(
     return undefined
   }
 
+  /** One stored record with its type, or undefined when the tree has none with that ID. */
+  async function readTyped(
+    treeId: string,
+    type: RecordType,
+    id: string,
+  ): Promise<TypedRecord | undefined> {
+    const record = await records.get(treeId, type, id)
+    return record && ({ type, record } as TypedRecord)
+  }
+
   routes.post(
     '/trees/:treeId/changes',
     auth.requireRole('editor'),
@@ -113,28 +124,34 @@ export function changeRoutes(
       const { changes, about } = parsed.data
       const issue = about && (await aboutIssue(treeId, about, changes))
       if (issue) return c.json({ error: 'invalid_request', issues: [issue] }, 400)
-      const needed = storedRecordsNeeded(changes)
+      const toRead = recordsToRead(changes)
       const keyText = (type: RecordType, id: string) => `${type}#${id}`
 
       for (let attempt = 1; ; attempt += 1) {
-        // Cascades are worked out from stored records read at a tree version, and the write
-        // is pinned to it, so a link added meanwhile can't be missed (ADR 0009).
+        const current = (
+          await Promise.all(toRead.map(({ type, id }) => readTyped(treeId, type, id)))
+        ).filter((record) => record !== undefined)
+        // Cascades and new links to media are worked out from stored records read at a tree
+        // version, and the write is pinned to it, so a link added or media deleted meanwhile
+        // can't be missed (ADR 0009, ADR 0015).
+        const needed = storedRecordsNeeded(changes, current)
         let treeVersion: number | undefined
-        const stored: StoredRecords = { people: [], families: [] }
-        if (needed.people || needed.families) {
+        if (Object.values(needed).some(Boolean)) {
           treeVersion = await records.getTreeVersion(treeId)
           if (treeVersion === undefined) return c.json({ error: 'not_found' }, 404)
-          const [people, families] = await Promise.all([
-            needed.people ? records.list(treeId, 'person') : [],
-            needed.families ? records.list(treeId, 'family') : [],
-          ])
-          stored.people = people
-          stored.families = families
         }
+        const [people, families, sources, media] = await Promise.all([
+          needed.people ? records.list(treeId, 'person') : [],
+          needed.families ? records.list(treeId, 'family') : [],
+          needed.sources ? records.list(treeId, 'source') : [],
+          needed.media ? records.list(treeId, 'media') : [],
+        ])
+        const stored: StoredRecords = { people, families, sources, media, current }
 
         // Deleting the merged person would take them out of a family they joined since the
         // merge was worked out, and lose the link rather than move it.
-        const missed = about?.kind === 'merge' ? missedFamilies(changes, about.merged, stored) : []
+        const missed =
+          about?.kind === 'merge' ? missedFamilies(changes, about.merged, stored.families) : []
         if (missed.length > 0) {
           const conflicts = missed.map(({ id, version }): Conflict => ({
             type: 'family',
@@ -146,13 +163,18 @@ export function changeRoutes(
         }
 
         const plan = planChanges(changes, stored)
-        if (!plan.ok) return c.json({ error: 'invalid_reference', issues: plan.issues }, 400)
+        if (!plan.ok) {
+          return plan.issues
+            ? c.json({ error: 'invalid_reference', issues: plan.issues }, 400)
+            : c.json({ error: 'conflict', conflicts: plan.conflicts }, 409)
+        }
 
         try {
           // Recorded in the tree's history as the caller's, in the same transaction (ADR 0014).
           const result = await records.write(treeId, plan.writes, {
             requireExisting: plan.requireExisting,
-            ...(plan.cascades && { treeVersion }),
+            ...(plan.files.length > 0 && { files: plan.files }),
+            ...(plan.pinned && { treeVersion }),
             by: c.get('userId'),
             ...(about && { about }),
           })
@@ -160,7 +182,7 @@ export function changeRoutes(
         } catch (error) {
           if (error instanceof ConflictError) {
             // Conflicts on what the request names or links to are the editor's to resolve.
-            // Conflicts only on cascaded records mean the cascade needs working out again.
+            // Conflicts only on cascaded records mean the plan needs making again.
             const named = new Set([
               ...changes.map((change) =>
                 keyText(change.type, change.action === 'delete' ? change.id : change.record.id),
@@ -170,7 +192,7 @@ export function changeRoutes(
             const conflicts = error.conflicts.filter((conflict) =>
               named.has(keyText(conflict.type, conflict.id)),
             )
-            if (conflicts.length > 0 || !plan.cascades || attempt >= MAX_CASCADE_ATTEMPTS) {
+            if (conflicts.length > 0 || !plan.pinned || attempt >= MAX_PLAN_ATTEMPTS) {
               return c.json({ error: 'conflict', conflicts }, 409)
             }
             continue

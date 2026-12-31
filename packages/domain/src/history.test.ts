@@ -239,3 +239,30 @@ describe('a clone', () => {
     expect(historyEntrySchema.parse(entry)).toEqual({ ...base, kind: 'copied_from_tree' })
   })
 })
+
+// Photos and documents (ADR 0015, #233).
+
+describe('the history of a photo', () => {
+  // It has all a source needs, an ID, a title and a version, so it must not be read as one.
+  const photo = {
+    id: '33333333-3333-4333-8333-333333333333',
+    fileId: '44444444-4444-4444-8444-444444444444',
+    format: 'jpeg',
+    size: 1_000,
+    width: 20,
+    height: 10,
+    title: 'The mill',
+    version: 1,
+  }
+  const entry = edit({ records: [{ type: 'media', id: photo.id, action: 'create', version: 1 }] })
+
+  it('keeps every detail in the copies of an entry', () => {
+    const detail = { ...entry, copies: [{ type: 'media', id: photo.id, after: photo }] }
+    expect(historyEntryDetailSchema.parse(detail)).toEqual(detail)
+  })
+
+  it('keeps every detail in the pages of one record', () => {
+    const page = { changes: [{ entry, after: photo }] }
+    expect(recordHistoryPageSchema.parse(page)).toEqual(page)
+  })
+})

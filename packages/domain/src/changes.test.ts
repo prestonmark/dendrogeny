@@ -304,3 +304,50 @@ describe('parseChangesRequest: undo and restore', () => {
     expect(parseChangesRequest({ changes: [update] }).success).toBe(false)
   })
 })
+
+// Photos and documents (ADR 0015, #233).
+
+describe('parseChangesRequest: photos and documents', () => {
+  const photo = () => ({
+    id: newId(),
+    fileId: newId(),
+    format: 'png',
+    size: 1_000,
+    width: 20,
+    height: 10,
+  })
+
+  it('accepts creating, updating and deleting them, and links to them', () => {
+    const added = photo()
+    const body = {
+      changes: [
+        { action: 'create', type: 'media', record: added },
+        { action: 'update', type: 'media', version: 2, record: { ...photo(), title: 'The mill' } },
+        { action: 'delete', type: 'media', id: newId(), version: 3 },
+        {
+          action: 'update',
+          type: 'person',
+          version: 1,
+          record: { ...person(), media: [added.id] },
+        },
+      ],
+    }
+    const result = parseChangesRequest(body)
+    expect(result.success && result.data).toEqual(body)
+  })
+
+  it('checks them as strictly as other records, by path and never by value', () => {
+    const record = { ...photo(), format: 'heic', fileName: 'Ada at the mill.heic' }
+    const issues = issuesOf({ changes: [{ action: 'create', type: 'media', record }] })
+    expect(issues).toContainEqual({
+      path: ['changes', 0, 'record', 'format'],
+      code: 'invalid_value',
+    })
+    expect(JSON.stringify(issues)).not.toContain('Ada at the mill')
+
+    const named = { ...photo(), fileName: 'Ada at the mill.png' }
+    expect(issuesOf({ changes: [{ action: 'create', type: 'media', record: named }] })).toEqual([
+      { path: ['changes', 0, 'record'], code: 'unrecognized_keys' },
+    ])
+  })
+})

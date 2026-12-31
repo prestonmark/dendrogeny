@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { RECORD_TYPES } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
 import { readStreamRecord, type StreamRecord } from './stream.ts'
 
@@ -93,10 +95,11 @@ describe('readStreamRecord', () => {
     })
   })
 
-  it('reads families and sources as people', () => {
+  it('reads families, sources and media as people', () => {
     for (const [type, prefix] of [
       ['family', 'FAMILY#'],
       ['source', 'SOURCE#'],
+      ['media', 'MEDIA#'],
     ] as const) {
       const sk = `${prefix}${PERSON}`
       const item = { ...image(1, '{}', ENTRY, sk), type: { S: type } }
@@ -146,6 +149,20 @@ describe('readStreamRecord', () => {
     })
     for (const unreadable of [noSequence, noImage, badVersion, { eventName: 'INSERT' }]) {
       expect(readStreamRecord(unreadable)).toEqual({ kind: 'skip', reason: 'invalid' })
+    }
+  })
+})
+
+describe("Lambda's filter on the stream (infra/modules/history)", () => {
+  it('lets through each type of record, or its history would never be saved', () => {
+    const file = new URL('../../../../infra/modules/history/main.tf', import.meta.url)
+    const keys = /record_keys = \{([\s\S]*?)\n {2}\}/.exec(readFileSync(file, 'utf8'))?.[1] ?? ''
+    const prefixes = [...keys.matchAll(/prefix = "([A-Z]+#)"/g)].map((match) => match[1])
+    expect(prefixes).toHaveLength(RECORD_TYPES.length)
+    for (const prefix of prefixes) {
+      const sk = `${prefix ?? ''}${PERSON}`
+      const removed = record('REMOVE', { old: image(1, ADA, ENTRY, sk) }, sk)
+      expect(readStreamRecord(removed).kind).toBe('delete')
     }
   })
 })

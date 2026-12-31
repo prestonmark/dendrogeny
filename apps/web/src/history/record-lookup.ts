@@ -29,7 +29,9 @@ export function useNameLookup(copies: readonly HistoryCopy[], graph: TreeGraph):
       if (copy.type === 'person' && record && 'names' in record) {
         people.set(copy.id, copiedPersonName(record.names))
       }
-      if (copy.type === 'source' && record && 'title' in record) sources.set(copy.id, record.title)
+      if (copy.type === 'source' && record && 'title' in record && record.title !== undefined) {
+        sources.set(copy.id, record.title)
+      }
     }
     return { people, sources }
   }, [copies])

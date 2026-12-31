@@ -85,7 +85,7 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 
 #### Copies (#196)
 
-- **DynamoDB Streams**, with old and new images, feed a history function. Its event source mapping is filtered to people, families and sources: creates and updates carrying `changeId`, and every deletion. Other writes never invoke it.
+- **DynamoDB Streams**, with old and new images, feed a history function. Its event source mapping is filtered to people, families, sources, and media (ADR 0015): creates and updates carrying `changeId`, and every deletion. Other writes never invoke it.
 - **For a write carrying `changeId`**, the function saves the old and new copy under that entry. A record changed for the first time still gets its old copy, from the stream's old image.
 - **A deletion carries no `changeId`**, because DynamoDB can't set attributes on a delete. The function finds its entry instead: the transaction committed the entry before the stream saw the deletion, so a query of the tree's entries from 5 minutes before to 2 minutes after finds the one listing the record as deleted at that version. Entry IDs start with their time, so that's a range of sort keys, read once per tree per batch. The window is wide because DynamoDB Local gives stream times to the minute. Deletions with no entry, from clears, tree deletions and failed imports, are skipped.
 - **A record deleted, made again with its ID and deleted again** soon after matches two entries. One record's writes are saved in stream order, and each deletion takes the first matching entry that doesn't hold another deletion's copy.
@@ -140,7 +140,7 @@ Owners and editors put things back through the changes endpoint. The web app bui
 - **Links to a deleted person** as the tree's home person or a member's "This is me" aren't put back.
 - **Restore this version** makes one copy the current record, carrying the current version. A deleted record is recreated from it, without its family links: the page points to undoing the deletion for those. It's offered on a person's history, which ends with how they were before the first change kept, so someone imported can go back to the file's version. Families and sources have no history page, so they're put back by undoing.
 - **Missing references:** a restore that names people, families or sources that no longer exist is refused (409 `conflict`, reason `missing`). The page names what's missing, from its latest copy, and links to the change that deleted it, so it can be put back first. It doesn't restore them silently.
-- **Limits:** a restore needing more than one request's 50 changes is refused with a message.
+- **Limits:** a restore needing more than one request's 60 changes is refused with a message.
 - **Can't be undone:**
   - summary entries: imports, merged imports, clears, downloads, member changes and renames;
   - entries whose copies are missing.
@@ -311,7 +311,7 @@ Each is tested for every role and for another tree's data, as ADR 0009 requires.
 ### Infrastructure
 
 - **The table** turns on streams with old and new images.
-- **A history function** (Node.js 24, arm64, as the others) has its own role inside the environment's permissions boundary. Its role can read the stream, query, get, put and condition-check in the table, and send to its failure queue. Its event source mapping filters to people, families and sources, takes batches of up to 100 after waiting a second at most, retries from the first failed record up to 5 times, splits a failing batch, and sends what still fails to an SQS queue.
+- **A history function** (Node.js 24, arm64, as the others) has its own role inside the environment's permissions boundary. Its role can read the stream, query, get, put and condition-check in the table, and send to its failure queue. Its event source mapping filters to people, families, sources and media, takes batches of up to 100 after waiting a second at most, retries from the first failed record up to 5 times, splits a failing batch, and sends what still fails to an SQS queue.
 - **The bootstrap stack** (ADR 0004), applied by hand, lets the boundary read the environment's table streams, and lets each deploy role manage event source mappings for its own functions only.
 - **The import function becomes the job function for writing records.** S3 still starts it for uploads, and the API now also invokes it for applying a merged import and for clones. The API's role may invoke it. Both roles gain the `proposals/` prefix in the transfers bucket: the API checks the owner's choices against the proposal and saves them there.
 - **The transfers bucket** has a lifecycle rule for each prefix: `imports/` and `exports/` go after a day and `proposals/` after 7. One rule for the whole bucket would win over a longer one. Its CORS rules also let the site read a proposal with its link.

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_CHANGES, parseChangesRequest } from './changes.ts'
 import type { HistoryCopy, HistoryEntryDetail, HistoryRecord } from './history.ts'
-import type { Family, Person, Source } from './records.ts'
+import {
+  MAX_LINKS_PER_MEDIA,
+  type Family,
+  type Media,
+  type Person,
+  type Source,
+} from './records.ts'
 import { restoreRequest, undoRequest } from './undo.ts'
 
 // Building the changes that undo an entry or restore a version (ADR 0014, #198), from the copies
@@ -176,5 +182,58 @@ describe('restoreRequest', () => {
       changes: [{ action: 'create', type: 'person', deletedVersion: 6, record: content(old) }],
       about,
     })
+  })
+})
+
+// Photos and documents (ADR 0015, #233).
+
+describe('undoRequest: a deleted photo', () => {
+  it('puts it back with every link it can have, in one request', () => {
+    expect(MAX_LINKS_PER_MEDIA).toBe(50)
+    const photo: Media = {
+      id: id(300),
+      fileId: id(301),
+      format: 'jpeg',
+      size: 1_000,
+      width: 20,
+      height: 10,
+      version: 2,
+    }
+    const people = Array.from({ length: MAX_LINKS_PER_MEDIA }, (_, n) => ({
+      ...person(id(400 + n), 'Ada', 1),
+      media: [photo.id],
+    }))
+    const undo = undoRequest(
+      edit(
+        [
+          { type: 'media', id: photo.id, action: 'delete', version: 2 },
+          ...people.map(({ id }) => ({
+            type: 'person' as const,
+            id,
+            action: 'update' as const,
+            version: 2,
+          })),
+        ],
+        [
+          { type: 'media', id: photo.id, before: photo },
+          ...people.map((before) => ({
+            type: 'person' as const,
+            id: before.id,
+            before,
+            after: person(before.id, 'Ada', 2),
+          })),
+        ],
+      ),
+    )
+    if (!undo.ok) throw new Error(undo.reason)
+    expect(undo.request.changes).toHaveLength(51)
+    expect(undo.request.changes[0]).toEqual({
+      action: 'create',
+      type: 'media',
+      deletedVersion: 2,
+      record: content(photo),
+    })
+    expect(undo.request.changes[1]).toMatchObject({ record: { media: [photo.id] } })
+    expect(parseChangesRequest(undo.request).success).toBe(true)
   })
 })
