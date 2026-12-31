@@ -15,7 +15,9 @@ type Fetch = typeof fetch
 /** Headers set by the site's CloudFront response headers policy. */
 const SECURITY_HEADERS: Record<string, RegExp> = {
   'strict-transport-security': /max-age=\d+/,
-  'content-security-policy': /frame-ancestors 'none'/,
+  // Photos are shown from the media bucket and uploaded to it (ADR 0015).
+  'content-security-policy':
+    /^(?=.*\bimg-src [^;]*-media-)(?=.*\bconnect-src [^;]*-media-).*frame-ancestors 'none'/,
   'x-content-type-options': /^nosniff$/,
   'x-frame-options': /^deny$/i,
   'referrer-policy': /^strict-origin-when-cross-origin$/,
@@ -42,6 +44,25 @@ export async function runSmokeTests(
     check('API health check answers without signing in', () => checkApiHealth(base, fetchFn)),
     check('API rejects requests without a token', () => checkApiNeedsToken(base, fetchFn)),
   ])
+}
+
+const RETRIES = 4
+const RETRY_WAIT_MS = 15_000
+
+/**
+ * Runs the tests until all pass, or a few times more: a changed header policy or function can
+ * take CloudFront a minute to reach everywhere after a deploy.
+ */
+export async function untilPassing(
+  run: () => Promise<CheckResult[]>,
+  wait: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, RETRY_WAIT_MS)),
+): Promise<CheckResult[]> {
+  let results = await run()
+  for (let retry = 0; retry < RETRIES && results.some(({ ok }) => !ok); retry += 1) {
+    await wait()
+    results = await run()
+  }
+  return results
 }
 
 async function check(name: string, run: () => Promise<string | undefined>): Promise<CheckResult> {
@@ -112,7 +133,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error('Usage: node scripts/smoke-test.ts <site URL>')
     process.exit(2)
   }
-  const results = await runSmokeTests(siteUrl)
+  const results = await untilPassing(() => runSmokeTests(siteUrl))
   for (const result of results) {
     console.log(
       `${result.ok ? 'pass' : 'FAIL'}  ${result.name}${result.detail ? `: ${result.detail}` : ''}`,

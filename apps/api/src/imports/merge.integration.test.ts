@@ -15,11 +15,13 @@ import {
 } from '@dendrogeny/domain'
 import { writeGedcom } from '@dendrogeny/gedcom'
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb'
+import { S3Client } from '@aws-sdk/client-s3'
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { handleStreamEvent } from '../history/save.ts'
-import { createLocalApp, type LocalProposalFiles } from '../local/app.ts'
+import { createLocalApp, LOCAL_TRANSFERS_BUCKET } from '../local/app.ts'
+import { localBucketClient, type LocalBucketFiles } from '../local/bucket.ts'
 import { openLocalStream } from '../local/stream.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { DeadlineReachedError, type RecordRepository } from '../records/repository.ts'
@@ -28,6 +30,7 @@ import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/d
 import { importSampleFamily, type ImportedSample } from '../testing/sample.ts'
 import { createDynamoImportRepository } from './dynamodb.ts'
 import type { ImportStepRequest } from './event.ts'
+import { createS3ImportFileStore } from './files.ts'
 import { runImportStep } from './run-merge.ts'
 import { IMPORT_TIMEOUT_SECONDS, PROPOSAL_DAYS } from './state.ts'
 
@@ -48,13 +51,13 @@ const asFunction = {
   records: createDynamoRecordRepository(table.asRole('import')),
   imports: createDynamoImportRepository(table.asRole('import')),
 }
-const proposals: LocalProposalFiles = new Map()
+const proposals: LocalBucketFiles = new Map()
 /** Runs each step within the request, as the local server does. */
-const app = createLocalApp(table, { proposalFiles: proposals })
+const app = createLocalApp(table, { transferFiles: proposals })
 /** Leaves steps the API starts for the test to run, as if the function were still to come. */
 const pending: ImportStepRequest[] = []
 const waitingApp = createLocalApp(table, {
-  proposalFiles: proposals,
+  transferFiles: proposals,
   startImport: (request) => {
     pending.push(request)
     return Promise.resolve()
@@ -206,20 +209,14 @@ const aPerson = (given: string) => ({
 const addPerson = (world: TestWorld, given = 'Juniper') =>
   records.write(world.tree.treeId, [{ action: 'create', type: 'person', record: aPerson(given) }])
 
-const files = {
-  read: (key: string) => {
-    const found = proposals.get(key)
-    return found ? Promise.resolve(found) : Promise.reject(new Error('No such file'))
-  },
-  save: (key: string, saved: Uint8Array) => {
-    proposals.set(key, saved)
-    return Promise.resolve()
-  },
-  delete: (key: string) => {
-    proposals.delete(key)
-    return Promise.resolve()
-  },
-}
+/** As the import function's role reaches the bucket (#234). */
+const files = createS3ImportFileStore({
+  client: table.s3AsRole(
+    localBucketClient(new S3Client({ region: 'us-east-2' }), proposals),
+    'import',
+  ),
+  bucket: LOCAL_TRANSFERS_BUCKET,
+})
 const runStep = (request: ImportStepRequest, repository: RecordRepository = asFunction.records) =>
   runImportStep({ ...asFunction, records: repository, files }, request)
 

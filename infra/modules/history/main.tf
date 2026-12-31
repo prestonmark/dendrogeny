@@ -1,6 +1,6 @@
 # The history function (ADR 0014, #196): reads the main table's stream and saves each changed
-# person, family, source, photo and document as it was before and after, under the history entry that changed
-# it. Its own role carries the environment's permissions boundary.
+# person, family, source, photo and document as it was before and after, under the history entry
+# that changed it. Its own role carries the environment's permissions boundary.
 
 module "function" {
   source = "../function"
@@ -15,7 +15,8 @@ module "function" {
   timeout     = 60
 
   environment_variables = {
-    TABLE_NAME = var.table_name
+    TABLE_NAME   = var.table_name
+    MEDIA_BUCKET = var.media_bucket_name
   }
 }
 
@@ -28,7 +29,8 @@ resource "aws_sqs_queue" "failures" {
 }
 
 locals {
-  # People, families, sources, and photos and documents only: never members, jobs, the tree's META or the history.
+  # People, families, sources, and photos and documents only: never members, jobs, the tree's
+  # META or the history.
   record_keys = {
     SK = {
       S = [
@@ -60,8 +62,8 @@ resource "aws_lambda_event_source_mapping" "stream" {
   }
 
   # Lambda drops other records before invoking the function, at no charge: imports' writes,
-  # which carry no entry ID, and every item that isn't a person, family or source. Every
-  # deletion comes through, as a deletion can't carry an entry ID.
+  # which carry no entry ID, and every other kind of item. Every deletion
+  # comes through, as a deletion can't carry an entry ID.
   filter_criteria {
     filter {
       pattern = jsonencode({
@@ -121,6 +123,22 @@ resource "aws_iam_role_policy" "table" {
   name   = "main-table"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.table.json
+}
+
+# Deletes a photo's or document's files when its file item goes from the table (ADR 0015). It
+# never reads them, and S3 keeps what it deletes for 35 days.
+data "aws_iam_policy_document" "media" {
+  statement {
+    sid       = "DeleteFiles"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${var.media_bucket_arn}/trees/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "media" {
+  name   = "media-bucket"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.media.json
 }
 
 data "aws_iam_policy_document" "failures" {

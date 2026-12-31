@@ -1,35 +1,33 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
-import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3'
+import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { Hono, type Context } from 'hono'
-import { contentDisposition } from '../exports/names.ts'
 import { uploadsFromEvent } from '../imports/event.ts'
-import type { ImportFileStore } from '../imports/files.ts'
 import type { ImportDependencies } from '../imports/run.ts'
 import { runImport } from '../imports/run.ts'
 import { decodeUploadPolicy } from '../imports/uploads.ts'
+import type { LocalBucketFiles } from './bucket.ts'
 import { isLoopbackOrigin } from './config.ts'
 
 /**
  * TEST ONLY. The local server's stand-in for the transfers bucket (#82), so the web app's
  * real upload and download code runs against it. Links are signed as for S3 with the local
  * server's fake credentials, and checked here as S3 checks them: a presigned POST's policy,
- * signature, expiry, key and size, and a presigned GET's signature and expiry. An upload runs
+ * signature, expiry, key and size, and a presigned GET's signature and expiry. Each then runs as
+ * whoever signed it, who must be allowed to do what the link does. An upload runs
  * the import within the request, as the bucket's event starts the import function.
  */
 export interface LocalTransfersOptions {
-  /** The client that signed the links, with the local server's fake credentials. */
+  /** The API's client, which signed the links with the local server's fake credentials. */
   s3: S3Client
   bucket: string
   /** The local server's fake secret key, to check presigned POST signatures. */
   secretAccessKey: string
-  exportFiles: Map<string, { bytes: Uint8Array; fileName: string }>
-  /** What merged imports keep for review, and those files by key. */
-  proposals: ImportFileStore
-  proposalFiles: ReadonlyMap<string, Uint8Array>
-  /** What the import needs, apart from the uploaded files, which are kept here. */
-  importer: Omit<ImportDependencies, 'files'>
+  /** What the bucket holds. */
+  files: LocalBucketFiles
+  /** What the import function runs with. */
+  importer: ImportDependencies
 }
 
 /** Form fields S3 never checks against the policy. */
@@ -114,28 +112,19 @@ function amzDate(text: string | undefined): number {
   return Date.UTC(year ?? 0, (month ?? 1) - 1, day, hour, minute, second)
 }
 
+const errorName = (error: unknown) => (error instanceof Error ? error.name : undefined)
+
+/** Whether whoever signed a link isn't allowed to do what it does. */
+const isDenied = (error: unknown) => errorName(error) === 'AccessDenied'
+
 /** The bucket's routes: POST / for presigned uploads and GET /<key> for presigned downloads. */
 export function localTransferRoutes({
   s3,
   bucket,
   secretAccessKey,
-  exportFiles,
-  proposals,
-  proposalFiles,
+  files,
   importer,
 }: LocalTransfersOptions) {
-  const uploaded = new Map<string, Uint8Array>()
-  const files: ImportFileStore = {
-    read(key) {
-      const bytes = uploaded.get(key)
-      return bytes ? Promise.resolve(bytes) : proposals.read(key)
-    },
-    delete(key) {
-      return uploaded.delete(key) ? Promise.resolve() : proposals.delete(key)
-    },
-    save: (key, gzipped, contentType) => proposals.save(key, gzipped, contentType),
-  }
-
   const routes = new Hono()
 
   // As the real bucket answers the site, this answers pages served from this machine, such as
@@ -189,7 +178,13 @@ export function localTransferRoutes({
     if (file.size < check.minBytes) return s3Error(c, 400, 'EntityTooSmall')
     if (file.size > check.maxBytes) return s3Error(c, 400, 'EntityTooLarge')
 
-    uploaded.set(key, new Uint8Array(await file.arrayBuffer()))
+    const Body = new Uint8Array(await file.arrayBuffer())
+    try {
+      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body }))
+    } catch (error) {
+      if (isDenied(error)) return s3Error(c, 403, 'AccessDenied')
+      throw error
+    }
     // The event S3 sends the import function, with the key encoded as S3 encodes it.
     const event = {
       Records: [
@@ -205,9 +200,9 @@ export function localTransferRoutes({
         },
       ],
     }
-    for (const upload of uploadsFromEvent(event)) await runImport({ ...importer, files }, upload)
+    for (const upload of uploadsFromEvent(event)) await runImport(importer, upload)
     // Anything the import didn't take, such as a key outside imports/, isn't kept.
-    uploaded.delete(key)
+    files.delete(key)
     return c.body(null, 204)
   })
 
@@ -240,20 +235,22 @@ export function localTransferRoutes({
     }
     if (Date.now() > signedAt + expiresIn * 1000) return s3Error(c, 403, 'AccessDenied')
 
-    const proposal = proposalFiles.get(key)
-    // S3 says the file is gzipped, and browsers decompress it.
-    if (proposal) {
-      return c.body(new Uint8Array(gunzipSync(proposal)), 200, {
-        'content-type': 'application/json',
+    try {
+      const found = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+      const bytes = (await found.Body?.transformToByteArray()) ?? new Uint8Array()
+      // S3 says when a file is gzipped, and browsers decompress it.
+      const body = found.ContentEncoding === 'gzip' ? gunzipSync(bytes) : bytes
+      return c.body(new Uint8Array(body), 200, {
+        'content-type': found.ContentType ?? 'binary/octet-stream',
+        ...(found.ContentDisposition !== undefined && {
+          'content-disposition': found.ContentDisposition,
+        }),
       })
+    } catch (error) {
+      if (isDenied(error)) return s3Error(c, 403, 'AccessDenied')
+      if (errorName(error) === 'NoSuchKey') return s3Error(c, 404, 'NoSuchKey')
+      throw error
     }
-
-    const file = exportFiles.get(key)
-    if (!file) return s3Error(c, 404, 'NoSuchKey')
-    return c.body(new Uint8Array(file.bytes), 200, {
-      'content-type': 'text/plain; charset=utf-8',
-      'content-disposition': contentDisposition(file.fileName),
-    })
   })
 
   return routes

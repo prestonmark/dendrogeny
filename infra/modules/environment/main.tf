@@ -54,6 +54,13 @@ module "transfers" {
   site_address = local.site_address
 }
 
+module "media" {
+  source = "../media"
+
+  name_prefix  = local.name_prefix
+  site_address = local.site_address
+}
+
 module "web" {
   source = "../web"
 
@@ -63,6 +70,7 @@ module "web" {
   certificate_arn = module.certificate.arn
   api_domain_name = module.api.api_domain_name
   upload_origin   = module.transfers.upload_origin
+  media_origin    = module.media.origin
   zone_id         = data.cloudflare_zone.this.id
 }
 
@@ -112,6 +120,8 @@ module "api" {
   table_arn             = module.data.table_arn
   transfers_bucket_name = module.transfers.bucket_name
   transfers_bucket_arn  = module.transfers.bucket_arn
+  media_bucket_name     = module.media.bucket_name
+  media_bucket_arn      = module.media.bucket_arn
   clear_function_name   = module.clear.function_name
   clear_function_arn    = module.clear.function_arn
   import_function_name  = module.import.function_name
@@ -149,6 +159,9 @@ module "history" {
   table_name = module.data.table_name
   table_arn  = module.data.table_arn
   stream_arn = module.data.stream_arn
+
+  media_bucket_name = module.media.bucket_name
+  media_bucket_arn  = module.media.bucket_arn
 }
 
 module "import" {
@@ -163,4 +176,6 @@ module "import" {
   table_arn             = module.data.table_arn
   transfers_bucket_name = module.transfers.bucket_name
   transfers_bucket_arn  = module.transfers.bucket_arn
+  media_bucket_name     = module.media.bucket_name
+  media_bucket_arn      = module.media.bucket_arn
 }

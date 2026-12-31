@@ -14,12 +14,11 @@ import { createDynamoCloneRepository } from '../clones/dynamodb.ts'
 import type { CloneRequest } from '../clones/event.ts'
 import { runClone } from '../clones/run.ts'
 import { createDynamoDistinctRepository } from '../duplicates/dynamodb.ts'
-import type { ExportStore } from '../exports/files.ts'
 import { createS3ExportStore } from '../exports/files.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
 import { createDynamoLinkRepository } from '../links/dynamodb.ts'
 import type { ImportStepRequest } from '../imports/event.ts'
-import { createS3ImportFileStore, type ProposalStore } from '../imports/files.ts'
+import { createS3ImportFileStore } from '../imports/files.ts'
 import { runImportStep } from '../imports/run-merge.ts'
 import { createS3UploadSigner } from '../imports/uploads.ts'
 import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
@@ -28,8 +27,12 @@ import { createDynamoNameRepository } from '../names/dynamodb.ts'
 import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { createDynamoSignInRepository } from '../sign-in/dynamodb.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
+import { localBucketClient, type LocalBucketFiles } from './bucket.ts'
 import { readTestSignIn } from './test-sign-in.ts'
 import { localTransferRoutes } from './transfers.ts'
+
+/** The functions the local server stands in for. */
+type LocalRole = 'api' | 'clear' | 'import'
 
 /** A table in DynamoDB Local, and a client for it. */
 export interface LocalTable {
@@ -39,7 +42,9 @@ export interface LocalTable {
    * The table as one function's role reaches it. Tests give this, so that what a role doesn't
    * allow is refused as in AWS (testing/roles.ts); the local server's functions share a client.
    */
-  asRole?: (role: 'api' | 'clear' | 'import') => LocalTable
+  asRole?: (role: LocalRole) => LocalTable
+  /** The same for a client of the bucket (#234). */
+  s3AsRole?: (client: S3Client, role: LocalRole) => S3Client
 }
 
 /**
@@ -53,22 +58,14 @@ export const DEFAULT_TRANSFERS_URL = 'http://127.0.0.1:3001'
 
 const LOCAL_CREDENTIALS = { accessKeyId: 'local', secretAccessKey: 'local' }
 
-/** Exports saved by the local server, by key, in memory: there is no local S3. */
-export type LocalExportFiles = Map<string, { bytes: Uint8Array; fileName: string }>
-
-/** What merged imports keep for review, by key and compressed, in memory as exports are. */
-export type LocalProposalFiles = Map<string, Uint8Array>
-
 export interface LocalAppOptions {
   /**
    * The address upload and download links name: the local server itself, or a web server
    * that passes `/local-transfers/` on to it. Defaults to DEFAULT_TRANSFERS_URL.
    */
   transfersUrl?: string
-  /** Where exports go; tests pass their own to read them. */
-  exportFiles?: LocalExportFiles
-  /** Where merged imports keep their files; tests pass their own to read them. */
-  proposalFiles?: LocalProposalFiles
+  /** What the transfers bucket holds; tests pass their own to read it. */
+  transferFiles?: LocalBucketFiles
   /**
    * Starts a stored clear job. By default the clear runs within the request, so the job is
    * done when the response comes; tests pass their own to see it running.
@@ -96,8 +93,7 @@ export function createLocalApp(
   table: LocalTable,
   {
     transfersUrl = DEFAULT_TRANSFERS_URL,
-    exportFiles = new Map(),
-    proposalFiles = new Map(),
+    transferFiles = new Map(),
     startClear,
     startClone,
     startImport,
@@ -114,30 +110,13 @@ export function createLocalApp(
     endpoint: transfersUrl,
     forcePathStyle: true,
   })
-  const signer = createS3ExportStore({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET })
-  const exportStore: ExportStore = {
-    save(key, bytes, fileName) {
-      exportFiles.set(key, { bytes, fileName })
-      return Promise.resolve()
-    },
-    signDownload: (key, expiresInSeconds) => signer.signDownload(key, expiresInSeconds),
-  }
-  const proposalSigner = createS3ImportFileStore({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET })
-  const proposals: ProposalStore = {
-    read(key) {
-      const file = proposalFiles.get(key)
-      return file ? Promise.resolve(file) : Promise.reject(new Error('No such file'))
-    },
-    save(key, gzipped) {
-      proposalFiles.set(key, gzipped)
-      return Promise.resolve()
-    },
-    delete(key) {
-      proposalFiles.delete(key)
-      return Promise.resolve()
-    },
-    signDownload: (key, expiresInSeconds) => proposalSigner.signDownload(key, expiresInSeconds),
-  }
+  const bucketClient = localBucketClient(s3, transferFiles)
+  const bucketFor = (role: LocalRole) => ({
+    client: table.s3AsRole?.(bucketClient, role) ?? bucketClient,
+    bucket: LOCAL_TRANSFERS_BUCKET,
+  })
+  const apiBucket = bucketFor('api')
+  const importFiles = createS3ImportFileStore(bucketFor('import'))
   const { client, tableName } = table.asRole?.('api') ?? table
   const records = createDynamoRecordRepository({ client, tableName })
   const imports = createDynamoImportRepository({ client, tableName })
@@ -165,17 +144,17 @@ export function createLocalApp(
     await runClear(clearing, request)
   }
   const stepInRequest = async (request: ImportStepRequest) => {
-    await runImportStep({ ...importing, files: proposals }, request)
+    await runImportStep({ ...importing, files: importFiles }, request)
   }
   const app = createApp({
     memberships: createDynamoMembershipRepository({ client, tableName }),
     records,
     trees: createDynamoTreeRepository({ client, tableName }),
     imports,
-    uploads: createS3UploadSigner({ client: s3, bucket: LOCAL_TRANSFERS_BUCKET }),
-    proposals,
+    uploads: createS3UploadSigner(apiBucket),
+    proposals: createS3ImportFileStore(apiBucket),
     importStarter: { start: startImport ?? stepInRequest },
-    exportStore,
+    exportStore: createS3ExportStore(apiBucket),
     clears,
     clearStarter: { start: startClear ?? runInRequest },
     clones,
@@ -194,13 +173,11 @@ export function createLocalApp(
   app.route(
     `/${LOCAL_TRANSFERS_BUCKET}`,
     localTransferRoutes({
-      s3,
+      s3: apiBucket.client,
       bucket: LOCAL_TRANSFERS_BUCKET,
       secretAccessKey: LOCAL_CREDENTIALS.secretAccessKey,
-      exportFiles,
-      proposals,
-      proposalFiles,
-      importer: importing,
+      files: transferFiles,
+      importer: { ...importing, files: importFiles },
     }),
   )
   return app
