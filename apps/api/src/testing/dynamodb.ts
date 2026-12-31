@@ -17,16 +17,19 @@ export interface TestTable extends LocalTable {
 
 /**
  * Creates a fresh table with the real keys and index, at DYNAMODB_ENDPOINT or
- * http://localhost:8000. Call `drop` in afterAll.
+ * http://localhost:8000. Call `drop` in afterAll. Ask for the `stream` only to read it with
+ * openLocalStream, as it slows every write.
  */
-export async function createTestTable(): Promise<TestTable> {
+export async function createTestTable({
+  stream = false,
+}: { stream?: boolean } = {}): Promise<TestTable> {
   const tableName = `test-${randomUUID()}`
   const config = readLocalConfig({
     DYNAMODB_ENDPOINT: process.env.DYNAMODB_ENDPOINT,
     TABLE_NAME: tableName,
   })
   const dynamo = localDynamoClient(config)
-  await createTable(dynamo, tableName)
+  await createTable(dynamo, tableName, { stream })
   return {
     client: DynamoDBDocumentClient.from(dynamo),
     tableName,

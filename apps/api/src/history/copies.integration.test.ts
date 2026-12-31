@@ -18,7 +18,7 @@ import { saveCopies } from './save.ts'
 // The history function against DynamoDB Local's own stream (ADR 0014, #196): edits through the
 // API, then the stream's records given to the function as Lambda would. Made-up people only.
 
-const table = await createTestTable()
+const table = await createTestTable({ stream: true })
 afterAll(() => table.drop())
 
 const app = createLocalApp(table)

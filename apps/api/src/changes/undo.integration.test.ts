@@ -22,7 +22,7 @@ import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/d
 // Undoing a change and restoring a version (ADR 0014, #198), as the web app does: read the
 // entry's copies, build the request, and post it to the changes endpoint. Made-up people only.
 
-const table = await createTestTable()
+const table = await createTestTable({ stream: true })
 afterAll(() => table.drop())
 
 const app = createLocalApp(table)

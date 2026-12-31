@@ -20,7 +20,7 @@ import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/d
 import { createDynamoHistoryRepository } from './dynamodb.ts'
 import { saveCopies } from './save.ts'
 
-const table = await createTestTable()
+const table = await createTestTable({ stream: true })
 afterAll(() => table.drop())
 
 const app = createLocalApp(table)

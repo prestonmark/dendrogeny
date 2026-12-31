@@ -19,7 +19,7 @@ import { saveCopies } from './save.ts'
 
 // Removing one record's copies from a tree's history (ADR 0014, #211). Made-up people only.
 
-const table = await createTestTable()
+const table = await createTestTable({ stream: true })
 afterAll(() => table.drop())
 
 const app = createLocalApp(table)
