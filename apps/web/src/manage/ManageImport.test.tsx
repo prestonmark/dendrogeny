@@ -29,7 +29,7 @@ function manageApi(overrides: Partial<Api> = {}, graph: TreeGraph = GRAPH) {
     fetchGraph: () => Promise.resolve(graph),
     fetchCurrentImport: () => Promise.resolve({}),
     startImport: () => Promise.resolve(STARTED),
-    uploadImport: () => Promise.resolve(),
+    uploadToStorage: () => Promise.resolve(),
     fetchImport: () => Promise.resolve(reviewJobs.matching),
     ...overrides,
   })
@@ -63,7 +63,7 @@ describe('importing into a tree with people in it', () => {
       expect(history.location.pathname).toBe(REVIEW)
     })
     expect(api.startImport).toHaveBeenCalledWith(TOKEN, TREE, file.size, { merge: true })
-    expect(api.uploadImport).toHaveBeenCalledWith(STARTED.upload, file)
+    expect(api.uploadToStorage).toHaveBeenCalledWith(STARTED.upload, file)
     expect(await screen.findByText(/^Comparing the file with the tree/)).toBeTruthy()
   })
 

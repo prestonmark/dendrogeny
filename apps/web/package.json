@@ -10,6 +10,7 @@
     "build": "vite build && node scripts/check-bundle.ts dist",
     "preview": "vite preview",
     "test:e2e": "playwright test",
+    "photos:try": "vite build --mode e2e --outDir dist-e2e && vite preview --mode e2e --outDir dist-e2e --host --port 4175 --strictPort",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

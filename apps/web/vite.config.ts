@@ -13,14 +13,19 @@ const proxy = {
   '/local-media': { target, changeOrigin: true },
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   server: { proxy },
   preview: { proxy },
+  build: {
+    // The end-to-end build has a page for trying photos too (src/testing/photo-check.ts). No
+    // other build may (scripts/check-bundle.ts).
+    ...(mode === 'e2e' && { rolldownOptions: { input: ['index.html', 'photo-check.html'] } }),
+  },
   test: {
     name: 'web',
     environment: 'jsdom',
     // Playwright runs e2e/ (`pnpm test:e2e`).
     exclude: [...configDefaults.exclude, 'e2e/**'],
   },
-})
+}))

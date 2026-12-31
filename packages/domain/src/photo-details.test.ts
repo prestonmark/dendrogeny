@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { isAllowedDetails, writePhotoDetails } from './photo-details.ts'
-import { EXIF_CAMERA, EXIF_LOCATION, ascii, join } from './made-up-files.test-data.ts'
+import { parseDate } from './dates.ts'
+import {
+  dateTaken,
+  isAllowedDetails,
+  isHeic,
+  readHeicDetails,
+  readPhotoDetails,
+  writePhotoDetails,
+} from './photo-details.ts'
+import {
+  EXIF_CAMERA,
+  EXIF_LOCATION,
+  JPEG,
+  PDF,
+  PNG,
+  ascii,
+  heicWith,
+  join,
+  phoneExif,
+} from './made-up-files.test-data.ts'
 
 // The only hidden details a photo keeps, in EXIF's own layout (ADR 0015): which way up it is and
 // when it was taken. The color profile is kept apart from these.
@@ -65,5 +83,74 @@ describe('isAllowedDetails', () => {
     ['bytes hidden beside the orientation', written.with(21, 1)],
   ])('refuses %s', (_, details) => {
     expect(isAllowedDetails(details)).toBe(false)
+  })
+})
+
+describe('readPhotoDetails', () => {
+  it.each([
+    ['big-endian', false],
+    ['little-endian', true],
+  ])('reads which way up and when from %s details', (_, littleEndian) => {
+    const exif = phoneExif({ orientation: 6, taken: TAKEN, littleEndian })
+    expect(readPhotoDetails(exif)).toEqual({ orientation: 6, taken: TAKEN })
+  })
+
+  it('reads what writePhotoDetails wrote', () => {
+    for (const details of [{ orientation: 3, taken: TAKEN }, { orientation: 8 }]) {
+      expect(readPhotoDetails(writePhotoDetails(details))).toEqual(details)
+    }
+  })
+
+  it.each([
+    ['only a location', EXIF_LOCATION],
+    ['only a camera, and when the file was changed', phoneExif()],
+    ['an orientation that means nothing', phoneExif({ orientation: 9 })],
+    ['nothing', new Uint8Array()],
+    ['something else', ascii('Near the mill')],
+  ])('takes a photo to be the right way up, with no date, from %s', (_, bytes) => {
+    expect(readPhotoDetails(bytes)).toEqual({ orientation: 1 })
+  })
+
+  it.each([
+    '0000:00:00 00:00:00',
+    '    :  :     :  :  ',
+    '2019:02:30 10:00:00',
+    'at the mill, May 19',
+  ])('leaves out a date that is no date: %s', (taken) => {
+    expect(readPhotoDetails(phoneExif({ orientation: 6, taken }))).toEqual({ orientation: 6 })
+  })
+
+  it('never fails, wherever the details are cut or damaged', () => {
+    const exif = phoneExif({ orientation: 6, taken: TAKEN })
+    for (let at = 0; at < exif.length; at += 1) {
+      expect(() => readPhotoDetails(exif.subarray(0, at))).not.toThrow()
+      expect(() => readPhotoDetails(exif.with(at, 0xff))).not.toThrow()
+    }
+  })
+})
+
+describe('dateTaken', () => {
+  it("gives the day as a photo's date, without the time", () => {
+    expect(dateTaken(TAKEN)).toEqual(parseDate('5 JUN 1987').date)
+  })
+})
+
+describe("an iPhone's HEIC photo", () => {
+  it('is known by what it holds', () => {
+    expect(isHeic(heicWith(phoneExif()))).toBe(true)
+    // Other kinds of the same format, as some Android phones write.
+    for (const kind of ['heix', 'hevc', 'heim', 'mif1', 'msf1']) {
+      expect(isHeic(join([0, 0, 0, 16], ascii(`ftyp${kind}\0\0\0\0`)))).toBe(true)
+    }
+    for (const other of [JPEG, PNG, PDF, new Uint8Array(), ascii('\0\0\0\x18ftypmp42')]) {
+      expect(isHeic(other)).toBe(false)
+    }
+  })
+
+  it('gives when it was taken, for the JPEG a browser makes of it', () => {
+    const heic = heicWith(phoneExif({ orientation: 6, taken: TAKEN, littleEndian: true }))
+    expect(readHeicDetails(heic)).toMatchObject({ taken: TAKEN })
+    expect(readHeicDetails(heicWith(EXIF_LOCATION)).taken).toBeUndefined()
+    expect(readHeicDetails(ascii('\0\0\0\x18ftypheic')).taken).toBeUndefined()
   })
 })

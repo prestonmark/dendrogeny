@@ -120,7 +120,17 @@ export {
   type Source,
 } from './records.ts'
 export { checkFile, type CheckedFile } from './file-check.ts'
-export { isAllowedDetails, writePhotoDetails, type PhotoDetails } from './photo-details.ts'
+export {
+  dateTaken,
+  isAllowedDetails,
+  isHeic,
+  readHeicDetails,
+  readPhotoDetails,
+  writePhotoDetails,
+  type PhotoDetails,
+} from './photo-details.ts'
+export { cleanPhoto, type CleanedPhoto } from './photo-cleaning.ts'
+export { readPhotoParts, type PhotoParts } from './photo-parts.ts'
 export {
   FILE_PROBLEMS,
   FILE_VERSIONS,

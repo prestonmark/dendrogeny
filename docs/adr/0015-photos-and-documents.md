@@ -57,11 +57,15 @@ A private S3 bucket, `<project>-<env>-media-<account ID>`, set up as the transfe
 
 The browser does this, so a location never leaves the device and no function has to process pictures.
 
-- **Only three hidden details are kept:** orientation, the date taken and the color profile. Everything else goes: EXIF, XMP, IPTC, embedded previews, and anything after the end of the picture. A list of what to keep is safer than a list of what to remove, because phones record a location in several places, including in a motion clip added to the end of the photo. It does mean that details such as the camera's model are lost.
-- **The picture itself isn't compressed again**, so its quality is the original's.
-- **Smaller versions** are drawn by the browser: a preview at most 2,048 pixels across and a small one at most 400. Drawing them leaves all hidden details behind.
-- **HEIC:** most browsers can't show it, so it isn't stored. An iPhone converts a chosen photo to JPEG when the page asks only for other formats. It may drop the date taken when it does, which #237 tests on real phones. Anywhere else, a HEIC file that the browser can't open is refused, with how to save it as JPEG.
+- **Only three hidden details are kept:** orientation, the date taken and the color profile. Everything else goes: EXIF, XMP, IPTC, embedded previews, and anything after the end of the picture. A list of what to keep is safer than a list of what to remove, because phones record a location in several places, including in a motion clip added to the end of the photo. It does mean that details such as the camera's model are lost, and that a photo with extra brightness for HDR screens, which phones keep as a second picture, looks as it does on other screens.
+- **The picture itself isn't compressed again**, so its quality is the original's. The parts that may stay are copied as they are, by the code the API's check reads them with, and the details kept are written afresh in one fixed layout. The 25 MB limit is on what's left.
+- **Smaller versions** are drawn by the browser: a preview at most 2,048 pixels across and a small one at most 400. Drawing them leaves all hidden details behind, and they're cleaned as well, as a browser may add some of its own. They are JPEGs, the right way up, with white where a photo is clear, and never larger than the photo. The media record's width and height are the right way up too.
+- **HEIC:** most browsers can't show it, so it isn't stored. Safari can open one, so it makes a full-size JPEG of it, the only photo that's compressed again, and the date taken is read from the HEIC file. Any other browser refuses one, saying how to save it as JPEG. File pickers offer HEIC files everywhere, as otherwise they'd be grayed out with no reason given.
+- **Drawn in a phone's colors:** a web page's usual range is narrower than a phone's, and drawing in it turned bright colors dull. So everything is drawn in Display P3.
+- **Tried on a real iPhone (#237):** HEIC and JPEG photos kept their dates, up to 24 megapixels. A photo taken from the page itself came without one, so none is offered: the file's own date can't stand in, as it can be the day a photo was copied.
 - **PDFs are uploaded as they are.** One can hold hidden details too, such as its author, and the help page says so.
+- **File names aren't sent**, as they can say who is in a photo.
+- **Until the upload form (#238)**, `pnpm photos:try` serves a page for trying this on a real phone, where nothing leaves the phone. Only the end-to-end build has it.
 
 ### Uploading (#235)
 

@@ -79,7 +79,7 @@ export function ImportSection({
       }
       importId = started.importId
       try {
-        await api.uploadImport(started.upload, chosen)
+        await api.uploadToStorage(started.upload, chosen)
       } catch {
         fail("The upload didn't work. Check your connection and try again.")
         return

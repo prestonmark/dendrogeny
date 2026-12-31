@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Try photos</title>
+    <style>
+      body {
+        font: 1.125rem/1.5 system-ui;
+        margin: 1rem auto;
+        max-width: 40rem;
+        padding: 0 1rem;
+      }
+      input,
+      button {
+        font: inherit;
+        padding: 0.5rem;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+      }
+      li {
+        border-top: 1px solid #999;
+        overflow-wrap: anywhere;
+        padding: 1rem 0;
+      }
+      img {
+        max-width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Try photos</h1>
+      <p id="where"></p>
+      <p>
+        <label>Choose photos or PDFs<br /><input type="file" id="files" multiple /></label>
+      </p>
+      <ul id="results"></ul>
+    </main>
+    <script type="module" src="/src/testing/photo-check.ts"></script>
+  </body>
+</html>
