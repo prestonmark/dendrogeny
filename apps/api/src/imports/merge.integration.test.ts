@@ -13,6 +13,8 @@ import {
   type Person,
 } from '@dendrogeny/domain'
 import { writeGedcom } from '@dendrogeny/gedcom'
+import { TransactionCanceledException } from '@aws-sdk/client-dynamodb'
+import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createDynamoHistoryRepository } from '../history/dynamodb.ts'
 import { handleStreamEvent } from '../history/save.ts'
@@ -601,6 +603,78 @@ describe('applying', () => {
     expect(await versionOf(world)).toBe(version + 1)
     await expect(addPerson(world)).resolves.toBeDefined()
     expect(kept(world, importId)).toEqual([])
+  })
+
+  // The history function checks the import's entry for each copy it saves, so the two can meet
+  // when the import ends (#227).
+  describe('while the history function is reading its entry', () => {
+    /** Refuses this many transactions, as DynamoDB does those that meet another on an item. */
+    const meeting = (times: number) => {
+      let left = times
+      const send = vi.fn((command: unknown) => {
+        if (command instanceof TransactWriteCommand && left > 0) {
+          left -= 1
+          const CancellationReasons = (command.input.TransactItems ?? []).map((_, index, all) => ({
+            Code: index === all.length - 1 ? 'TransactionConflict' : 'None',
+          }))
+          return Promise.reject(
+            new TransactionCanceledException({
+              message: 'Transaction cancelled',
+              $metadata: {},
+              CancellationReasons,
+            }),
+          )
+        }
+        return table.client.send(command as TransactWriteCommand)
+      })
+      const wait = vi.fn(() => Promise.resolve())
+      const repository = createDynamoImportRepository({
+        client: { send } as unknown as typeof table.client,
+        tableName: table.tableName,
+        wait,
+      })
+      return { repository, wait }
+    }
+
+    /** An import the function has begun to apply, so its next transaction ends it. */
+    async function begun() {
+      const world = await seedSample()
+      const { importId, job } = await reviewing(world, await download(world))
+      const body = { treeVersion: job.treeVersion, accept: [] }
+      await apply(world, importId, body, 'owner', waitingApp)
+      pending.pop()
+      await imports.claim(world.tree.treeId, importId, 'applying', new Date())
+      return { world, importId, treeId: world.tree.treeId }
+    }
+
+    it('still finishes, with its report', async () => {
+      const { world, importId, treeId } = await begun()
+      const none = { people: 0, families: 0, sources: 0 }
+      const merge = { matched: 0, added: none, changed: none, conflicts: [], conflictCount: 0 }
+      const report = { ...world.sample.imported.report, merge }
+      const { repository, wait } = meeting(3)
+      await repository.finish(treeId, importId, report, new Date())
+      expect(wait.mock.calls).toEqual([[1], [2], [3]])
+      expect((await jobIn(world, importId, 'done')).report.merge).toEqual(merge)
+      await expect(addPerson(world)).resolves.toBeDefined()
+    })
+
+    it('still fails, and frees the tree', async () => {
+      const { world, importId, treeId } = await begun()
+      await meeting(3).repository.fail(treeId, importId, 'internal_error', new Date())
+      expect((await jobIn(world, importId, 'failed')).failure).toBe('internal_error')
+      await expect(addPerson(world)).resolves.toBeDefined()
+    })
+
+    it("isn't tried again when the job has moved on", async () => {
+      const { world, importId, treeId } = await begun()
+      await imports.fail(treeId, importId, 'timed_out', new Date())
+      const { repository, wait } = meeting(0)
+      await expect(
+        repository.finish(treeId, importId, world.sample.imported.report, new Date()),
+      ).rejects.toThrow()
+      expect(wait).not.toHaveBeenCalled()
+    })
   })
 
   it('counts as timed out past the function’s limit, and no longer holds the tree', async () => {

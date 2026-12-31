@@ -23,6 +23,7 @@ import {
 import { z } from 'zod'
 import { InvalidCursorError } from '../paging.ts'
 import { busyOutcome } from '../running-job.ts'
+import { backoff, refusedAsBusy } from '../transaction-busy.ts'
 import {
   copyItems,
   copySortKey,
@@ -38,7 +39,7 @@ import type {
   StoredEditEntry,
   StoredHistoryEntry,
 } from './repository.ts'
-import type { SaveOutcome } from './save.ts'
+import { HistoryBusyError, type SaveOutcome } from './save.ts'
 import { summaryEntry } from './summary.ts'
 
 export interface HistoryDocumentClient {
@@ -54,6 +55,8 @@ export interface DynamoHistoryOptions {
   tableName: string
   /** The current time; tests may fix it. */
   now?: () => Date
+  /** Pause before trying again while DynamoDB is busy; tests may pass one that returns. */
+  wait?: (attempt: number) => Promise<void>
 }
 
 /** The partition key of a tree's history: apart from the tree's own items (ADR 0014). */
@@ -208,10 +211,52 @@ const REMOVE_ENTRIES = 5
 /** How many of those transactions run at once. */
 const REMOVE_CONCURRENCY = 5
 
+/** How many times a transaction is sent while DynamoDB is busy: up to about 6 seconds in all. */
+const MAX_SAVE_ATTEMPTS = 7
+/** The most items a transaction takes, but for the entry. */
+const MAX_COPY_PARTS = 99
+/** The most compressed bytes of copies in a transaction, which takes 4 MB with everything else. */
+const MAX_TRANSACTION_BYTES = 3_500_000
+
+/** A record's copies as the items to put, and what came of it. */
+interface ItemsToSave {
+  key: CopyKey
+  sequence: string
+  items: Record<string, unknown>[]
+  outcome: SaveOutcome | undefined
+}
+
+/** Splits copies into groups that each fit in a transaction with the check of their entry. */
+function transactionsOf(copies: ItemsToSave[]): ItemsToSave[][] {
+  const groups: ItemsToSave[][] = []
+  let parts = 0
+  let bytes = 0
+  for (const copy of copies) {
+    // Its items, and the check that its record's history wasn't removed.
+    const itsParts = copy.items.length + 1
+    const itsBytes = copy.items.reduce(
+      (total, item) => total + (item.copy instanceof Uint8Array ? item.copy.byteLength : 0),
+      0,
+    )
+    const group = groups.at(-1)
+    if (group && parts + itsParts <= MAX_COPY_PARTS && bytes + itsBytes <= MAX_TRANSACTION_BYTES) {
+      group.push(copy)
+      parts += itsParts
+      bytes += itsBytes
+    } else {
+      groups.push([copy])
+      parts = itsParts
+      bytes = itsBytes
+    }
+  }
+  return groups
+}
+
 export function createDynamoHistoryRepository({
   client,
   tableName,
   now = () => new Date(),
+  wait = backoff,
 }: DynamoHistoryOptions): HistoryRepository {
   /** Every item of a query, page by page as they're needed. */
   async function* queryItems(
@@ -261,6 +306,103 @@ export function createDynamoHistoryRepository({
       // Already there, as when a batch from the stream comes again.
       if (!(error instanceof Error && error.name === 'ConditionalCheckFailedException')) throw error
     }
+  }
+
+  /**
+   * Saves copies in one transaction, leaving out those that turn out to be there already, or
+   * whose record's history has been removed, and trying again while DynamoDB is busy.
+   */
+  async function saveInOne(treeId: string, entryId: string, copies: ItemsToSave[]): Promise<void> {
+    let left = copies
+    let attempt = 1
+    while (left.length > 0) {
+      // What each item of the transaction, after the entry, is for.
+      const parts = left.flatMap((copy) => [
+        { copy, item: undefined },
+        ...copy.items.map((item) => ({ copy, item })),
+      ])
+      try {
+        await client.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              // Only while the entry exists, so a copy never outlives a deleted tree's history.
+              {
+                ConditionCheck: {
+                  TableName: tableName,
+                  Key: entryKey(treeId, entryId),
+                  ConditionExpression: 'attribute_exists(PK)',
+                },
+              },
+              ...parts.map(({ copy, item }) =>
+                item === undefined
+                  ? // Never for an edit made before the record's history was removed (#211).
+                    {
+                      ConditionCheck: {
+                        TableName: tableName,
+                        Key: removalKey(treeId, copy.key),
+                        ConditionExpression: 'attribute_not_exists(PK) OR through < :entryId',
+                        ExpressionAttributeValues: { ':entryId': entryId },
+                      },
+                    }
+                  : {
+                      Put: {
+                        TableName: tableName,
+                        Item: item,
+                        ConditionExpression: 'attribute_not_exists(PK)',
+                        ReturnValuesOnConditionCheckFailure: 'ALL_OLD' as const,
+                      },
+                    },
+              ),
+            ],
+          }),
+        )
+        for (const copy of left) copy.outcome = 'saved'
+        return
+      } catch (error) {
+        if (refusedAsBusy(error)) {
+          if (attempt >= MAX_SAVE_ATTEMPTS) throw new HistoryBusyError()
+          await wait(attempt)
+          attempt += 1
+          continue
+        }
+        const reasons = cancellationReasons(error)
+        if (!reasons) throw error
+        const failed = (reason?: CancellationReason) => reason?.Code === 'ConditionalCheckFailed'
+        if (failed(reasons[0])) {
+          for (const copy of left) copy.outcome = 'no_entry'
+          return
+        }
+        for (const [n, { copy, item }] of parts.entries()) {
+          const reason = reasons[n + 1]
+          if (!failed(reason) || copy.outcome !== undefined) continue
+          if (item === undefined) {
+            await putRemoved(treeId, entryId, copy.key)
+            copy.outcome = 'removed'
+          } else {
+            // Already there: from this stream record when it came before, or from another one.
+            copy.outcome = reason?.Item?.sequence?.S === copy.sequence ? 'already' : 'taken'
+          }
+        }
+        const rest = left.filter(({ outcome }) => outcome === undefined)
+        if (rest.length === left.length) throw error
+        left = rest
+      }
+    }
+  }
+
+  const saveTogether: HistoryRepository['saveTogether'] = async (treeId, entryId, copies) => {
+    const all = copies.map(({ key, copies: both, sequence }): ItemsToSave => ({
+      key,
+      sequence,
+      items: copyItems(treeId, entryId, key, both, sequence),
+      outcome: undefined,
+    }))
+    // One after another: two at once would meet on the entry.
+    for (const group of transactionsOf(all)) await saveInOne(treeId, entryId, group)
+    return all.map(({ outcome }) => {
+      if (outcome === undefined) throw new Error('A copy has no outcome')
+      return outcome
+    })
   }
 
   return {
@@ -341,55 +483,12 @@ export function createDynamoHistoryRepository({
     },
 
     async saveCopy(treeId, entryId, key, copies, sequence): Promise<SaveOutcome> {
-      const items = copyItems(treeId, entryId, key, copies, sequence)
-      try {
-        await client.send(
-          new TransactWriteCommand({
-            TransactItems: [
-              // Only while the entry exists, so a copy never outlives a deleted tree's history.
-              {
-                ConditionCheck: {
-                  TableName: tableName,
-                  Key: entryKey(treeId, entryId),
-                  ConditionExpression: 'attribute_exists(PK)',
-                },
-              },
-              // Never for an edit made before the record's history was removed (#211).
-              {
-                ConditionCheck: {
-                  TableName: tableName,
-                  Key: removalKey(treeId, key),
-                  ConditionExpression: 'attribute_not_exists(PK) OR through < :entryId',
-                  ExpressionAttributeValues: { ':entryId': entryId },
-                },
-              },
-              ...items.map((item) => ({
-                Put: {
-                  TableName: tableName,
-                  Item: item,
-                  ConditionExpression: 'attribute_not_exists(PK)',
-                  ReturnValuesOnConditionCheckFailure: 'ALL_OLD' as const,
-                },
-              })),
-            ],
-          }),
-        )
-        return 'saved'
-      } catch (error) {
-        const reasons = cancellationReasons(error)
-        if (!reasons) throw error
-        const failed = (reason?: CancellationReason) => reason?.Code === 'ConditionalCheckFailed'
-        if (failed(reasons[0])) return 'no_entry'
-        if (failed(reasons[1])) {
-          await putRemoved(treeId, entryId, key)
-          return 'removed'
-        }
-        const existing = reasons.slice(2).find(failed)
-        if (!existing) throw error
-        // Already there: from this stream record when it came before, or from another one.
-        return existing.Item?.sequence?.S === sequence ? 'already' : 'taken'
-      }
+      const [outcome] = await saveTogether(treeId, entryId, [{ key, copies, sequence }])
+      if (outcome === undefined) throw new Error('A copy has no outcome')
+      return outcome
     },
+
+    saveTogether,
 
     async getCopy(treeId, entryId, key) {
       return readCopy(key, await copyItemsOf(treeId, entryId, key))

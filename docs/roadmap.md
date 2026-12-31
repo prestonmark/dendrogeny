@@ -160,6 +160,7 @@ Done when every member can download the tree, the app records who changed what a
 - [x] Find likely duplicate people (#200)
 - [x] Merge two people, and a Possible duplicates page (#201)
 - [x] Import into a tree with data: matching and merging (#202)
+- [x] Save a large merged import's history quickly (#227)
 - [ ] Review a merged import before applying it (#203)
 
 **Likely next:**

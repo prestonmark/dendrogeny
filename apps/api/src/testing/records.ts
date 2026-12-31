@@ -120,6 +120,7 @@ export function unusedDependencies(): {
       listCopies: unused,
       removeCopies: unused,
       saveCopy: unused,
+      saveTogether: unused,
       entriesBetween: unused,
     },
     mailer: { send: unused },

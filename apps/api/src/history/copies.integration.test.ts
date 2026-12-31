@@ -4,8 +4,8 @@ import {
   historyEntryDetailSchema,
   type HistoryEntryDetail,
 } from '@dendrogeny/domain'
-import { DeleteCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
-import { afterAll, describe, expect, it } from 'vitest'
+import { DeleteCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { createLocalApp } from '../local/app.ts'
 import { openLocalStream } from '../local/stream.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
@@ -200,6 +200,70 @@ describe('saving copies from the stream', () => {
 
     expect((await runHistoryFunction()).counts).toMatchObject({ saved: 0, noEntry: 1 })
     expect(await copyKeys(world.tree.treeId)).toEqual([])
+  })
+
+  it('saves the copies of many records changed at once in a few transactions (#227)', async () => {
+    const world = await seedWorld(table)
+    await runHistoryFunction()
+    const people = Array.from({ length: 50 }, (_, n) => person(`Ada ${String(n)}`))
+    const entryId = await post(
+      world,
+      people.map((record) => ({ action: 'create', type: 'person', record })),
+    )
+    const send = vi.spyOn(table.client, 'send')
+    const { counts } = await runHistoryFunction()
+    const transactions = send.mock.calls.filter(([sent]) => sent instanceof TransactWriteCommand)
+    send.mockRestore()
+    expect(counts).toMatchObject({ saved: 50, failed: 0 })
+    expect(transactions.length).toBeLessThanOrEqual(2)
+    const { copies } = await detail(world, entryId)
+    expect(new Set(copies.map(({ id }) => id))).toEqual(new Set(people.map(({ id }) => id)))
+  })
+
+  it('says what became of each copy saved together, saving those it can (#227)', async () => {
+    const world = await seedWorld(table)
+    const { treeId } = world.tree
+    const [ada, bea, cleo, dot] = [person('Ada'), person('Bea'), person('Cleo'), person('Dot')]
+    const entryId = await post(
+      world,
+      [ada, bea, cleo, dot].map((record) => ({ action: 'create', type: 'person', record })),
+    )
+    // Not from the stream: each is given here, after two were saved and one removed.
+    await stream.drain()
+    const copyOf = (record: ReturnType<typeof person>, sequence: string) => ({
+      key: { type: 'person' as const, id: record.id },
+      copies: { after: { version: 1, data: JSON.stringify(record) } },
+      sequence,
+    })
+    const first = [copyOf(ada, '1'), copyOf(bea, '2')]
+    expect(await history.saveTogether(treeId, entryId, first)).toEqual(['saved', 'saved'])
+    const removed = await callAs(
+      app,
+      world,
+      'owner',
+      `/api/trees/${treeId}/people/${cleo.id}/history`,
+      { method: 'DELETE' },
+    )
+    expect(removed.status).toBe(204)
+
+    const all = [copyOf(ada, '1'), copyOf(bea, '9'), copyOf(cleo, '3'), copyOf(dot, '4')]
+    expect(await history.saveTogether(treeId, entryId, all)).toEqual([
+      'already',
+      'taken',
+      'removed',
+      'saved',
+    ])
+    const { copies } = await detail(world, entryId)
+    expect(copies.find(({ id }) => id === cleo.id)).toMatchObject({
+      unavailable: 'removed',
+    })
+    expect(copies.find(({ id }) => id === dot.id)).toMatchObject({ after: { ...dot, version: 1 } })
+
+    // An entry that has gone, as with its tree, takes none.
+    expect(await history.saveTogether(treeId, randomUUID(), all.slice(0, 2))).toEqual([
+      'no_entry',
+      'no_entry',
+    ])
   })
 
   it('keeps copies too large for one item in two, and reads them back', async () => {
