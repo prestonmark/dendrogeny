@@ -43,6 +43,11 @@ output "transfers_bucket_name" {
   value       = module.transfers.bucket_name
 }
 
+output "media_bucket_name" {
+  description = "Bucket for photos and documents."
+  value       = module.media.bucket_name
+}
+
 output "web_bucket_name" {
   description = "Bucket the deploy workflow uploads the web app to."
   value       = module.web.bucket_name

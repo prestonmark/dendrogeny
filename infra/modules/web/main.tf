@@ -96,14 +96,14 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   security_headers_config {
     content_security_policy {
       # The app talks only to itself (/api), to Cognito's token endpoint, and to the
-      # transfers bucket for uploads.
+      # transfers and media buckets. Photos come straight from the media bucket (ADR 0015).
       content_security_policy = join("; ", [
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self'",
-        "img-src 'self' data:",
+        "img-src 'self' data: ${var.media_origin}",
         "font-src 'self'",
-        "connect-src 'self' https://${var.auth_address} ${var.upload_origin}",
+        "connect-src 'self' https://${var.auth_address} ${var.upload_origin} ${var.media_origin}",
         "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'",

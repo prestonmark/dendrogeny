@@ -1,12 +1,17 @@
-import { describe, expect, it } from 'vitest'
-import { runSmokeTests } from './smoke-test.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { runSmokeTests, untilPassing } from './smoke-test.ts'
 
 const SITE = 'https://dev.example.com'
 const APP_PAGE = '<!doctype html><html><body><div id="root"></div></body></html>'
 const GOOD_HEADERS = {
   'content-type': 'text/html',
   'strict-transport-security': 'max-age=63072000; includeSubDomains',
-  'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+  'content-security-policy': [
+    "default-src 'self'",
+    "img-src 'self' data: https://example-dev-media-1.s3.us-east-2.amazonaws.com",
+    "connect-src 'self' https://example-dev-media-1.s3.us-east-2.amazonaws.com",
+    "frame-ancestors 'none'",
+  ].join('; '),
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
@@ -46,6 +51,23 @@ describe('runSmokeTests', () => {
   it('passes for a correctly deployed site', async () => {
     expect(await failures(fakeSite())).toEqual([])
   })
+
+  it.each(['img-src', 'connect-src'])(
+    "fails when the security policy's %s leaves out the media bucket (#234)",
+    async (directive) => {
+      const policy = GOOD_HEADERS['content-security-policy']
+      const headers = {
+        ...GOOD_HEADERS,
+        'content-security-policy': policy.replace(new RegExp(`(${directive} 'self')[^;]*`), '$1'),
+      }
+      const failed = await failures(
+        fakeSite({ 'https://dev.example.com/': () => new Response(APP_PAGE, { headers }) }),
+      )
+      expect(failed.map(({ detail }) => detail)).toEqual([
+        'missing or unexpected headers: content-security-policy',
+      ])
+    },
+  )
 
   it('fails when a security header is missing', async () => {
     const headers: Record<string, string> = { ...GOOD_HEADERS }
@@ -171,5 +193,24 @@ describe('runSmokeTests', () => {
     const failed = await failures(() => Promise.reject(new Error('getaddrinfo ENOTFOUND')))
     expect(failed).toHaveLength(6)
     expect(failed[0]?.detail).toBe('getaddrinfo ENOTFOUND')
+  })
+})
+
+describe('untilPassing', () => {
+  const failed = [{ name: 'home page', ok: false, detail: 'status 500' }]
+  const passed = [{ name: 'home page', ok: true }]
+
+  it('tries again after a wait while a new header policy reaches everywhere', async () => {
+    const run = vi.fn().mockResolvedValueOnce(failed).mockResolvedValue(passed)
+    const wait = vi.fn(() => Promise.resolve())
+    expect(await untilPassing(run, wait)).toEqual(passed)
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(wait).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up after a few tries, with what still fails', async () => {
+    const run = vi.fn(() => Promise.resolve(failed))
+    expect(await untilPassing(run, () => Promise.resolve())).toEqual(failed)
+    expect(run).toHaveBeenCalledTimes(5)
   })
 })

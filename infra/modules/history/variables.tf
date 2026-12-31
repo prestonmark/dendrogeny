@@ -32,3 +32,13 @@ variable "stream_arn" {
   description = "ARN of the main table's stream, with old and new images."
   type        = string
 }
+
+variable "media_bucket_name" {
+  description = "Name of the media bucket, holding photos and documents."
+  type        = string
+}
+
+variable "media_bucket_arn" {
+  description = "ARN of the media bucket."
+  type        = string
+}

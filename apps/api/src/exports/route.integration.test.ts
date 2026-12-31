@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { exportResponseSchema, parseDate, type Person } from '@dendrogeny/domain'
 import { importGedcom, readGedcom, type ImportedTree } from '@dendrogeny/gedcom'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { createLocalApp, LOCAL_TRANSFERS_BUCKET, type LocalExportFiles } from '../local/app.ts'
+import { createLocalApp, LOCAL_TRANSFERS_BUCKET } from '../local/app.ts'
+import type { LocalBucketFiles } from '../local/bucket.ts'
+import { contentDisposition } from './names.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { accessCases, type Caller } from '../testing/callers.ts'
 import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/dynamodb.ts'
@@ -14,8 +16,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const exportFiles: LocalExportFiles = new Map()
-const app = createLocalApp(table, { exportFiles })
+const exportFiles: LocalBucketFiles = new Map()
+const app = createLocalApp(table, { transferFiles: exportFiles })
 const records = createDynamoRecordRepository(table)
 
 function startExport(world: TestWorld, caller: Caller = 'viewer') {
@@ -153,7 +155,7 @@ describe('exporting', () => {
 
     const day = new Date().toISOString().slice(0, 10)
     expect(body.fileName).toBe(`Test tree ${day}.ged`)
-    expect(file.fileName).toBe(body.fileName)
+    expect(file.contentDisposition).toBe(contentDisposition(body.fileName))
 
     const url = new URL(body.url)
     expect(url.origin).toBe('http://127.0.0.1:3001')

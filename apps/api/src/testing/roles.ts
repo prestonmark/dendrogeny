@@ -1,5 +1,14 @@
 import { readFileSync } from 'node:fs'
 import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  type S3Client,
+} from '@aws-sdk/client-s3'
+import {
   BatchGetCommand,
   BatchWriteCommand,
   DeleteCommand,
@@ -53,12 +62,15 @@ export function actionsOf(command: object): string[] {
   return [`dynamodb:${known[1]}`]
 }
 
+/** A function's Terraform module, which holds its role's policies. */
+function moduleText(role: TableRole): string {
+  const file = new URL(`../../../../infra/modules/${role}/main.tf`, import.meta.url)
+  return readFileSync(file, 'utf8')
+}
+
 /** The actions on the main table a function's role allows, read from its Terraform module. */
 export function allowedActions(role: TableRole): Set<string> {
-  const file = new URL(`../../../../infra/modules/${role}/main.tf`, import.meta.url)
-  const [, policy = ''] = readFileSync(file, 'utf8').split(
-    'data "aws_iam_policy_document" "table" {',
-  )
+  const [, policy = ''] = moduleText(role).split('data "aws_iam_policy_document" "table" {')
   // Up to the block's own closing brace, the first at the start of a line.
   const [block = ''] = policy.split('\n}')
   const actions = [...block.matchAll(/"(dynamodb:\w+)"/g)].map(([, action = '']) => action)
@@ -88,4 +100,121 @@ export function asRole({ client, tableName }: LocalTable, role: TableRole): Loca
         key === 'send' ? send : Reflect.get(target, key, receiver),
     }),
   }
+}
+
+// --- The buckets (ADR 0015, #234) ---
+
+/** The buckets functions use, by the end of their names: `<project>-<env>-<bucket>-<account>`. */
+const BUCKETS = ['transfers', 'media'] as const
+type BucketKind = (typeof BUCKETS)[number]
+
+/** What a role may do with the files under one prefix of a bucket. */
+export interface BucketGrant {
+  bucket: BucketKind
+  prefix: string
+  actions: string[]
+}
+
+/** What a role's policies allow in the buckets, read from its Terraform module. */
+export function bucketGrants(role: TableRole): BucketGrant[] {
+  const text = moduleText(role)
+  return [...text.matchAll(/^ {2}statement \{\n([\s\S]*?)^ {2}\}/gm)].flatMap(
+    ([, statement = '']): BucketGrant[] => {
+      const actions = [...statement.matchAll(/"(s3:[^"]+)"/g)].map(([, action = '']) => action)
+      if (actions.length === 0) return []
+      const resources = /resources\s*=\s*\[([^\]]*)\]/.exec(statement)?.[1] ?? ''
+      const grants = [...resources.matchAll(/"([^"]+)"/g)].map(([, resource = '']) => {
+        const match = /^\$\{var\.(\w+)_bucket_arn\}\/(.+\/)\*$/.exec(resource)
+        const bucket = BUCKETS.find((kind) => kind === match?.[1])
+        // Anything this can't read would otherwise pass as a permission the role lacks, or has.
+        if (!match?.[2] || !bucket || /effect|condition/.test(statement)) {
+          throw new Error(`Can't read an S3 statement in the ${role} function's policies`)
+        }
+        return { bucket, prefix: match[2], actions }
+      })
+      if (grants.length === 0) throw new Error(`No resources in the ${role} function's S3 policy`)
+      return grants
+    },
+  )
+}
+
+interface BucketAction {
+  action: string
+  bucket: BucketKind
+  key: string
+}
+
+function bucketKind(name: string | undefined): BucketKind {
+  const kind = /-(\w+?)(?:-\d{12})?$/.exec(name ?? '')?.[1]
+  const known = BUCKETS.find((bucket) => bucket === kind)
+  if (!known) throw new Error(`Unknown bucket: ${String(name)}`)
+  return known
+}
+
+const ONE_FILE = [
+  [DeleteObjectCommand, 's3:DeleteObject'],
+  [GetObjectCommand, 's3:GetObject'],
+  [HeadObjectCommand, 's3:GetObject'],
+  [PutObjectCommand, 's3:PutObject'],
+] as const
+
+/** The IAM actions an S3 command needs, and on which files. */
+export function bucketActionsOf(command: object): BucketAction[] {
+  if (command instanceof CopyObjectCommand) {
+    const { Bucket, Key = '', CopySource = '' } = command.input
+    const [source = '', ...key] = CopySource.replace(/^\//, '').split('/')
+    return [
+      {
+        action: 's3:GetObject',
+        bucket: bucketKind(source),
+        key: key.map(decodeURIComponent).join('/'),
+      },
+      { action: 's3:PutObject', bucket: bucketKind(Bucket), key: Key },
+    ]
+  }
+  if (command instanceof DeleteObjectsCommand) {
+    const bucket = bucketKind(command.input.Bucket)
+    return (command.input.Delete?.Objects ?? []).map(({ Key = '' }) => ({
+      action: 's3:DeleteObject',
+      bucket,
+      key: Key,
+    }))
+  }
+  for (const [type, action] of ONE_FILE) {
+    if (command instanceof type) {
+      const { Bucket, Key = '' } = command.input
+      return [{ action, bucket: bucketKind(Bucket), key: Key }]
+    }
+  }
+  // A new kind of command needs adding here, rather than passing unchecked.
+  throw new Error(`Unknown S3 command: ${command.constructor.name}`)
+}
+
+/** The same client, reached as one function's role: what it doesn't allow is refused, as in AWS. */
+export function s3AsRole(client: S3Client, role: TableRole): S3Client {
+  const grants = bucketGrants(role)
+  const send = async (command: Parameters<typeof client.send>[0], ...rest: []) => {
+    const refused = bucketActionsOf(command).find(
+      ({ action, bucket, key }) =>
+        !grants.some(
+          (grant) =>
+            grant.bucket === bucket &&
+            key.startsWith(grant.prefix) &&
+            grant.actions.includes(action),
+        ),
+    )
+    if (refused) {
+      const [prefix = ''] = refused.key.split('/')
+      const error = new Error(
+        `The ${role} function's role is not authorized to perform: ${refused.action} on ${refused.bucket}/${prefix}/`,
+      )
+      error.name = 'AccessDenied'
+      throw error
+    }
+    return client.send(command, ...rest)
+  }
+  return new Proxy(client, {
+    get: (target, key, receiver): unknown =>
+      key === 'send' ? send : Reflect.get(target, key, receiver),
+  })
 }

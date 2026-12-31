@@ -26,6 +26,7 @@ module "function" {
   environment_variables = {
     TABLE_NAME       = var.table_name
     TRANSFERS_BUCKET = var.transfers_bucket_name
+    MEDIA_BUCKET     = var.media_bucket_name
   }
 }
 
@@ -71,6 +72,21 @@ resource "aws_iam_role_policy" "uploads" {
   name   = "transfers-imports"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.uploads.json
+}
+
+# Copies a tree's photos and documents to its clone (ADR 0015), inside the media bucket.
+data "aws_iam_policy_document" "media" {
+  statement {
+    sid       = "CopyFiles"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${var.media_bucket_arn}/trees/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "media" {
+  name   = "media-bucket"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.media.json
 }
 
 resource "aws_lambda_permission" "s3" {

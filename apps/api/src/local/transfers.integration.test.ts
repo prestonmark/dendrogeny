@@ -11,7 +11,8 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { UPLOAD_LINK_SECONDS } from '../imports/state.ts'
 import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/dynamodb.ts'
 import { importSampleFamily } from '../testing/sample.ts'
-import { createLocalApp, LOCAL_TRANSFERS_BUCKET, type LocalExportFiles } from './app.ts'
+import { createLocalApp, LOCAL_TRANSFERS_BUCKET, type LocalTable } from './app.ts'
+import type { LocalBucketFiles } from './bucket.ts'
 
 // The local server stands in for the transfers bucket, so the web app's real upload and
 // download code runs end to end (#82): links are signed as for S3 but name the local server,
@@ -25,8 +26,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const exportFiles: LocalExportFiles = new Map()
-const app = createLocalApp(table, { transfersUrl: TRANSFERS_URL, exportFiles })
+const transferFiles: LocalBucketFiles = new Map()
+const app = createLocalApp(table, { transfersUrl: TRANSFERS_URL, transferFiles })
 
 const sample = new Uint8Array(
   await readFile(
@@ -63,6 +64,14 @@ function upload(
   const headers = new Headers()
   if (origin !== undefined) headers.set('origin', origin)
   return app.request(link.url, { method: 'POST', body: form, headers })
+}
+
+async function exported(world: TestWorld) {
+  const response = await callAs(app, world, 'viewer', `/api/trees/${world.tree.treeId}/exports`, {
+    method: 'POST',
+  })
+  expect(response.status).toBe(200)
+  return exportResponseSchema.parse(await response.json())
 }
 
 interface UploadOptions {
@@ -186,14 +195,6 @@ describe('local upload links', () => {
 })
 
 describe('local download links', () => {
-  async function exported(world: TestWorld) {
-    const response = await callAs(app, world, 'viewer', `/api/trees/${world.tree.treeId}/exports`, {
-      method: 'POST',
-    })
-    expect(response.status).toBe(200)
-    return exportResponseSchema.parse(await response.json())
-  }
-
   it('download the export as an attachment named after the tree', async () => {
     const world = await seedWorld(table)
     await importSampleFamily(table, world.tree.treeId)
@@ -233,7 +234,46 @@ describe('local download links', () => {
     const world = await seedWorld(table)
     const { url } = await exported(world)
     // Another server, with its own exports, checks the same signature but has no file.
-    const other = createLocalApp(table, { transfersUrl: TRANSFERS_URL, exportFiles: new Map() })
+    const other = createLocalApp(table, { transfersUrl: TRANSFERS_URL, transferFiles: new Map() })
     expect((await other.request(url)).status).toBe(404)
+  })
+})
+
+// Each function reaches the bucket through its own role, so a permission missing from
+// infra/modules fails here rather than in AWS (#230, #234).
+describe("the local bucket and the functions' roles", () => {
+  /** The table, with the bucket reached by another role than the one asked for. */
+  const withRole = (role: 'clear', instead: 'api' | 'import'): LocalTable => ({
+    ...table,
+    s3AsRole: (client, asked) => table.s3AsRole(client, asked === instead ? role : asked),
+  })
+
+  it("refuses links to what the API's own role can't reach", async () => {
+    const world = await seedWorld(table)
+    const { url } = await exported(world)
+    const { upload: link } = await startImport(world)
+    // The clear function's role reaches no bucket. S3 checks a link's signer when it's used.
+    const refusing = createLocalApp(withRole('clear', 'api'), {
+      transfersUrl: TRANSFERS_URL,
+      transferFiles,
+    })
+    expect((await refusing.request(url)).status).toBe(403)
+    const form = new FormData()
+    for (const [name, value] of Object.entries(link.fields)) form.append(name, value)
+    form.append('file', new Blob([sample]), 'family.ged')
+    expect((await refusing.request(link.url, { method: 'POST', body: form })).status).toBe(403)
+  })
+
+  it("fails an import whose function can't read the upload", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const world = await seedWorld(table)
+    const { importId, upload: link } = await startImport(world)
+    const refusing = createLocalApp(withRole('clear', 'import'), { transfersUrl: TRANSFERS_URL })
+    const form = new FormData()
+    for (const [name, value] of Object.entries(link.fields)) form.append(name, value)
+    form.append('file', new Blob([sample]), 'family.ged')
+    await refusing.request(link.url, { method: 'POST', body: form })
+    expect(await jobOf(world, importId)).toMatchObject({ state: 'failed' })
   })
 })

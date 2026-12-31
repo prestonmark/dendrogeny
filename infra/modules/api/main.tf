@@ -21,6 +21,7 @@ module "function" {
   environment_variables = {
     TABLE_NAME           = var.table_name
     TRANSFERS_BUCKET     = var.transfers_bucket_name
+    MEDIA_BUCKET         = var.media_bucket_name
     CLEAR_FUNCTION_NAME  = var.clear_function_name
     IMPORT_FUNCTION_NAME = var.import_function_name
     USER_POOL_ID         = var.user_pool_id
@@ -84,6 +85,29 @@ resource "aws_iam_role_policy" "transfers" {
   name   = "transfers-bucket"
   role   = module.function.role_name
   policy = data.aws_iam_policy_document.transfers.json
+}
+
+# Photos and documents (ADR 0015). It signs upload links to uploads/, checks what arrived, copies
+# what it accepts to trees/ and deletes the upload. It signs links to view what's kept, and can't
+# delete it: only the history function does.
+data "aws_iam_policy_document" "media" {
+  statement {
+    sid       = "CheckUploads"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${var.media_bucket_arn}/uploads/*"]
+  }
+
+  statement {
+    sid       = "KeepAndViewFiles"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${var.media_bucket_arn}/trees/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "media" {
+  name   = "media-bucket"
+  role   = module.function.role_name
+  policy = data.aws_iam_policy_document.media.json
 }
 
 # Starts the clear function for a clear job, asynchronously.

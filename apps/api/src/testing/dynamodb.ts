@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Role } from '@dendrogeny/domain'
+import type { S3Client } from '@aws-sdk/client-s3'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import type { LocalTable } from '../local/app.ts'
 import { localDynamoClient, readLocalConfig } from '../local/config.ts'
@@ -9,12 +10,14 @@ import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import type { Tree } from '../trees/repository.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import type { Caller, SignedInCaller } from './callers.ts'
-import { asRole, type TableRole } from './roles.ts'
+import { asRole, s3AsRole, type TableRole } from './roles.ts'
 
 /** A table of its own in DynamoDB Local, for one test file. */
 export interface TestTable extends LocalTable {
   /** The table as one function's role reaches it, refusing what the role doesn't allow (#230). */
   asRole(role: TableRole): LocalTable
+  /** The same for a client of the buckets (#234). */
+  s3AsRole(client: S3Client, role: TableRole): S3Client
   drop(): Promise<void>
 }
 
@@ -38,6 +41,7 @@ export async function createTestTable({
     client,
     tableName,
     asRole: (role) => asRole({ client, tableName }, role),
+    s3AsRole,
     async drop() {
       try {
         await dropTable(dynamo, tableName)

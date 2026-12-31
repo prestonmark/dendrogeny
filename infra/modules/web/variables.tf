@@ -28,6 +28,11 @@ variable "upload_origin" {
   type        = string
 }
 
+variable "media_origin" {
+  description = "Address of the media bucket, where the browser posts and reads photos and documents, allowed by the CSP."
+  type        = string
+}
+
 variable "zone_id" {
   description = "Cloudflare zone for the site's DNS record."
   type        = string

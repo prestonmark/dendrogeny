@@ -50,7 +50,7 @@ A private S3 bucket, `<project>-<env>-media-<account ID>`, set up as the transfe
 
 - **Keys hold only IDs**, never a title or file name.
 - **Files never change.** A media record keeps its file for life, and a file belongs to one record. Another picture is another record.
-- **Old versions are kept for 35 days** after a file is deleted, then S3 removes them. That matches the table's point-in-time recovery, so a restored table's files can be restored too. Only someone with AWS access can reach them, as with the table's backups.
+- **Old versions are kept for 35 days** after a file is deleted, then S3 removes them. That matches the table's point-in-time recovery, so a restored table's files can be restored too. Only someone with AWS access can reach them, as with the table's backups: no function may read or delete an old version. An upload's old versions go after a day instead, as it may have been refused for holding a location.
 - **A file item**, `FILE#<fileId>` in the tree's partition, says that a file was checked, its format and its size. It's what the API trusts, not what the browser says.
 
 ### Preparing a photo (#237)
@@ -114,7 +114,7 @@ The file item decides how long a file lives, using the table's own expiry (`ttl`
 
 ### Permissions
 
-- Each function's role names the prefixes and actions it needs. The integration tests refuse a bucket action that a role doesn't allow, as they do for the main table since #230.
+- Each function's role names the prefixes and actions it needs. The integration tests refuse a bucket action that a role doesn't allow, as they do for the main table since #230. Only the history function may delete a kept file.
 - Clearing and cloning handle files (#236) before any page can upload (#238), so no release can leave files behind.
 - Logs hold IDs, formats and sizes, never titles or file names.
 

@@ -114,3 +114,13 @@ variable "sender_address" {
   description = "Address that invitation emails are sent from, at that identity."
   type        = string
 }
+
+variable "media_bucket_name" {
+  description = "Name of the media bucket, holding photos and documents."
+  type        = string
+}
+
+variable "media_bucket_arn" {
+  description = "ARN of the media bucket."
+  type        = string
+}
