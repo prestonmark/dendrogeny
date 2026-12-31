@@ -43,6 +43,11 @@ afterEach(() => {
 
 const records = createDynamoRecordRepository(table)
 const imports = createDynamoImportRepository(table)
+/** As the import function's role reaches the table (#230). */
+const asFunction = {
+  records: createDynamoRecordRepository(table.asRole('import')),
+  imports: createDynamoImportRepository(table.asRole('import')),
+}
 const proposals: LocalProposalFiles = new Map()
 /** Runs each step within the request, as the local server does. */
 const app = createLocalApp(table, { proposalFiles: proposals })
@@ -215,8 +220,8 @@ const files = {
     return Promise.resolve()
   },
 }
-const runStep = (request: ImportStepRequest, repository: RecordRepository = records) =>
-  runImportStep({ records: repository, imports, files }, request)
+const runStep = (request: ImportStepRequest, repository: RecordRepository = asFunction.records) =>
+  runImportStep({ ...asFunction, records: repository, files }, request)
 
 /** What the bucket still holds for one import. */
 const kept = (world: TestWorld, importId: string) =>
@@ -751,7 +756,7 @@ describe('the history of a merged import', () => {
       const world = await seedWorld(streamed)
       const sample = await importSampleFamily(streamed, world.tree.treeId)
       const stream = await openLocalStream(streamed)
-      const history = createDynamoHistoryRepository(streamed)
+      const history = createDynamoHistoryRepository(streamed.asRole('history'))
       const [changed] = sample.imported.people as [Person]
       const file = writeGedcom({
         people: [{ ...changed, notes: [...(changed.notes ?? []), 'A made-up note'] }],

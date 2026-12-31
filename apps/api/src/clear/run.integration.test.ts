@@ -22,6 +22,11 @@ afterEach(() => {
 const records = createDynamoRecordRepository(table)
 const imports = createDynamoImportRepository(table)
 const clears = createDynamoClearRepository(table)
+/** As the clear function's role reaches the table (#230). */
+const asFunction = {
+  records: createDynamoRecordRepository(table.asRole('clear')),
+  clears: createDynamoClearRepository(table.asRole('clear')),
+}
 const history = createDynamoHistoryRepository(table)
 const distinct = createDynamoDistinctRepository(table)
 
@@ -85,10 +90,10 @@ async function startClear(world: TestWorld, startedAt = new Date()) {
 
 function run(
   request: { treeId: string; clearId: string },
-  repository: RecordRepository = records,
+  repository: RecordRepository = asFunction.records,
   now?: () => Date,
 ) {
-  return runClear({ records: repository, clears, ...(now && { now }) }, request)
+  return runClear({ records: repository, clears: asFunction.clears, ...(now && { now }) }, request)
 }
 
 describe('clearing a tree in the background', () => {
