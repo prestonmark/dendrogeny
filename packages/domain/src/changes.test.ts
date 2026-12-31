@@ -263,11 +263,12 @@ describe('changesResponseSchema', () => {
 describe('parseChangesRequest: undo and restore', () => {
   const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
 
-  it('accepts a label saying which entry the changes undo, or which version they restore', () => {
+  it('accepts a label saying what the changes undo, restore or merge', () => {
     const changes = [{ action: 'create', type: 'person', record: person() }]
     for (const about of [
       { kind: 'undo', entryId: ENTRY },
       { kind: 'restore', entryId: ENTRY, type: 'person', id: newId() },
+      { kind: 'merge', kept: newId(), merged: newId() },
     ]) {
       const result = parseChangesRequest({ changes, about })
       expect(result).toEqual({ success: true, data: { changes, about } })
@@ -282,6 +283,8 @@ describe('parseChangesRequest: undo and restore', () => {
       { kind: 'undo', entryId: 'not-an-id' },
       { kind: 'undo', entryId: ENTRY, note: 'Extra' },
       { kind: 'restore', entryId: ENTRY },
+      { kind: 'merge', kept: newId() },
+      { kind: 'merge', kept: newId(), merged: 'not-an-id' },
       'undo',
     ]) {
       const issues = issuesOf({ changes, about })

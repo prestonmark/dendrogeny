@@ -1,4 +1,5 @@
 import type { CloneFailure, Family, Person, RawGedcom, Source } from '@dendrogeny/domain'
+import type { DistinctPair, DistinctRepository } from '../duplicates/repository.ts'
 import { DeadlineReachedError, type RecordRepository } from '../records/repository.ts'
 import type { CloneRequest } from './event.ts'
 import type { CloneRepository } from './repository.ts'
@@ -7,6 +8,8 @@ import { CLONE_TIMEOUT_SECONDS, cloneStopAt } from './state.ts'
 export interface CloneDependencies {
   records: RecordRepository
   clones: CloneRepository
+  /** Who was marked as not the same person, which the copy keeps (#201). */
+  distinct: DistinctRepository
   /** The current time; tests may fix it. */
   now?: () => Date
 }
@@ -23,6 +26,7 @@ interface TreeCopy {
   families: Family[]
   sources: Source[]
   raw: RawGedcom[]
+  distinct: DistinctPair[]
   homePersonId: string | undefined
 }
 
@@ -36,19 +40,24 @@ class SourceChangedError extends Error {
  * is good only if the version stayed the same and no job held the tree at either end, as imports
  * and clears change records without moving the version until they finish.
  */
-async function readSource(records: RecordRepository, treeId: string): Promise<TreeCopy> {
+async function readSource(
+  records: RecordRepository,
+  marks: DistinctRepository,
+  treeId: string,
+): Promise<TreeCopy> {
   for (let attempt = 1; attempt <= MAX_READ_ATTEMPTS; attempt += 1) {
     const before = await records.getTreeState(treeId)
     if (!before || before.busy) break
-    const [people, families, sources, raw] = await Promise.all([
+    const [people, families, sources, raw, distinct] = await Promise.all([
       records.list(treeId, 'person'),
       records.list(treeId, 'family'),
       records.list(treeId, 'source'),
       records.listRawRecords(treeId),
+      marks.list(treeId),
     ])
     const after = await records.getTreeState(treeId)
     if (after && !after.busy && after.version === before.version) {
-      return { people, families, sources, raw, homePersonId: after.homePersonId }
+      return { people, families, sources, raw, distinct, homePersonId: after.homePersonId }
     }
   }
   throw new SourceChangedError('The source changed while it was read')
@@ -62,7 +71,8 @@ function failureOf(error: unknown): CloneFailure {
 
 /**
  * Copies one tree's records into the new tree its running job is in (ADR 0014): people,
- * families, sources, records kept raw and the home person, under the same IDs, then finishes
+ * families, sources, records kept raw, the home person and who was marked as not the same
+ * person, under the same IDs, then finishes
  * the job, freeing the new tree. It stops before the function's timeout, and any failure fails
  * the job and leaves what was written, for the owner to delete with the tree. Only one run of a
  * job ever writes; a job that isn't running, or is past its timeout, is skipped.
@@ -70,7 +80,7 @@ function failureOf(error: unknown): CloneFailure {
  * Logs hold only IDs, counts, codes, durations and error types.
  */
 export async function runClone(
-  { records, clones, now = () => new Date() }: CloneDependencies,
+  { records, clones, distinct, now = () => new Date() }: CloneDependencies,
   { treeId, cloneId }: CloneRequest,
 ): Promise<CloneOutcome> {
   const began = now()
@@ -96,10 +106,8 @@ export async function runClone(
 
   try {
     const stopAt = cloneStopAt(job)
-    const { people, families, sources, raw, homePersonId } = await readSource(
-      records,
-      job.sourceTreeId,
-    )
+    const copy = await readSource(records, distinct, job.sourceTreeId)
+    const { people, families, sources, raw, homePersonId } = copy
     await records.putMany(
       treeId,
       [
@@ -110,6 +118,7 @@ export async function runClone(
       { stopAt },
     )
     await records.putRawRecords(treeId, raw, { stopAt })
+    await distinct.putMany(treeId, copy.distinct)
 
     const copied = {
       people: people.length,

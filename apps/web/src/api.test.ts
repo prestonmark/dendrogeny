@@ -417,6 +417,48 @@ describe('saveChanges', () => {
   })
 })
 
+describe('possible duplicates (#201)', () => {
+  const [ADA, AGAIN] = [
+    '33333333-3333-4333-8333-333333333331',
+    '33333333-3333-4333-8333-333333333332',
+  ] as const
+  const pair = { a: ADA, b: AGAIN, score: 80, band: 'likely', reasons: ['same_name'] }
+
+  it('lists the pairs', async () => {
+    const answer = { treeVersion: 3, pairs: [pair], total: 1 }
+    const fetchFn = fakeFetch(Response.json(answer))
+    expect(await createApi(fetchFn).fetchDuplicates('token-1', TREE)).toEqual(answer)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/duplicates`)
+    expect(init.headers).toEqual({ Authorization: 'Bearer token-1' })
+  })
+
+  it('refuses an answer with a reason it has no words for', async () => {
+    const pairs = [{ ...pair, reasons: ['same_shoes'] }]
+    const fetchFn = fakeFetch(Response.json({ treeVersion: 3, pairs, total: 1 }))
+    await expect(createApi(fetchFn).fetchDuplicates('token-1', TREE)).rejects.toThrow(
+      /unexpected response/,
+    )
+  })
+
+  it('marks two people as not the same person', async () => {
+    const fetchFn = fakeFetch(Response.json({ people: [ADA, AGAIN] }))
+    await createApi(fetchFn).markDistinct('token-1', TREE, [ADA, AGAIN])
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/distinct-people`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ people: [ADA, AGAIN] }))
+  })
+
+  it("fails with the API's error code, such as a tree busy with an import", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'import_in_progress' }, { status: 409 }))
+    const error: unknown = await createApi(fetchFn)
+      .markDistinct('token-1', TREE, [ADA, AGAIN])
+      .catch((caught: unknown) => caught)
+    expect((error as ApiError).code).toBe('import_in_progress')
+  })
+})
+
 describe('putting things back (#198)', () => {
   const PERSON = '33333333-3333-4333-8333-333333333331'
   const ENTRY = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'

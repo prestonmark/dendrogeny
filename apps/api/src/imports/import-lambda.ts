@@ -4,6 +4,7 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { createDynamoCloneRepository } from '../clones/dynamodb.ts'
 import { cloneRequestFromEvent } from '../clones/event.ts'
 import { runClone } from '../clones/run.ts'
+import { createDynamoDistinctRepository } from '../duplicates/dynamodb.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { createDynamoImportRepository } from './dynamodb.ts'
 import { uploadsFromEvent } from './event.ts'
@@ -20,6 +21,7 @@ const dependencies = {
   records: createDynamoRecordRepository({ client, tableName }),
   imports: createDynamoImportRepository({ client, tableName }),
   clones: createDynamoCloneRepository({ client, tableName }),
+  distinct: createDynamoDistinctRepository({ client, tableName }),
   files: createS3UploadStore({ client: new S3Client({}), bucket: transfersBucket }),
 }
 

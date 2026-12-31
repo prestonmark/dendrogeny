@@ -1,4 +1,4 @@
-import type { TreeSummary } from '@dendrogeny/domain'
+import { hasAtLeastRole, type TreeSummary } from '@dendrogeny/domain'
 import { Link } from '@tanstack/react-router'
 import { useRef, useState, type ReactNode } from 'react'
 import { AcornMark, OakMark } from '../brand/Marks.tsx'
@@ -77,8 +77,8 @@ function AdminLinks({ close }: { close: () => void }) {
 
 /**
  * The tree being looked at (#172): your trees when you have several, Manage this tree and
- * Members for owners, Recent changes (#197) and Download as GEDCOM (#193) for everyone, Clone
- * this tree (#219) and Create a tree for anyone who owns one, and Leave this tree.
+ * Members for owners, Recent changes (#197) for everyone, Possible duplicates (#201) for owners
+ * and editors, Download as GEDCOM (#193) for everyone, Clone this tree (#219) and Create a tree for anyone who owns one, and Leave this tree.
  */
 function TreeMenu({ tree }: { tree: TreeSummary }) {
   const [leaving, setLeaving] = useState(false)
@@ -132,6 +132,18 @@ function TreeMenu({ tree }: { tree: TreeSummary }) {
                 Recent changes
               </Link>
             </li>
+            {hasAtLeastRole(tree.role, 'editor') && (
+              <li>
+                <Link
+                  to="/trees/$treeId/duplicates"
+                  params={{ treeId: tree.treeId }}
+                  onClick={close}
+                  className={MENU_ITEM}
+                >
+                  Possible duplicates
+                </Link>
+              </li>
+            )}
             <li>
               <Link
                 to="/trees/$treeId/download"

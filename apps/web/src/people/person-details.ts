@@ -51,6 +51,14 @@ export function nameLabel(type: Name['type']): string | undefined {
   return type && NAME_LABELS[type]
 }
 
+/** Words for a person's sex. */
+export const SEX_LABELS: Record<Person['sex'], string> = {
+  female: 'Female',
+  male: 'Male',
+  other: 'Other',
+  unknown: 'Not known',
+}
+
 // --- Timeline and facts ---
 
 export interface TimelineItem {
@@ -108,11 +116,11 @@ export function eventTypeTitle(type: Exclude<Event['type'], 'custom'>): string {
   return EVENT_TITLES[type]
 }
 
-function eventTitle(event: Event): string {
+export function eventTitle(event: Event): string {
   return event.type === 'custom' ? (event.label ?? 'Event') : EVENT_TITLES[event.type]
 }
 
-function attributeTitle(attribute: Attribute): string {
+export function attributeTitle(attribute: Attribute): string {
   return attribute.type === 'custom'
     ? (attribute.label ?? 'Fact')
     : ATTRIBUTE_TITLES[attribute.type]

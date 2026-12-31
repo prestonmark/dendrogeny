@@ -19,7 +19,7 @@ import {
   PERSON_CUSTOM_EVENTS,
   PERSON_EVENTS,
 } from './tags.ts'
-import { uidValue } from './uid.ts'
+import { readUid, uidValue } from './uid.ts'
 
 /**
  * Writes a tree as GEDCOM 5.5.1 in UTF-8, for other genealogy programs and as a backup.
@@ -329,8 +329,7 @@ class Writer {
       ...(person.attributes ?? []).map((attribute) => this.attribute(attribute)),
       ...(this.childLinks.get(person.id) ?? []),
       ...(this.partnerLinks.get(person.id) ?? []),
-      ...this.annotations(person),
-      permanentId(person.id),
+      ...this.identified(person),
     ]
     return { tag: 'INDI', xref: this.ids.get(person.id), children }
   }
@@ -462,7 +461,7 @@ class Writer {
         children: pedigree ? [{ tag: 'PEDI', value: pedigree }] : [],
       })
     }
-    children.push(...this.annotations(family), permanentId(family.id))
+    children.push(...this.identified(family))
     return { tag: 'FAM', xref, children }
   }
 
@@ -508,7 +507,7 @@ class Writer {
         children: callNumber ? [{ tag: 'CALN', value: callNumber }] : [],
       })
     }
-    children.push(...this.annotations(source), permanentId(source.id))
+    children.push(...this.identified(source))
     return { tag: 'SOUR', xref: this.ids.get(source.id), children }
   }
 
@@ -521,6 +520,23 @@ class Writer {
   }
 
   // --- Notes, citations and raw GEDCOM ---
+
+  /**
+   * A record's annotations and its own ID as `_UID`, so a downloaded file imported again gives
+   * the record the same ID (#194). Import takes the first `_UID` it can use, so another
+   * program's ID, kept raw, goes before it, and any it could take instead goes after: that of
+   * someone merged into this person (#201).
+   */
+  private identified(record: Person | Family | Source): Structure[] {
+    const isUsable = ({ tag, value }: RawGedcom) =>
+      (tag === '_UID' || tag === 'UID') && readUid(value ?? '').kind === 'uuid'
+    const raw = record.raw ?? []
+    return [
+      ...this.annotations({ ...record, raw: raw.filter((node) => !isUsable(node)) }),
+      { tag: '_UID', value: uidValue(record.id) },
+      ...raw.filter(isUsable).map((node) => this.raw(node)),
+    ]
+  }
 
   private annotations(holder: {
     notes?: string[] | undefined
@@ -572,12 +588,4 @@ class Writer {
 
 function coordinate(value: number, positive: string, negative: string): string {
   return `${value < 0 ? negative : positive}${String(Math.abs(value))}`
-}
-
-/**
- * A record's ID as `_UID`, its last line, after any other program's `_UID` kept raw, so a
- * downloaded file imported again gives the record the same ID (#194).
- */
-function permanentId(id: string): Structure {
-  return { tag: '_UID', value: uidValue(id) }
 }

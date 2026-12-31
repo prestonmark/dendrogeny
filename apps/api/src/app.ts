@@ -12,6 +12,8 @@ import type { ClearStarter } from './clear/starter.ts'
 import type { CloneRepository } from './clones/repository.ts'
 import { cloneRoutes } from './clones/route.ts'
 import type { CloneStarter } from './clones/starter.ts'
+import type { DistinctRepository } from './duplicates/repository.ts'
+import { duplicateRoutes } from './duplicates/route.ts'
 import type { Site } from './email/invitation.ts'
 import type { Mailer } from './email/mailer.ts'
 import type { ExportStore } from './exports/files.ts'
@@ -52,6 +54,8 @@ export interface AppDependencies {
   cloneStarter: CloneStarter
   /** The tree's home person and each member's own person. */
   links: PersonLinkRepository
+  /** People marked as not the same person, which aren't suggested as duplicates (ADR 0014). */
+  distinct: DistinctRepository
   /** Sign-in accounts: finding and creating them for invitations, and deleting them. */
   accounts: AccountDirectory
   /** Accounts whose sign-in the admin has turned off, which the API refuses (ADR 0012). */
@@ -89,6 +93,7 @@ function apiRoutes({
   clones,
   cloneStarter,
   links,
+  distinct,
   accounts: directory,
   signIns,
   names,
@@ -160,6 +165,7 @@ function apiRoutes({
   api.route('/', graphRoutes(records, auth))
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes({ records, history }, auth))
+  api.route('/', duplicateRoutes({ records, distinct }, auth))
   api.route('/', historyRoutes({ records, history, memberships, names }, auth))
   api.route('/', importRoutes({ records, imports, uploads }, auth))
   api.route('/', clearRoutes({ trees, clears, starter: clearStarter }, auth))

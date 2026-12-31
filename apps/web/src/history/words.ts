@@ -191,7 +191,7 @@ function editSummary(records: readonly HistoryRecord[], graph: TreeGraph): Summa
 
 /** The summary of an edit that put something back (#198). */
 function putBackSummary(
-  about: ChangeAbout,
+  about: Exclude<ChangeAbout, { kind: 'merge' }>,
   records: readonly HistoryRecord[],
   graph: TreeGraph,
 ): SummaryPart[] {
@@ -241,6 +241,9 @@ function putBackSummary(
 export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart[] {
   switch (entry.kind) {
     case 'edit':
+      if (entry.about?.kind === 'merge') {
+        return ['Merged two records of ', personPart(graph, entry.about.kept)]
+      }
       return entry.about
         ? putBackSummary(entry.about, entry.records, graph)
         : editSummary(entry.records, graph)

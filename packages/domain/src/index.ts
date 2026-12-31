@@ -309,6 +309,7 @@ export {
 } from './record-differences.ts'
 export {
   MATCH_BANDS,
+  MATCH_REASONS,
   MATCH_THRESHOLDS,
   MATCH_WEIGHTS,
   findDuplicates,
@@ -321,3 +322,22 @@ export {
   type PersonMatch,
   type RecordMatch,
 } from './duplicates.ts'
+export {
+  mergeConflicts,
+  mergeFamilies,
+  mergePeople,
+  mergeProblem,
+  mergeRequest,
+  type Merge,
+  type MergeChoices,
+  type MergeConflict,
+  type MergeFact,
+  type MergeProblem,
+} from './merge.ts'
+export {
+  MAX_DUPLICATES,
+  distinctPeopleSchema,
+  duplicatesResponseSchema,
+  type DistinctPeople,
+  type DuplicatesResponse,
+} from './possible-duplicates.ts'

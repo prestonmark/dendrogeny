@@ -18,6 +18,8 @@ import {
   memberListSchema,
   memberSchema,
   displayNameSchema,
+  distinctPeopleSchema,
+  duplicatesResponseSchema,
   meSchema,
   personLinkSchema,
   personSchema,
@@ -50,6 +52,7 @@ import {
   type ImportUpload,
   type InvitationRequest,
   type DisplayName,
+  type DuplicatesResponse,
   type Me,
   type Member,
   type Person,
@@ -105,6 +108,14 @@ export interface Api {
   startClone(accessToken: string, treeId: string, name: string): Promise<StartedClone>
   /** A clone's state. The tree is the new one, which the job belongs to. */
   fetchClone(accessToken: string, treeId: string, cloneId: string): Promise<CloneJob>
+  /** People who may have been entered twice, most likely first. Editors and owners (#201). */
+  fetchDuplicates(accessToken: string, treeId: string): Promise<DuplicatesResponse>
+  /** Says two people aren't the same person, so they aren't suggested again. */
+  markDistinct(
+    accessToken: string,
+    treeId: string,
+    people: readonly [string, string],
+  ): Promise<void>
   /** One page of the tree's history, newest first; the next with the cursor it gave (#197). */
   fetchHistory(accessToken: string, treeId: string, cursor?: string): Promise<HistoryPage>
   /** One entry, with each record's copies. */
@@ -153,7 +164,7 @@ export interface Api {
   fetchDeletion(accessToken: string, treeId: string, deletionId: string): Promise<ClearJob>
   /**
    * Creates, updates and deletes records, all together or not at all (ADR 0009). `about` says
-   * what they undo or restore (#198).
+   * what they undo or restore (#198), or merge (#201).
    */
   saveChanges(
     accessToken: string,
@@ -358,6 +369,16 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
 
     fetchClone: (accessToken, treeId, cloneId) =>
       call(treePath(treeId, `clones/${encodeURIComponent(cloneId)}`), accessToken, cloneJobSchema),
+
+    fetchDuplicates: (accessToken, treeId) =>
+      call(treePath(treeId, 'duplicates'), accessToken, duplicatesResponseSchema),
+
+    markDistinct: async (accessToken, treeId, people) => {
+      await call(treePath(treeId, 'distinct-people'), accessToken, distinctPeopleSchema, {
+        method: 'POST',
+        body: { people },
+      })
+    },
 
     fetchHistory: (accessToken, treeId, cursor) =>
       call(pagePath(treePath(treeId, 'history'), cursor), accessToken, historyPageSchema),

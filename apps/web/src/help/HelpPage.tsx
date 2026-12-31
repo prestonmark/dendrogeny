@@ -124,6 +124,20 @@ export function HelpPage() {
         </p>
       </Section>
 
+      <Section title="Merging someone entered twice">
+        <p>
+          Editors and owners can make two records of one person into one. Choose Tree at the top,
+          then Possible duplicates, to see people who look alike and why. Choose Merge to compare
+          two of them, or Not the same person to stop them being suggested. To merge someone who
+          isn&apos;t listed, choose More on their page, then Merge with….
+        </p>
+        <p>
+          Merging keeps the names, events, facts, notes, sources and family links of both. If the
+          two disagree on their sex, birth or death, you choose which is right. If it was a mistake,
+          open the change under Recent changes and choose Undo this change.
+        </p>
+      </Section>
+
       <Section title="Seeing what changed">
         <p>
           The tree keeps a history of its changes: choose Tree at the top, then Recent changes. It

@@ -5,6 +5,7 @@ import type { CloneStarter } from '../clones/starter.ts'
 import type { AccountDirectory } from '../accounts/directory.ts'
 import type { Site } from '../email/invitation.ts'
 import type { Mailer } from '../email/mailer.ts'
+import type { DistinctRepository } from '../duplicates/repository.ts'
 import type { ExportStore } from '../exports/files.ts'
 import type { HistoryRepository } from '../history/repository.ts'
 import type { ImportRepository } from '../imports/repository.ts'
@@ -51,6 +52,7 @@ export function unusedDependencies(): {
   clones: CloneRepository
   cloneStarter: CloneStarter
   links: PersonLinkRepository
+  distinct: DistinctRepository
   accounts: AccountDirectory
   signIns: SignInRepository
   names: NameRepository
@@ -83,6 +85,7 @@ export function unusedDependencies(): {
     clones: { start: unused, get: unused, claim: unused, finish: unused, fail: unused },
     cloneStarter: { start: unused },
     links: { setHomePerson: unused, setOwnPerson: unused },
+    distinct: { list: unused, add: unused, putMany: unused },
     accounts: {
       emailOf: unused,
       deleteAccount: unused,

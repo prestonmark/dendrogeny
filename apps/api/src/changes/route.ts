@@ -1,6 +1,8 @@
 import {
   parseChangesRequest,
+  type Change,
   type ChangeAbout,
+  type Family,
   type RecordType,
   type ValidationIssue,
 } from '@dendrogeny/domain'
@@ -14,6 +16,7 @@ import {
   RecordTooLargeError,
   TreeBusyError,
   TreeNotFoundError,
+  type Conflict,
   type RecordRepository,
 } from '../records/repository.ts'
 import { planChanges, storedRecordsNeeded, type StoredRecords } from './plan.ts'
@@ -29,6 +32,22 @@ export interface ChangeRouteDependencies {
   history: Pick<HistoryRepository, 'get'>
 }
 
+/** The stored families a merged person is in that the merge says nothing of. */
+function missedFamilies(
+  changes: readonly Change[],
+  merged: string,
+  { families }: StoredRecords,
+): Family[] {
+  const named = new Set(
+    changes.map((change) => (change.action === 'delete' ? change.id : change.record.id)),
+  )
+  return families.filter(
+    ({ id, partners, children }) =>
+      !named.has(id) &&
+      (partners.includes(merged) || children.some(({ personId }) => personId === merged)),
+  )
+}
+
 /** `POST /trees/:treeId/changes`: every edit, applied atomically, for editors and owners. */
 export function changeRoutes(
   { records, history }: ChangeRouteDependencies,
@@ -37,14 +56,28 @@ export function changeRoutes(
   const routes = new Hono<AuthEnv>()
 
   /**
-   * What's wrong with an undo or restore label, if anything (#198). It must name an edit in
-   * this tree's own history: other entries can't be undone. Entries stay for the life of the
-   * tree, so this needn't be part of the write.
+   * What's wrong with the label, if anything. An undo or restore must name an edit in this
+   * tree's own history: other entries can't be undone (#198). Entries stay for the life of the
+   * tree, so this needn't be part of the write. A merge must be one: its changes update the
+   * person kept and delete the other, as links to the other then move (#201).
    */
   async function aboutIssue(
     treeId: string,
     about: ChangeAbout,
+    changes: readonly Change[],
   ): Promise<ValidationIssue | undefined> {
+    if (about.kind === 'merge') {
+      const updated = changes.some(
+        (change) =>
+          change.action === 'update' && change.type === 'person' && change.record.id === about.kept,
+      )
+      if (!updated) return { path: ['about', 'kept'], code: 'unknown_record' }
+      const deleted = changes.some(
+        (change) =>
+          change.action === 'delete' && change.type === 'person' && change.id === about.merged,
+      )
+      return deleted ? undefined : { path: ['about', 'merged'], code: 'unknown_record' }
+    }
     const entry = await history.get(treeId, about.entryId)
     if (entry?.kind !== 'edit') return { path: ['about', 'entryId'], code: 'unknown_entry' }
     if (
@@ -78,7 +111,7 @@ export function changeRoutes(
       if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.issues }, 400)
 
       const { changes, about } = parsed.data
-      const issue = about && (await aboutIssue(treeId, about))
+      const issue = about && (await aboutIssue(treeId, about, changes))
       if (issue) return c.json({ error: 'invalid_request', issues: [issue] }, 400)
       const needed = storedRecordsNeeded(changes)
       const keyText = (type: RecordType, id: string) => `${type}#${id}`
@@ -97,6 +130,19 @@ export function changeRoutes(
           ])
           stored.people = people
           stored.families = families
+        }
+
+        // Deleting the merged person would take them out of a family they joined since the
+        // merge was worked out, and lose the link rather than move it.
+        const missed = about?.kind === 'merge' ? missedFamilies(changes, about.merged, stored) : []
+        if (missed.length > 0) {
+          const conflicts = missed.map(({ id, version }): Conflict => ({
+            type: 'family',
+            id,
+            reason: 'changed',
+            currentVersion: version,
+          }))
+          return c.json({ error: 'conflict', conflicts }, 409)
         }
 
         const plan = planChanges(changes, stored)

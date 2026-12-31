@@ -13,6 +13,7 @@ import { runClear } from '../clear/run.ts'
 import { createDynamoCloneRepository } from '../clones/dynamodb.ts'
 import type { CloneRequest } from '../clones/event.ts'
 import { runClone } from '../clones/run.ts'
+import { createDynamoDistinctRepository } from '../duplicates/dynamodb.ts'
 import type { ExportStore } from '../exports/files.ts'
 import { createS3ExportStore } from '../exports/files.ts'
 import { createDynamoImportRepository } from '../imports/dynamodb.ts'
@@ -108,8 +109,9 @@ export function createLocalApp(
   const imports = createDynamoImportRepository({ client, tableName })
   const clears = createDynamoClearRepository({ client, tableName })
   const clones = createDynamoCloneRepository({ client, tableName })
+  const distinct = createDynamoDistinctRepository({ client, tableName })
   const cloneInRequest = async (request: CloneRequest) => {
-    await runClone({ records, clones }, request)
+    await runClone({ records, clones, distinct }, request)
   }
   const runInRequest = async (request: ClearRequest) => {
     await runClear({ records, clears }, request)
@@ -126,6 +128,7 @@ export function createLocalApp(
     clones,
     cloneStarter: { start: startClone ?? cloneInRequest },
     links: createDynamoLinkRepository({ client, tableName }),
+    distinct,
     accounts,
     signIns: createDynamoSignInRepository({ client, tableName }),
     names: createDynamoNameRepository({ client, tableName }),

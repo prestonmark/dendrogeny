@@ -95,6 +95,7 @@ test("an owner's actions fit two lines on a phone, with the rest under More (#17
         'This is me',
         'Make home person',
         'Family links',
+        'Merge with…',
         'History',
         'Delete',
       ])
@@ -123,6 +124,7 @@ test("an owner's actions fit two lines on a phone, with the rest under More (#17
     await expect((await openMore(page)).getByRole('listitem')).toHaveText([
       'This is me',
       'Family links',
+      'Merge with…',
       'History',
       'Delete',
     ])

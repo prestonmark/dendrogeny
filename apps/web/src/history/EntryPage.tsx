@@ -80,7 +80,7 @@ export function EntryPage() {
         {/* Plain text: each record's section below links to the person. */}
         <PageHeading>{summaryText(entrySummary(detail, graph))}</PageHeading>
         <p className="text-quiet">{`${actorWords(detail.by)} · ${formatWhen(detail.at)}`}</p>
-        {detail.kind === 'edit' && detail.about && (
+        {detail.kind === 'edit' && detail.about && detail.about.kind !== 'merge' && (
           <Link
             to="/trees/$treeId/history/$entryId"
             params={{ treeId: tree.treeId, entryId: detail.about.entryId }}

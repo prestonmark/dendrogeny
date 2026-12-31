@@ -75,8 +75,9 @@ export const changeSchema = z.discriminatedUnion('action', [
 ])
 
 /**
- * What the changes put back (#198): a whole entry undone, or one record restored to a version
- * an entry holds. It labels the history entry; the changes themselves say what to write.
+ * What the changes are for: a whole entry undone, one record restored to a version an entry
+ * holds (#198), or one person merged into another (#201). It labels the history entry; the
+ * changes themselves say what to write.
  */
 export const changeAboutSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('undo'), entryId: z.uuid() }),
@@ -86,6 +87,7 @@ export const changeAboutSchema = z.discriminatedUnion('kind', [
     type: z.enum(RECORD_TYPES),
     id: recordIdSchema,
   }),
+  z.strictObject({ kind: z.literal('merge'), kept: recordIdSchema, merged: recordIdSchema }),
 ])
 
 export const changesRequestSchema = z.object({

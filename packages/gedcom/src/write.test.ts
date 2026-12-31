@@ -212,6 +212,20 @@ describe('record IDs', () => {
     ])
   })
 
+  it('keeps the ID of a person others were merged into, with theirs after it (#201)', () => {
+    const former = '55555555555545558555000000000002'
+    const people = [
+      personRecord(1, { gedcomId: 'I1', raw: [{ tag: '_UID', value: former, children: [] }] }),
+    ]
+    expect(recordWithUid({ people }, 'I1').slice(-2)).toEqual([
+      '1 _UID 00000000000040008000000000000001',
+      `1 _UID ${former}`,
+    ])
+    const [again] = reimported(tree({ people })).people
+    expect(again?.id).toBe(uuid(1))
+    expect(again?.raw).toEqual([{ tag: '_UID', value: former, children: [] }])
+  })
+
   it('points raw links and repositories at the new ID of a record whose ID changed', () => {
     const long = 'R123456789012345678901'
     const written = lines({

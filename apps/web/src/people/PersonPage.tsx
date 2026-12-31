@@ -1,6 +1,6 @@
 import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
-import { Status } from '../ui.tsx'
+import { LINK, Status } from '../ui.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { lifeYears } from './life-years.ts'
 import { PersonActions } from './PersonActions.tsx'
@@ -18,6 +18,7 @@ export function PersonPage() {
   const person = graph.people.find((candidate) => candidate.id === personId)
   usePageTitle(person ? 'Person' : 'Person not found')
   const saved = useLocation({ select: (location) => location.state.savedPersonId })
+  const merged = useLocation({ select: (location) => location.state.merged })
 
   if (!person) {
     return (
@@ -43,9 +44,42 @@ export function PersonPage() {
         {years !== undefined && <p className="text-lg text-quiet">{years}</p>}
       </div>
       {saved === person.id && <Status>Your changes are saved.</Status>}
+      {merged?.personId === person.id && (
+        <MergedNotice treeId={tree.treeId} entryId={merged.entryId} />
+      )}
       {/* Keyed so that nothing, such as an undo, carries over to the next person. */}
       <PersonActions key={`actions-${person.id}`} personId={person.id} />
       <PersonDetails key={`details-${person.id}`} person={person} />
     </>
+  )
+}
+
+const NOTICE_LINK = `inline-flex min-h-11 items-center ${LINK}`
+
+/** After merging two people (#201): how to undo it, and back to any others. */
+function MergedNotice({ treeId, entryId }: { treeId: string; entryId: string | undefined }) {
+  const seeChange = 'See what changed, or undo it'
+  return (
+    <div role="status" className="flex flex-col gap-1 text-ink">
+      <p>The two are now one person.</p>
+      <p className="flex flex-wrap gap-x-6">
+        {entryId === undefined ? (
+          <Link to="/trees/$treeId/history" params={{ treeId }} className={NOTICE_LINK}>
+            {seeChange}
+          </Link>
+        ) : (
+          <Link
+            to="/trees/$treeId/history/$entryId"
+            params={{ treeId, entryId }}
+            className={NOTICE_LINK}
+          >
+            {seeChange}
+          </Link>
+        )}
+        <Link to="/trees/$treeId/duplicates" params={{ treeId }} className={NOTICE_LINK}>
+          Possible duplicates
+        </Link>
+      </p>
+    </div>
   )
 }
