@@ -4,7 +4,10 @@ import type { FileChange } from '../records/repository.ts'
 /*
  * Checked files, in the main table (ADR 0015):
  *
- *   File    PK TREE#<treeId>  SK FILE#<fileId>  fileId, format, size, and ttl unless in use
+ *   File    PK TREE#<treeId>  SK FILE#<fileId>  fileId, format, size, total, and ttl unless in use
+ *
+ * `size` is the original's, and `total` counts its smaller versions too. An item with no format
+ * or size yet is a file whose check is storing it, or stopped while it was (dynamodb.ts).
  *
  * An item says the tree has the file, and that it was checked: it's what the API trusts, not
  * what a browser says. `ttl`, in epoch seconds, is when an unused file goes. DynamoDB can take
@@ -12,6 +15,9 @@ import type { FileChange } from '../records/repository.ts'
  */
 
 export const FILE_PREFIX = 'FILE#'
+
+/** How long a checked file is kept for a change to use it. */
+export const UNUSED_FILE_SECONDS = 24 * 60 * 60
 
 /** How long the file of a deleted photo or document is kept, so it can be put back. */
 const DELETED_FILE_SECONDS = 30 * 24 * 60 * 60

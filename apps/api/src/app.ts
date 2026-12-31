@@ -28,7 +28,10 @@ import type { UploadSigner } from './imports/uploads.ts'
 import { linkRoutes } from './links/route.ts'
 import type { PersonLinkRepository } from './links/repository.ts'
 import { invitationRoutes } from './members/invitations.ts'
+import { fileRoutes } from './media/file-routes.ts'
+import type { FileRepository } from './media/repository.ts'
 import { mediaRoutes } from './media/route.ts'
+import type { MediaStorage } from './media/storage.ts'
 import type { MembershipRepository } from './members/repository.ts'
 import { memberRoutes } from './members/routes.ts'
 import type { NameRepository } from './names/repository.ts'
@@ -50,6 +53,10 @@ export interface AppDependencies {
   uploads: UploadSigner
   /** What merged imports keep in the transfers bucket while they're reviewed (ADR 0014). */
   proposals: ProposalStore
+  /** The files of each tree's photos and documents (ADR 0015). */
+  files: FileRepository
+  /** The media bucket, where those files are kept. */
+  mediaStorage: MediaStorage
   /** Starts the import function for a merged import's next step. */
   importStarter: ImportStarter
   /** Saves exports in the transfers bucket and makes their download links. */
@@ -96,6 +103,8 @@ function apiRoutes({
   imports,
   uploads,
   proposals,
+  files,
+  mediaStorage,
   importStarter,
   exportStore,
   clears,
@@ -176,6 +185,7 @@ function apiRoutes({
   api.route('/', treeRoutes({ trees, memberships, accounts, clears, starter: clearStarter }, auth))
   api.route('/', graphRoutes(records, auth))
   api.route('/', mediaRoutes(records, auth))
+  api.route('/', fileRoutes({ files, storage: mediaStorage }, auth))
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes({ records, history }, auth))
   api.route('/', duplicateRoutes({ records, distinct }, auth))

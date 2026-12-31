@@ -211,7 +211,16 @@ export function s3AsRole(client: S3Client, role: TableRole): S3Client {
       error.name = 'AccessDenied'
       throw error
     }
-    return client.send(command, ...rest)
+    try {
+      return await client.send(command, ...rest)
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'NoSuchKey') throw error
+      // No function may list a bucket's files, and to one that can't, S3 doesn't say whether a
+      // file is there.
+      const hidden = new Error('Access Denied')
+      hidden.name = 'AccessDenied'
+      throw hidden
+    }
   }
   return new Proxy(client, {
     get: (target, key, receiver): unknown =>

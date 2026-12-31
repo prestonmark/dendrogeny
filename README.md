@@ -63,7 +63,7 @@ pnpm test:e2e           # Playwright against the web app's e2e build and the loc
 pnpm dynamodb:stop
 ```
 
-The local server signs callers in with an `x-test-user` header instead of a token, as `local-owner`, `local-editor` or `local-viewer`, or as the site admin `local-admin` with `x-test-groups: admins` as well. It refuses any DynamoDB endpoint that isn't on this machine, and the build refuses a Lambda bundle that contains it. It also stands in for the transfers bucket at `/local-transfers/`, so imports and exports work locally: upload and download links are signed as for S3 but name the local server, which checks them and runs the import when a file arrives.
+The local server signs callers in with an `x-test-user` header instead of a token, as `local-owner`, `local-editor` or `local-viewer`, or as the site admin `local-admin` with `x-test-groups: admins` as well. It refuses any DynamoDB endpoint that isn't on this machine, and the build refuses a Lambda bundle that contains it. It also stands in for the transfers bucket at `/local-transfers/`, so imports and exports work locally: upload and download links are signed as for S3 but name the local server, which checks them and runs the import when a file arrives. It does the same for the media bucket at `/local-media/`, for photos and documents, which it keeps in memory until it stops.
 
 With `pnpm api:local` running, `pnpm --filter @dendrogeny/web dev` passes `/api` on to it. The end-to-end tests need Playwright's browser once: `pnpm --filter @dendrogeny/web exec playwright install chromium`. They build the web app in Vite's `e2e` mode, which signs in as a user the test names instead of through Cognito; the production build fails if it contains that code.
 

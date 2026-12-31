@@ -202,6 +202,15 @@ describe("a bucket reached as a function's role", () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(deletion)
   })
 
+  it("hides whether a file is there, as S3 does from a role that can't list files", async () => {
+    const missing = Object.assign(new Error('The key does not exist.'), { name: 'NoSuchKey' })
+    const client = { send: () => Promise.reject(missing) } as unknown as S3Client
+    const upload = new GetObjectCommand({ Bucket: MEDIA, Key: 'uploads/a/b/original' })
+    await expect(s3AsRole(client, 'api').send(upload)).rejects.toMatchObject({
+      name: 'AccessDenied',
+    })
+  })
+
   it('allows an action only under the prefix it was given for', async () => {
     const client = { send: () => Promise.resolve({}) } as unknown as S3Client
     const upload = new DeleteObjectCommand({ Bucket: MEDIA, Key: 'uploads/a/b/original' })

@@ -230,12 +230,12 @@ describe('local download links', () => {
     expect((await app.request(url)).status).toBe(403)
   })
 
-  it("answer 404 for a signed link to a file that isn't there", async () => {
+  it("answer 403 for a signed link to a file that isn't there, as S3 does", async () => {
     const world = await seedWorld(table)
     const { url } = await exported(world)
     // Another server, with its own exports, checks the same signature but has no file.
     const other = createLocalApp(table, { transfersUrl: TRANSFERS_URL, transferFiles: new Map() })
-    expect((await other.request(url)).status).toBe(404)
+    expect((await other.request(url)).status).toBe(403)
   })
 })
 

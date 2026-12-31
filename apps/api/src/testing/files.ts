@@ -27,17 +27,32 @@ const keyOf = (treeId: string, fileId: string) => ({
   SK: `FILE#${fileId}`,
 })
 
-/** Says the photo's file was checked, and is kept for a day unless a change uses it. */
+/**
+ * Says the photo's file was checked, and is kept for a day unless a change uses it. `total` is
+ * what it takes up with its smaller versions.
+ */
 export async function addFile(
   table: LocalTable,
   treeId: string,
-  { fileId, format, size }: Pick<Media, 'fileId' | 'format' | 'size'>,
+  {
+    fileId,
+    format,
+    size,
+    total = size,
+  }: Pick<Media, 'fileId' | 'format' | 'size'> & { total?: number },
   expiresIn = DAY_SECONDS,
 ): Promise<void> {
   await table.client.send(
     new PutCommand({
       TableName: table.tableName,
-      Item: { ...keyOf(treeId, fileId), fileId, format, size, ttl: nowSeconds() + expiresIn },
+      Item: {
+        ...keyOf(treeId, fileId),
+        fileId,
+        format,
+        size,
+        total,
+        ttl: nowSeconds() + expiresIn,
+      },
     }),
   )
 }

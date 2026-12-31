@@ -171,7 +171,7 @@ Done when owners and editors can add photos and PDFs to people, families and sou
 - [x] Photos and documents, ADR 0015 (#232)
 - [x] Photo and document records, and what links to them (#233)
 - [x] Permanent private storage for photos and documents (#234)
-- [ ] API to upload, check and view files (#235)
+- [x] API to upload, check and view files (#235)
 - [ ] Clearing, deleting, cloning and merging handle files (#236)
 - [ ] Prepare photos in the browser: remove location, make small versions (#237)
 - [ ] Photos and documents on the person page (#238)
