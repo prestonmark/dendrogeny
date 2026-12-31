@@ -1,5 +1,6 @@
-# Deploys every merge to main: dev straight away, then prod with the same build once the
-# owner approves it in the prod environment (ADR 0004).
+# Deploys every merge to main: dev once CI passes, then prod with the same build once the
+# owner approves it in the prod environment (ADR 0004). If CI fails because of an unreliable
+# test, "Re-run failed jobs" carries on from there.
 #
 # Logs of this public repository are public. Settings that would reveal the domain, site name
 # or AWS account are secrets, so GitHub hides them, and Terraform prints only its summary.
@@ -19,6 +20,16 @@ permissions:
   contents: read
 
 jobs:
+  ci:
+    name: CI
+    # A newer merge replaces a run still in CI, and deploys both changes. This also stops the
+    # older one from finishing CI later and deploying over it.
+    concurrency:
+      group: ci-main
+      cancel-in-progress: true
+    uses: ./.github/workflows/ci.yml
+
+  # Alongside CI, to save time.
   build:
     name: Build
     runs-on: ubuntu-latest
@@ -50,7 +61,7 @@ jobs:
 
   deploy-dev:
     name: Dev
-    needs: build
+    needs: [ci, build]
     # One deploy per environment at a time; a running deploy is never cancelled.
     concurrency:
       group: deploy-dev

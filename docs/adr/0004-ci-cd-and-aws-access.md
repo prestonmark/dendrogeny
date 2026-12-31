@@ -10,7 +10,7 @@ The repository is public. GitHub Actions needs to deploy to AWS without stored k
 ## Decision
 
 - **CI** on every pull request: family-data guard, formatting, lint, type check, tests, build, Terraform format and validate, and a gitleaks secret scan. No AWS credentials.
-- **Deploy** on merge to `main`: apply dev, run smoke tests, then wait for manual approval and apply prod with the same build artifacts.
+- **Deploy** on merge to `main`: apply dev, run smoke tests, then wait for manual approval and apply prod with the same build artifacts. Deploy first runs CI on the merged commit, and applies nothing unless every check passes, however it was started (added 2026-12-30).
 - **AWS access** through GitHub's OIDC provider. Each environment has a deploy role that only a job running in the matching GitHub environment of this repository can assume. The GitHub environments only allow the `main` branch, and prod requires approval.
 - **One AWS account** for dev and prod, separated by resource names (`<project>-<env>-*`), Terraform state prefixes and roles.
 - **Least privilege where AWS allows it:** deploy roles are limited to their environment's resource names for S3, DynamoDB, Lambda, logs, SSM, SNS and SQS. Any IAM role they create must carry the environment's permissions boundary, and they cannot remove or edit boundaries or change their own role. Event source mappings have generated IDs, so deploy roles manage only those that invoke their environment's own functions (ADR 0014).
