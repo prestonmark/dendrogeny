@@ -9,9 +9,12 @@ import { createDynamoMembershipRepository } from '../members/dynamodb.ts'
 import type { Tree } from '../trees/repository.ts'
 import { createDynamoTreeRepository } from '../trees/dynamodb.ts'
 import type { Caller, SignedInCaller } from './callers.ts'
+import { asRole, type TableRole } from './roles.ts'
 
 /** A table of its own in DynamoDB Local, for one test file. */
 export interface TestTable extends LocalTable {
+  /** The table as one function's role reaches it, refusing what the role doesn't allow (#230). */
+  asRole(role: TableRole): LocalTable
   drop(): Promise<void>
 }
 
@@ -30,9 +33,11 @@ export async function createTestTable({
   })
   const dynamo = localDynamoClient(config)
   await createTable(dynamo, tableName, { stream })
+  const client = DynamoDBDocumentClient.from(dynamo)
   return {
-    client: DynamoDBDocumentClient.from(dynamo),
+    client,
     tableName,
+    asRole: (role) => asRole({ client, tableName }, role),
     async drop() {
       try {
         await dropTable(dynamo, tableName)

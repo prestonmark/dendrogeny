@@ -28,6 +28,12 @@ const links = createDynamoLinkRepository(table)
 const members = createDynamoMembershipRepository(table)
 const history = createDynamoHistoryRepository(table)
 const distinct = createDynamoDistinctRepository(table)
+/** As the import function's role, which runs clones, reaches the table (#230). */
+const asFunction = {
+  records: createDynamoRecordRepository(table.asRole('import')),
+  clones: createDynamoCloneRepository(table.asRole('import')),
+  distinct: createDynamoDistinctRepository(table.asRole('import')),
+}
 
 const COPIED = { people: 40, families: 15, sources: 3, rawRecords: 2 }
 const NOTHING = { people: 0, families: 0, sources: 0, rawRecords: 0 }
@@ -136,10 +142,10 @@ async function startClone(world: TestWorld, startedAt = new Date()) {
 
 function run(
   request: { treeId: string; cloneId: string },
-  repository: RecordRepository = records,
+  repository: RecordRepository = asFunction.records,
   now?: () => Date,
 ) {
-  return runClone({ records: repository, clones, distinct, ...(now && { now }) }, request)
+  return runClone({ ...asFunction, records: repository, ...(now && { now }) }, request)
 }
 
 /** Runs `meanwhile` each time the job has read the source's people, before it reads the rest. */

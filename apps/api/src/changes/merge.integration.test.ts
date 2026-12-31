@@ -31,7 +31,7 @@ afterAll(() => table.drop())
 const app = createLocalApp(table)
 const records = createDynamoRecordRepository(table)
 const links = createDynamoLinkRepository(table)
-const history = createDynamoHistoryRepository(table)
+const history = createDynamoHistoryRepository(table.asRole('history'))
 const stream = await openLocalStream(table)
 
 type Content<T> = Omit<T, 'version'>

@@ -35,6 +35,11 @@ import { localTransferRoutes } from './transfers.ts'
 export interface LocalTable {
   client: DynamoDBDocumentClient
   tableName: string
+  /**
+   * The table as one function's role reaches it. Tests give this, so that what a role doesn't
+   * allow is refused as in AWS (testing/roles.ts); the local server's functions share a client.
+   */
+  asRole?: (role: 'api' | 'clear' | 'import') => LocalTable
 }
 
 /**
@@ -88,7 +93,7 @@ export const LOCAL_SITE: Site = { name: 'Dendrogeny (local)', url: 'http://local
 
 /** The same app as Lambda runs, but signing callers in with the test header. */
 export function createLocalApp(
-  { client, tableName }: LocalTable,
+  table: LocalTable,
   {
     transfersUrl = DEFAULT_TRANSFERS_URL,
     exportFiles = new Map(),
@@ -133,19 +138,34 @@ export function createLocalApp(
     },
     signDownload: (key, expiresInSeconds) => proposalSigner.signDownload(key, expiresInSeconds),
   }
+  const { client, tableName } = table.asRole?.('api') ?? table
   const records = createDynamoRecordRepository({ client, tableName })
   const imports = createDynamoImportRepository({ client, tableName })
   const clears = createDynamoClearRepository({ client, tableName })
   const clones = createDynamoCloneRepository({ client, tableName })
   const distinct = createDynamoDistinctRepository({ client, tableName })
+
+  // What the clear and import functions run, with what their own entry points build.
+  const clearTable = table.asRole?.('clear') ?? table
+  const clearing = {
+    records: createDynamoRecordRepository(clearTable),
+    clears: createDynamoClearRepository(clearTable),
+  }
+  const importTable = table.asRole?.('import') ?? table
+  const importing = {
+    records: createDynamoRecordRepository(importTable),
+    imports: createDynamoImportRepository(importTable),
+    clones: createDynamoCloneRepository(importTable),
+    distinct: createDynamoDistinctRepository(importTable),
+  }
   const cloneInRequest = async (request: CloneRequest) => {
-    await runClone({ records, clones, distinct }, request)
+    await runClone(importing, request)
   }
   const runInRequest = async (request: ClearRequest) => {
-    await runClear({ records, clears }, request)
+    await runClear(clearing, request)
   }
   const stepInRequest = async (request: ImportStepRequest) => {
-    await runImportStep({ records, imports, files: proposals }, request)
+    await runImportStep({ ...importing, files: proposals }, request)
   }
   const app = createApp({
     memberships: createDynamoMembershipRepository({ client, tableName }),
@@ -180,7 +200,7 @@ export function createLocalApp(
       exportFiles,
       proposals,
       proposalFiles,
-      importer: { records, imports },
+      importer: importing,
     }),
   )
   return app

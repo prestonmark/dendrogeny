@@ -28,6 +28,11 @@ afterEach(() => {
 const app = createLocalApp(table)
 const records = createDynamoRecordRepository(table)
 const imports = createDynamoImportRepository(table)
+/** As the import function's role reaches the table (#230). */
+const asFunction = {
+  records: createDynamoRecordRepository(table.asRole('import')),
+  imports: createDynamoImportRepository(table.asRole('import')),
+}
 const history = createDynamoHistoryRepository(table)
 
 /** The tree's history entries, newest first, as stored. */
@@ -63,9 +68,9 @@ async function uploaded(world: TestWorld, bytes: Uint8Array, files = createMemor
 function run(
   upload: Parameters<typeof runImport>[1],
   files: ReturnType<typeof createMemoryUploadStore>,
-  repository: RecordRepository = records,
+  repository: RecordRepository = asFunction.records,
 ) {
-  return runImport({ records: repository, imports, files }, upload)
+  return runImport({ ...asFunction, records: repository, files }, upload)
 }
 
 async function jobOf(world: TestWorld, importId: string) {

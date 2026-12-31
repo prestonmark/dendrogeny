@@ -316,7 +316,7 @@ describe('paging', () => {
 
 // One record's history, and the copies an entry gives (#196).
 
-const history = createDynamoHistoryRepository(table)
+const history = createDynamoHistoryRepository(table.asRole('history'))
 const stream = await openLocalStream(table)
 
 /** Gives the history function everything written since it last ran. */
