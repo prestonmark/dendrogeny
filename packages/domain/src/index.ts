@@ -307,3 +307,17 @@ export {
   type SourceRepository,
   type ValueDifference,
 } from './record-differences.ts'
+export {
+  MATCH_BANDS,
+  MATCH_THRESHOLDS,
+  MATCH_WEIGHTS,
+  findDuplicates,
+  matchFamilies,
+  matchPeople,
+  matchSources,
+  type MatchBand,
+  type MatchReason,
+  type MatchRecords,
+  type PersonMatch,
+  type RecordMatch,
+} from './duplicates.ts'

@@ -186,14 +186,17 @@ A request to remove someone's details covers the history too. `DELETE /api/trees
 
 A matcher in `packages/domain`, with no I/O, scores a pair of people and is shared by the duplicates page and merged imports.
 
-- **Names:** accents, case and punctuation are folded, as search does. Given names are compared whole, by initial, and through a short list of common nicknames. Surnames, including other names such as married ones, are compared exactly or by their Soundex code.
+- **Names:** accents, case and punctuation are folded, as search does. Given names are compared whole, by initial, and through a short list of common nicknames and other spellings. Surnames, including other names such as married ones, are compared exactly or by their Soundex code. "Jr." against "Sr." lowers the score. A name alone isn't enough to suggest a match.
 - **Dates:** birth, baptism, death and burial dates are compared by what they allow, so "about 1850", "between 1849 and 1851" and a bare year can agree.
 - **Places, sex and relatives:** places are compared after folding. Parents, partners and children who themselves match raise the score, and clearly different ones lower it.
 - **Not a match at all:**
   - a definite sex that differs;
-  - dates that can't both be true, such as exact birth dates more than two years apart;
+  - given names with nothing in common, which keeps twins apart but misses a misspelled name that isn't in the list;
+  - dates that can't both be true, such as exact birth dates more than two years apart, or one person's death before the other's birth;
+  - someone who looks as much like the other's parent, with no parent or partner in common: a father and son of the same name;
   - in one tree, a person and their own ancestor, descendant or partner.
-- **Candidates:** pairs are only compared when they share a surname code and a birth decade, or an adjacent one, or when either birth is unknown. That keeps two 10,000-person sets to a few seconds. People with no names are compared only by permanent ID.
+- **Candidates:** pairs are only compared when they share a surname code and a birth decade, or an adjacent one, or when either birth is unknown. That keeps two 10,000-person sets to a few seconds. People without a surname are compared with each other, and people with no names only by permanent ID.
+- **Permanent IDs:** the same one is always sure, except in one tree for a person and their own ancestor, descendant or partner, whose merge would be refused. Between a file and a tree, people matched by ID aren't compared with anyone else. Blank IDs, and an ID on more than ten records, are ignored: some programs write one ID on everything.
 - **Bands:**
 
   | Band     | When                                                                                                                          |
@@ -205,7 +208,8 @@ A matcher in `packages/domain`, with no I/O, scores a pair of people and is shar
   The weights and thresholds are one table in the code, tuned by #200's tests.
 
 - **Reasons:** each score comes with its reasons as codes, such as `same_birth_date` or `different_father`. The web app words them.
-- **Families** match when their partners match. **Sources** match on title, author and publication after folding.
+- **Families** match when their partners match. **Sources** match on title, author and publication after folding. A detail that only one of them gives keeps them apart, since nobody reviews source matches. The same permanent ID matches either.
+- **Speed:** two 10,000-person sets take about 0.3 seconds on a laptop, and one such tree against itself about 0.1. If everyone in the tree shared one surname and had no dates, it would take about 6.
 
 ### Merge rules (#201, #202)
 
