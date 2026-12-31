@@ -27,7 +27,7 @@ Each milestone ends with something working and is delivered as small pull reques
 
 - [x] Deploy a signed-in "hello" page through CloudFront, Cognito, API Gateway, Lambda and DynamoDB.
 - [x] Prove email code, passkey and Google sign-in for an invited user, and rejection of an uninvited one.
-- [x] Deploy workflow: merging to `main` deploys dev and runs smoke tests; prod waits for approval and gets the same build.
+- [x] Deploy workflow: merging to `main` runs CI, then deploys dev and runs smoke tests; prod waits for approval and gets the same build.
 - [x] Public home and privacy pages, so the Google consent screen can be published.
 
 ### 2. Family data core (done)
