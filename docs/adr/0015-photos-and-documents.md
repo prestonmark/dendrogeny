@@ -25,15 +25,17 @@ The owner agreed these points while planning (#232):
 
 ### Records and links (#233)
 
-- **A `media` record** is a fourth type beside people, families and sources. It has a UUID, a version, its file's ID, format, size in bytes, a photo's width and height, a title, a date (`dates.ts`), a place and notes. It goes through the changes endpoint, with the same versions, conflicts and history as the others.
+- **A `media` record** is a fourth type beside people, families and sources. It has a UUID, a version, its file's ID, format, size in bytes, a photo's width and height, and optionally a title, a date (`dates.ts`), a place and notes. It goes through the changes endpoint, with the same versions, conflicts and history as the others.
 - **Links are on the person, family or source**, as a list of media IDs, as citations are. The other way round, a list of people on each photo, would need every photo of a person changed when they're merged or deleted, which can be more than one request allows. This way:
   - deleting a person or undoing it touches no photos;
   - merging two people joins two lists in one record;
   - a person's history shows photos being added to them;
   - GEDCOM already works like this.
 - **Deleting media removes its links**, as deleting a source removes its citations.
-- **Limits:** 500 media on one record, and 50 records linked to one photo or document, so that deleting it fits in one transaction.
-- **A main photo** is on the person: the ID of a small square file, and of the photo it was cropped from. It's a file of its own, as a face cut from a group photo's small version would be blurred. It stays if the photo it came from is deleted.
+- **Limits:** 500 media on one record, and 50 records linked to one photo or document, so that deleting it fits in one transaction. Undoing that takes 51 changes, so a request may now hold 60 instead of 50.
+- **Only new links are checked.** A record's other links are still good: the version it's updated from had them, and deleting the media would have changed it. New links to media already in the tree are checked against the tree as read at one version, and the write is refused if the tree has changed since, as for a cascading delete (ADR 0009). That reads every record that can be linked, to count the links. Adding a photo and linking it in the same request reads nothing extra.
+- A count kept on each photo was considered. Deleting a person with hundreds of photos would then have to change each photo's count, which is more than one transaction holds.
+- **A main photo** (#240) is on the person: the ID of a small square file, and of the photo it was cropped from. It's a file of its own, as a face cut from a group photo's small version would be blurred. It stays if the photo it came from is deleted.
 - **`GET /media`** gives a compact list of the tree's media, each with what it's linked to, and carries the tree version as its ETag, as the graph does (ADR 0002). The web app sorts, narrows and searches it in the browser. The graph gains only each person's main photo.
 
 ### Where files are kept (#234)
@@ -47,7 +49,7 @@ A private S3 bucket, `<project>-<env>-media-<account ID>`, set up as the transfe
 | `trees/<treeId>/<fileId>/preview`, `small` | A photo to fill a screen, and one for a list | The same                               |
 
 - **Keys hold only IDs**, never a title or file name.
-- **Files never change.** Replacing a picture makes a new file with a new ID.
+- **Files never change.** A media record keeps its file for life, and a file belongs to one record. Another picture is another record.
 - **Old versions are kept for 35 days** after a file is deleted, then S3 removes them. That matches the table's point-in-time recovery, so a restored table's files can be restored too. Only someone with AWS access can reach them, as with the table's backups.
 - **A file item**, `FILE#<fileId>` in the tree's partition, says that a file was checked, its format and its size. It's what the API trusts, not what the browser says.
 
@@ -95,13 +97,13 @@ The file item decides how long a file lives, using the table's own expiry (`ttl`
 
 - **When a file item goes, for any reason, the history function deletes the files.** It already reads the table's stream, with retries and a failure queue (ADR 0014). So there's one place that deletes files, and none are left behind when a tree is cleared.
 - **DynamoDB can take a few days to delete an expired item.** One past its time is treated as gone.
-- **Undo is a normal change**, so it's refused if the file has gone, and the page says why. Restoring an older version of a person leaves out photos that no longer exist.
+- **Undo is a normal change**, so it's refused if the file has gone (`file_missing`), and the page says why. Restoring an older version of a person leaves out photos that no longer exist.
 - **After a clear, files go at once.** As now, a clear can't be undone in the app.
 
 ### Cloning and merging (#236)
 
 - **A clone copies** media records, file items and files, under the same IDs in the new tree. The two trees' files are separate, so clearing one leaves the other's alone. The copying is done inside S3, by the job that copies the records.
-- **Merging two people** keeps both lists without repeats, and the kept person's main photo, or the other's if they have none.
+- **Merging two people** keeps both lists without repeats, and the kept person's main photo, or the other's if they have none (#240).
 - **A merged import** adds no files, as a GEDCOM file holds none.
 
 ### GEDCOM (#244)

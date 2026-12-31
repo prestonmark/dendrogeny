@@ -342,5 +342,8 @@ export function copyLines(copy: HistoryCopy, lookup: NameLookup): string[] {
       return sourceDifferenceLines(
         sourceDifferences(copy.before as Source | undefined, copy.after as Source | undefined),
       )
+    // Photos and documents get their own lines with their pages (#243).
+    case 'media':
+      return []
   }
 }

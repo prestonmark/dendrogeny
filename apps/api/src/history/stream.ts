@@ -54,6 +54,7 @@ const PREFIXES: Record<string, RecordType> = {
   'PERSON#': 'person',
   'FAMILY#': 'family',
   'SOURCE#': 'source',
+  'MEDIA#': 'media',
 }
 
 const keysSchema = z.object({ PK: z.object({ S: z.string() }), SK: z.object({ S: z.string() }) })
@@ -91,7 +92,7 @@ function readImage(image: Record<string, unknown> | undefined): Image | undefine
 
 const copyOf = ({ version, data }: Image): StoredCopy => ({ version, data })
 
-/** The record a key names, when it is a tree's person, family or source. */
+/** The record a key names, when it is a tree's person, family, source or media. */
 function recordOf(keys: unknown): { treeId: string; type: RecordType; id: string } | undefined {
   const parsed = keysSchema.safeParse(keys)
   if (!parsed.success) return undefined

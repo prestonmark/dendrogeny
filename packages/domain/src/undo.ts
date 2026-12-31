@@ -1,6 +1,6 @@
 import { MAX_CHANGES, type Change, type ChangesRequest } from './changes.ts'
 import type { HistoryEntryDetail } from './history.ts'
-import type { Family, Person, RecordType, Source } from './records.ts'
+import type { Family, Media, Person, RecordType, Source } from './records.ts'
 
 /**
  * The changes that put things back from a tree's history (ADR 0014, #198). They go through the
@@ -8,7 +8,7 @@ import type { Family, Person, RecordType, Source } from './records.ts'
  * the web app and the tests build the same requests.
  */
 
-type AnyRecord = Person | Family | Source
+type AnyRecord = Person | Family | Source | Media
 
 /**
  * Why a change can't be undone: it changed no records, the history lacks some of its copies,

@@ -1,0 +1,61 @@
+import { randomUUID } from 'node:crypto'
+import type { Media } from '@dendrogeny/domain'
+import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb'
+import type { LocalTable } from '../local/app.ts'
+import type { Unversioned } from '../records/repository.ts'
+
+// Checked files, as `POST /files/:id/check` will leave them (ADR 0015, #235).
+
+const DAY_SECONDS = 24 * 60 * 60
+const nowSeconds = () => Math.floor(Date.now() / 1000)
+
+/** A made-up photo's record, whose file isn't in any tree until `addFile` puts it there. */
+export function newPhoto(details: Partial<Media> = {}): Unversioned<Media> {
+  return {
+    id: randomUUID(),
+    fileId: randomUUID(),
+    format: 'jpeg',
+    size: 1_000,
+    width: 20,
+    height: 10,
+    ...details,
+  }
+}
+
+const keyOf = (treeId: string, fileId: string) => ({
+  PK: `TREE#${treeId}`,
+  SK: `FILE#${fileId}`,
+})
+
+/** Says the photo's file was checked, and is kept for a day unless a change uses it. */
+export async function addFile(
+  table: LocalTable,
+  treeId: string,
+  { fileId, format, size }: Pick<Media, 'fileId' | 'format' | 'size'>,
+  expiresIn = DAY_SECONDS,
+): Promise<void> {
+  await table.client.send(
+    new PutCommand({
+      TableName: table.tableName,
+      Item: { ...keyOf(treeId, fileId), fileId, format, size, ttl: nowSeconds() + expiresIn },
+    }),
+  )
+}
+
+/** Whether the file is there, and in how many days it goes: undefined while it's in use. */
+export async function fileState(
+  table: LocalTable,
+  treeId: string,
+  fileId: string,
+): Promise<{ exists: boolean; days?: number }> {
+  const { Item } = await table.client.send(
+    new GetCommand({
+      TableName: table.tableName,
+      Key: keyOf(treeId, fileId),
+      ConsistentRead: true,
+    }),
+  )
+  if (!Item) return { exists: false }
+  if (Item.ttl === undefined) return { exists: true }
+  return { exists: true, days: Math.round((Number(Item.ttl) - nowSeconds()) / DAY_SECONDS) }
+}

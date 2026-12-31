@@ -277,6 +277,7 @@ const COLLECTIONS: Record<RecordType, string> = {
   person: 'people',
   family: 'families',
   source: 'sources',
+  media: 'media',
 }
 
 function treePath(treeId: string, rest: string) {

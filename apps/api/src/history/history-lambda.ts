@@ -11,7 +11,7 @@ const history = createDynamoHistoryRepository({ client, tableName })
 
 /**
  * Entry point for the history function (ADR 0014, #196): batches from the main table's
- * stream, filtered to people, families and sources. Reports the first record that failed, so
+ * stream, filtered to people, families, sources and media. Reports the first record that failed, so
  * Lambda retries the batch from there.
  */
 export function handler(event: unknown): Promise<StreamBatchResponse> {

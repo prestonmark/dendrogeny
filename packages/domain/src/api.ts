@@ -22,8 +22,10 @@ export const conflictSchema = z.object({
   /**
    * changed: its version is no longer the one given. deleted: it has gone. exists: a record to
    * create already exists. missing: a record the change links to doesn't exist in the tree.
+   * file_missing: a photo or document has no checked file it can use: it was never checked, has
+   * been deleted since, belongs to another, or isn't the format and size given (ADR 0015).
    */
-  reason: z.enum(['changed', 'deleted', 'exists', 'missing']),
+  reason: z.enum(['changed', 'deleted', 'exists', 'missing', 'file_missing']),
   /** The stored version, when there is a stored record. */
   currentVersion: z.number().int().min(1).optional(),
 })

@@ -3,6 +3,8 @@ import type {
   ClearCounts,
   Family,
   ImportPlan,
+  Media,
+  MediaFormat,
   Person,
   RawGedcom,
   RecordType,
@@ -11,7 +13,7 @@ import type {
 import type { RunningJobKind } from '../running-job.ts'
 
 /*
- * Storage for a tree's people, families and sources (ADR 0002, ADR 0009). Route handlers and
+ * Storage for a tree's people, families, sources and media (ADR 0002, ADR 0009, ADR 0015). Route handlers and
  * the import job see only this interface; AWS SDK code stays in the DynamoDB implementation.
  */
 
@@ -19,7 +21,11 @@ export interface RecordsByType {
   person: Person
   family: Family
   source: Source
+  media: Media
 }
+
+/** One record with its type. */
+export type TypedRecord = { [T in RecordType]: { type: T; record: RecordsByType[T] } }[RecordType]
 
 /** A record as written: the repository sets the version. */
 export type Unversioned<T> = Omit<T, 'version'>
@@ -44,9 +50,20 @@ export interface RecordKey {
   id: string
 }
 
+/**
+ * What a write does to a checked file (ADR 0015). Using one keeps it for good, and is refused
+ * unless the tree has the file, of the format and size given, and nothing uses it. Releasing one
+ * lets it go after 30 days, so the record can be put back until then.
+ */
+export type FileChange =
+  | { action: 'use'; mediaId: string; fileId: string; format: MediaFormat; size: number }
+  | { action: 'release'; mediaId: string; fileId: string }
+
 export interface WriteOptions {
   /** Records that must exist when the write commits, such as a family's partners. */
   requireExisting?: RecordKey[]
+  /** The files the writes start or stop using, each once. */
+  files?: FileChange[]
   /**
    * The tree version the caller read before working out the writes, as a cascading delete
    * does (ADR 0009). The write fails if anything has changed the tree since. Without it, a
@@ -97,7 +114,7 @@ export interface RecordRepository {
   list<T extends RecordType>(treeId: string, type: T): Promise<RecordsByType[T][]>
 
   /**
-   * Whether the tree has any person, family, source or record kept raw. Imports need an
+   * Whether the tree has any person, family, source, photo, document or record kept raw. Imports need an
    * empty tree.
    */
   hasRecords(treeId: string): Promise<boolean>
@@ -166,8 +183,8 @@ export interface RecordRepository {
   getTreeState(treeId: string): Promise<TreeState | undefined>
 
   /**
-   * For the clear function: deletes every person, family, source, record kept raw, import
-   * job and "not the same person" mark in the tree, keeping its META item, members and clear jobs. First removes the home
+   * For the clear function: deletes every person, family, source, media record, record kept raw,
+   * import job and "not the same person" mark in the tree, keeping its META item, members and clear jobs. First removes the home
    * person and every member's own person (ADR 0010). Not atomic, and leaves the
    * tree version and mark to the clear job. Throws DeadlineReachedError before a batch once
    * `stopAt` has come, so the job can fail before its function times out.
@@ -184,9 +201,9 @@ export interface Conflict extends RecordKey {
   /**
    * changed: the stored version differs from the one given. deleted: the record to update or
    * delete has gone. exists: a record to create already exists. missing: a required record
-   * doesn't exist.
+   * doesn't exist. file_missing: a media record to create has no checked file it can use.
    */
-  reason: 'changed' | 'deleted' | 'exists' | 'missing'
+  reason: 'changed' | 'deleted' | 'exists' | 'missing' | 'file_missing'
   /** The stored version, when there is a stored record. */
   currentVersion?: number
 }

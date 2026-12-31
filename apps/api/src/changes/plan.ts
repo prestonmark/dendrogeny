@@ -1,23 +1,38 @@
-import type {
-  Change,
-  Citation,
-  Family,
-  Person,
-  RecordType,
-  ValidationIssue,
+import {
+  MAX_LINKS_PER_MEDIA,
+  type Change,
+  type Citation,
+  type Family,
+  type Media,
+  type Person,
+  type RecordType,
+  type Source,
+  type ValidationIssue,
 } from '@dendrogeny/domain'
-import type { RecordKey, RecordWrite, Unversioned } from '../records/repository.ts'
+import type {
+  Conflict,
+  FileChange,
+  RecordKey,
+  RecordWrite,
+  TypedRecord,
+  Unversioned,
+} from '../records/repository.ts'
 
 /**
  * Turns a changes request into what storage writes (ADR 0009): the requested writes, the
- * records they link to that must exist, and the cascades that keep links whole when a person
- * or source is deleted. Pure, so it is tested without a database.
+ * records they link to that must exist, the files they start or stop using (ADR 0015), and the
+ * cascades that keep links whole when a person, source, photo or document is deleted. Pure, so
+ * it is tested without a database.
  */
 
 /** The stored records a plan reads; only the kinds `storedRecordsNeeded` asks for. */
 export interface StoredRecords {
   people: readonly Person[]
   families: readonly Family[]
+  sources: readonly Source[]
+  media: readonly Media[]
+  /** Those `recordsToRead` names, as far as they exist. */
+  current: readonly TypedRecord[]
 }
 
 export type Plan =
@@ -25,10 +40,14 @@ export type Plan =
       ok: true
       writes: RecordWrite[]
       requireExisting: RecordKey[]
-      /** The writes include cascades worked out from stored records, read at a tree version. */
-      cascades: boolean
+      files: FileChange[]
+      /** Worked out from every stored record of a kind, so only right at the tree version read. */
+      pinned: boolean
     }
-  | { ok: false; issues: ValidationIssue[] }
+  /** The request contradicts itself, or asks for what's never allowed. */
+  | { ok: false; issues: ValidationIssue[]; conflicts?: undefined }
+  /** The tree isn't as the request takes it to be. */
+  | { ok: false; conflicts: Conflict[]; issues?: undefined }
 
 type Path = (string | number)[]
 
@@ -44,14 +63,86 @@ function deletedIds(changes: readonly Change[], type: RecordType): Set<string> {
   )
 }
 
-/** Which stored records the cascades need: families for a person, everything for a source. */
-export function storedRecordsNeeded(changes: readonly Change[]): {
-  people: boolean
-  families: boolean
-} {
+/** The media a record is linked to. */
+const mediaOf = (record: { media?: string[] | undefined }): string[] => record.media ?? []
+
+/**
+ * The stored copies a plan compares the request with: media changed, for their files, and other
+ * records updated that list media, for which links are new.
+ */
+export function recordsToRead(changes: readonly Change[]): RecordKey[] {
+  return changes.flatMap((change): RecordKey[] => {
+    if (change.action === 'create') return []
+    if (change.type === 'media') {
+      return [{ type: 'media', id: change.action === 'delete' ? change.id : change.record.id }]
+    }
+    if (change.action === 'delete' || mediaOf(change.record).length === 0) return []
+    return [{ type: change.type, id: change.record.id }]
+  })
+}
+
+interface MediaLink {
+  mediaId: string
+  path: Path
+}
+
+/**
+ * The links to media that the request adds. Those a record already has aren't checked again:
+ * the version it's updated from had them, and deleting the media would have changed it.
+ */
+function newMediaLinks(
+  changes: readonly Change[],
+  current: ReadonlyMap<string, TypedRecord>,
+): MediaLink[] {
+  return changes.flatMap((change, index) => {
+    if (change.action === 'delete' || change.type === 'media') return []
+    const stored =
+      change.action === 'update'
+        ? current.get(keyText(change.type, change.record.id))?.record
+        : undefined
+    const had = new Set(stored && 'media' in stored ? stored.media : [])
+    return mediaOf(change.record).flatMap((mediaId, at) =>
+      had.has(mediaId) ? [] : [{ mediaId, path: ['changes', index, 'record', 'media', at] }],
+    )
+  })
+}
+
+const byKey = (records: readonly TypedRecord[]) =>
+  new Map(records.map((item) => [keyText(item.type, item.record.id), item]))
+
+function createdMedia(changes: readonly Change[]): Set<string> {
+  return new Set(
+    changes.flatMap((change) =>
+      change.action === 'create' && change.type === 'media' ? [change.record.id] : [],
+    ),
+  )
+}
+
+/** Whether the request links media already in the tree to something new. */
+function linksStoredMedia(changes: readonly Change[], links: readonly MediaLink[]): boolean {
+  const created = createdMedia(changes)
+  return links.some(({ mediaId }) => !created.has(mediaId))
+}
+
+/**
+ * Which kinds of stored record a plan needs all of: families to delete a person, and everything
+ * that can cite a source or be linked to media to delete one. A new link to media already in the
+ * tree needs the media, to see it's there, and all that can be linked, to count its links.
+ */
+export function storedRecordsNeeded(
+  changes: readonly Change[],
+  current: readonly TypedRecord[],
+): { people: boolean; families: boolean; sources: boolean; media: boolean } {
   const people = deletedIds(changes, 'person').size > 0
   const sources = deletedIds(changes, 'source').size > 0
-  return { people: sources, families: people || sources }
+  const media = deletedIds(changes, 'media').size > 0
+  const linking = linksStoredMedia(changes, newMediaLinks(changes, byKey(current)))
+  return {
+    people: sources || media || linking,
+    families: people || sources || media || linking,
+    sources: media || linking,
+    media: linking,
+  }
 }
 
 interface Cited {
@@ -98,6 +189,18 @@ function withoutCitations<T extends Unversioned<Person> | Unversioned<Family>>(
   return copy
 }
 
+/** The record without the given media, or undefined when it's linked to none of them. */
+function withoutMedia<T extends { media?: string[] | undefined }>(
+  record: T,
+  media: ReadonlySet<string>,
+): T | undefined {
+  if (!mediaOf(record).some((id) => media.has(id))) return undefined
+  const kept = mediaOf(record).filter((id) => !media.has(id))
+  const rest = { ...record }
+  delete rest.media
+  return kept.length > 0 ? { ...rest, media: kept } : rest
+}
+
 /** The family without the given people, or undefined when none of them is in it. */
 function withoutPeople(
   family: Unversioned<Family>,
@@ -130,6 +233,96 @@ function unversioned<T extends { version: number }>(record: T): Unversioned<T> {
   return content as Unversioned<T>
 }
 
+/** The records `recordsToRead` names that have gone, or aren't at the version the request says. */
+function staleRecords(
+  changes: readonly Change[],
+  current: ReadonlyMap<string, TypedRecord>,
+): Conflict[] {
+  const expected = new Map(
+    changes.flatMap((change) =>
+      change.action === 'create'
+        ? []
+        : [
+            [
+              keyText(change.type, change.action === 'delete' ? change.id : change.record.id),
+              change.version,
+            ] as const,
+          ],
+    ),
+  )
+  return recordsToRead(changes).flatMap((key): Conflict[] => {
+    const stored = current.get(keyText(key.type, key.id))?.record
+    if (!stored) return [{ ...key, reason: 'deleted' }]
+    if (stored.version === expected.get(keyText(key.type, key.id))) return []
+    return [{ ...key, reason: 'changed', currentVersion: stored.version }]
+  })
+}
+
+/** What a media record says of its file, which never changes. */
+const FILE_FIELDS = ['fileId', 'format', 'size', 'width', 'height'] as const
+
+/** The files the request starts and stops using, adding to `issues` what's wrong with them. */
+function fileChanges(
+  changes: readonly Change[],
+  current: ReadonlyMap<string, TypedRecord>,
+  issues: ValidationIssue[],
+): FileChange[] {
+  const files: FileChange[] = []
+  changes.forEach((change, index) => {
+    if (change.type !== 'media') return
+    const path: Path = ['changes', index, 'record']
+    if (change.action === 'create') {
+      const { id: mediaId, fileId, format, size } = change.record
+      if (files.some((file) => file.fileId === fileId)) {
+        issues.push({ path: [...path, 'fileId'], code: 'invalid_reference' })
+      }
+      files.push({ action: 'use', mediaId, fileId, format, size })
+      return
+    }
+    const id = change.action === 'delete' ? change.id : change.record.id
+    const stored = current.get(keyText('media', id))
+    if (stored?.type !== 'media') return
+    if (change.action === 'delete') {
+      files.push({ action: 'release', mediaId: id, fileId: stored.record.fileId })
+      return
+    }
+    for (const field of FILE_FIELDS) {
+      if (change.record[field] !== stored.record[field]) {
+        issues.push({ path: [...path, field], code: 'file_changed' })
+      }
+    }
+  })
+  return files
+}
+
+/** The new links that would leave a photo or document linked to too many records. */
+function linksOverLimit(
+  changes: readonly Change[],
+  links: readonly MediaLink[],
+  stored: StoredRecords,
+  requested: ReadonlySet<string>,
+): MediaLink[] {
+  const counts = new Map(links.map(({ mediaId }) => [mediaId, 0]))
+  const count = (record: { media?: string[] | undefined }) => {
+    for (const id of mediaOf(record)) {
+      const found = counts.get(id)
+      if (found !== undefined) counts.set(id, found + 1)
+    }
+  }
+  // As the tree will be: what the request changes or deletes counts only as it leaves it.
+  const left = (
+    type: RecordType,
+    records: readonly { id: string; media?: string[] | undefined }[],
+  ) => records.filter(({ id }) => !requested.has(keyText(type, id)))
+  left('person', stored.people).forEach(count)
+  left('family', stored.families).forEach(count)
+  left('source', stored.sources).forEach(count)
+  for (const change of changes) {
+    if (change.action !== 'delete' && change.type !== 'media') count(change.record)
+  }
+  return links.filter(({ mediaId }) => (counts.get(mediaId) ?? 0) > MAX_LINKS_PER_MEDIA)
+}
+
 export function planChanges(changes: readonly Change[], stored: StoredRecords): Plan {
   const requested = new Set(
     changes.map((change) =>
@@ -138,7 +331,15 @@ export function planChanges(changes: readonly Change[], stored: StoredRecords): 
   )
   const deletedPeople = deletedIds(changes, 'person')
   const deletedSources = deletedIds(changes, 'source')
+  const deletedMedia = deletedIds(changes, 'media')
+  const current = byKey(stored.current)
+
+  // First, as what follows compares the request with these copies.
+  const stale = staleRecords(changes, current)
+  if (stale.length > 0) return { ok: false, conflicts: stale }
+
   const issues: ValidationIssue[] = []
+  const files = fileChanges(changes, current, issues)
   const required = new Map<string, RecordKey>()
 
   /** A link from a requested record: to something deleted here, or to a record that must exist. */
@@ -153,7 +354,7 @@ export function planChanges(changes: readonly Change[], stored: StoredRecords): 
   }
 
   changes.forEach((change, index) => {
-    if (change.action === 'delete' || change.type === 'source') return
+    if (change.action === 'delete' || change.type === 'source' || change.type === 'media') return
     const path: Path = ['changes', index, 'record']
     if (change.type === 'family') {
       change.record.partners.forEach((id, at) => {
@@ -169,30 +370,62 @@ export function planChanges(changes: readonly Change[], stored: StoredRecords): 
       })
     }
   })
+
+  const links = newMediaLinks(changes, current)
+  for (const { mediaId, path } of links) {
+    if (deletedMedia.has(mediaId)) issues.push({ path, code: 'invalid_reference' })
+  }
   if (issues.length > 0) return { ok: false, issues }
+
+  const inTree = new Set(stored.media.map(({ id }) => id))
+  const missing = links.filter(
+    ({ mediaId }) => !inTree.has(mediaId) && !requested.has(keyText('media', mediaId)),
+  )
+  if (missing.length > 0) {
+    const ids = [...new Set(missing.map(({ mediaId }) => mediaId))]
+    return { ok: false, conflicts: ids.map((id) => ({ type: 'media', id, reason: 'missing' })) }
+  }
+  const over = linksOverLimit(changes, links, stored, requested)
+  if (over.length > 0) {
+    return { ok: false, issues: over.map(({ path }) => ({ path, code: 'too_many_links' })) }
+  }
 
   // Cascades: stored records the request doesn't name, changed to drop links to deleted ones.
   const cascaded: RecordWrite[] = []
-  if (deletedSources.size > 0) {
+  /** The record without what the request deletes, or undefined when it names none of it. */
+  const stripped = <T extends Unversioned<Person> | Unversioned<Family>>(record: T) => {
+    const uncited = withoutCitations(record, deletedSources)
+    return withoutMedia(uncited ?? record, deletedMedia) ?? uncited
+  }
+  if (deletedSources.size > 0 || deletedMedia.size > 0) {
     for (const person of stored.people) {
       if (requested.has(keyText('person', person.id))) continue
-      const record = withoutCitations(unversioned(person), deletedSources)
+      const record = stripped(unversioned(person))
       if (record)
         cascaded.push({ action: 'update', type: 'person', version: person.version, record })
     }
   }
-  if (deletedPeople.size > 0 || deletedSources.size > 0) {
+  if (deletedPeople.size > 0 || deletedSources.size > 0 || deletedMedia.size > 0) {
     for (const family of stored.families) {
       if (requested.has(keyText('family', family.id))) continue
       const original = unversioned(family)
       const withoutDeleted = withoutPeople(original, deletedPeople)
-      const record = withoutCitations(withoutDeleted ?? original, deletedSources) ?? withoutDeleted
+      const record = stripped(withoutDeleted ?? original) ?? withoutDeleted
       if (!record) continue
+      // Only losing its last person ends a family, not losing a photo or citation.
       cascaded.push(
-        record.partners.length === 0 && record.children.length === 0
+        withoutDeleted && record.partners.length === 0 && record.children.length === 0
           ? { action: 'delete', type: 'family', id: family.id, version: family.version }
           : { action: 'update', type: 'family', version: family.version, record },
       )
+    }
+  }
+  if (deletedMedia.size > 0) {
+    for (const source of stored.sources) {
+      if (requested.has(keyText('source', source.id))) continue
+      const record = withoutMedia(unversioned(source), deletedMedia)
+      if (record)
+        cascaded.push({ action: 'update', type: 'source', version: source.version, record })
     }
   }
 
@@ -200,6 +433,11 @@ export function planChanges(changes: readonly Change[], stored: StoredRecords): 
     ok: true,
     writes: [...changes, ...cascaded],
     requireExisting: [...required.values()],
-    cascades: deletedPeople.size > 0 || deletedSources.size > 0,
+    files,
+    pinned:
+      deletedPeople.size > 0 ||
+      deletedSources.size > 0 ||
+      deletedMedia.size > 0 ||
+      linksStoredMedia(changes, links),
   }
 }

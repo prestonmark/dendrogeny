@@ -3,6 +3,7 @@ import type { ValidationIssue } from './api.ts'
 import {
   RECORD_TYPES,
   familyContentSchema,
+  mediaContentSchema,
   personContentSchema,
   recordIdSchema,
   sourceContentSchema,
@@ -14,8 +15,11 @@ import {
  * version the editor started from.
  */
 
-/** The most changes one request may hold, before the server adds any cascades. */
-export const MAX_CHANGES = 50
+/**
+ * The most changes one request may hold, before the server adds any cascades. Undoing the
+ * deletion of a photo linked to 50 records takes 51.
+ */
+export const MAX_CHANGES = 60
 
 const versionSchema = z.number().int().min(1)
 
@@ -23,6 +27,7 @@ const contents = {
   person: personContentSchema,
   family: familyContentSchema,
   source: sourceContentSchema,
+  media: mediaContentSchema,
 }
 
 const createBase = {
@@ -38,6 +43,7 @@ const createChangeSchema = z.discriminatedUnion('type', [
   z.object({ ...createBase, type: z.literal('person'), record: contents.person }),
   z.object({ ...createBase, type: z.literal('family'), record: contents.family }),
   z.object({ ...createBase, type: z.literal('source'), record: contents.source }),
+  z.object({ ...createBase, type: z.literal('media'), record: contents.media }),
 ])
 
 const updateChangeSchema = z.discriminatedUnion('type', [
@@ -58,6 +64,12 @@ const updateChangeSchema = z.discriminatedUnion('type', [
     type: z.literal('source'),
     version: versionSchema,
     record: contents.source,
+  }),
+  z.object({
+    action: z.literal('update'),
+    type: z.literal('media'),
+    version: versionSchema,
+    record: contents.media,
   }),
 ])
 

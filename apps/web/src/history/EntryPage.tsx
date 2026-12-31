@@ -19,7 +19,7 @@ import { copyLines, type NameLookup } from './difference-words.ts'
 import { copiedPersonName, useNameLookup } from './record-lookup.ts'
 import { REMOVED, RemoveHistory } from './RemoveHistory.tsx'
 import { UndoChange } from './UndoChange.tsx'
-import { actorWords, entrySummary, formatWhen, summaryText } from './words.ts'
+import { RECORD_NOUNS, actorWords, entrySummary, formatWhen, summaryText } from './words.ts'
 
 const route = getRouteApi('/_app/trees/$treeId/history/$entryId')
 
@@ -156,6 +156,7 @@ const GONE_RECORD: Record<RecordType, string> = {
   person: 'A person no longer in the tree',
   family: 'A family no longer in the tree',
   source: 'A source no longer in the tree',
+  media: 'A photo or document no longer in the tree',
 }
 
 /** A record's heading: its name now, or as the copy had it, marked when deleted. */
@@ -192,6 +193,10 @@ function recordTitle(
     case 'source': {
       const title = record && 'title' in record ? record.title : lookup.source(copy.id)
       return { text: title === undefined ? GONE_RECORD.source : mark(title) }
+    }
+    case 'media': {
+      if (!record || !('fileId' in record)) return { text: GONE_RECORD.media }
+      return { text: mark(record.title ?? 'A photo or document') }
     }
   }
 }
@@ -278,7 +283,7 @@ function RecordChanges({
         <RemoveHistory
           type={copy.type}
           id={copy.id}
-          name={`this ${copy.type}`}
+          name={`this ${RECORD_NOUNS[copy.type]}`}
           label={`Remove this history: ${title.text}`}
           inTree={
             copy.type === 'family'

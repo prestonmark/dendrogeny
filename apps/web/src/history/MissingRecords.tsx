@@ -6,6 +6,7 @@ import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { LINK } from '../ui.tsx'
 import { copiedPersonName } from './record-lookup.ts'
+import { RECORD_NOUNS } from './words.ts'
 
 /**
  * Says which records a change needs that are no longer in the tree: each by its name in its
@@ -51,9 +52,9 @@ function MissingRecord({
 }) {
   const latest = history?.changes[0]
   const copy = latest?.after ?? latest?.before
-  let name = `a ${record.type} no longer in the tree`
+  let name = `a ${RECORD_NOUNS[record.type]} no longer in the tree`
   if (copy && 'names' in copy) name = copiedPersonName(copy.names)
-  if (copy && 'title' in copy) name = copy.title
+  if (copy && 'title' in copy) name = copy.title ?? name
   // A clear deletes without a change of its own, and a deletion whose copy an owner removed
   // can't be undone, so there may be nothing to link to.
   if (!latest?.before || latest.after) return name

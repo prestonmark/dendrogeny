@@ -210,6 +210,7 @@ describe('deleteAll', () => {
       'DISTINCT#',
       'FAMILY#',
       'IMPORT#',
+      'MEDIA#',
       'MEMBER#',
       'PERSON#',
       'RAW#',

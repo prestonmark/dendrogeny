@@ -169,7 +169,7 @@ Done when every member can download the tree, the app records who changed what a
 Done when owners and editors can add photos and PDFs to people, families and sources, every member can see them, and a person's main photo shows in the tree. The design is in ADR 0015.
 
 - [x] Photos and documents, ADR 0015 (#232)
-- [ ] Photo and document records, and what links to them (#233)
+- [x] Photo and document records, and what links to them (#233)
 - [ ] Permanent private storage for photos and documents (#234)
 - [ ] API to upload, check and view files (#235)
 - [ ] Clearing, deleting, cloning and merging handle files (#236)

@@ -50,6 +50,8 @@ Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use t
 | `GET /api/trees/:treeId/history`              | viewer                   | The tree's history, 50 entries a page (#195, ADR 0014)            |
 | `GET /api/trees/:treeId/history/:id`          | viewer                   | One history entry, with its copies (#195, #196, ADR 0014)         |
 | `GET /api/trees/:treeId/people/:id/history`   | viewer                   | One person's changes; families and sources alike (#196)           |
+| `GET /api/trees/:treeId/media`                | viewer                   | Photos and documents, and what each is linked to (#233, ADR 0015) |
+| `GET /api/trees/:treeId/media/:id`            | viewer                   | One photo's or document's full record (#233, ADR 0015)            |
 
 Roles are ordered: an owner can do everything an editor can, and an editor everything a viewer can. Any member may export, because members can already see everything. Member management (Milestone 5) and tree settings such as the home person (Milestone 4) will follow the same pattern.
 
@@ -115,11 +117,11 @@ All edits go through `POST /api/trees/:treeId/changes`. There are no per-record 
 }
 ```
 
-- **Types** are `person`, `family` and `source`. A request holds 1 to 50 changes, and names each record at most once.
+- **Types** are `person`, `family`, `source` and `media` (ADR 0015). A request holds 1 to 60 changes, and names each record at most once.
 - **The browser makes the UUID** for a new record, so a new family in the same request can name a new person.
 - **Updates replace the whole record**, as validated by its schema in `records.ts`. The record leaves out `version`; the change carries it. Forms load the full record first and send back the fields they don't show, including `gedcomId` and raw GEDCOM, unchanged.
 - **The server checks the result**, not just each record: every partner and child named by a family, and every source named by a citation, must exist in the tree after the change. Otherwise the answer is 400 `invalid_reference`.
-- **Deletes cascade on the server.** Deleting a person removes them from every family, and deletes a family left with no partners and no children. Deleting a source removes every citation to it. Deleting a family leaves its people.
+- **Deletes cascade on the server.** Deleting a person removes them from every family, and deletes a family left with no partners and no children. Deleting a source removes every citation to it. Deleting a photo or document removes every link to it (ADR 0015). Deleting a family leaves its people.
 - **One DynamoDB transaction** applies everything: the changes, the cascaded updates, a condition check on each referenced record not otherwise in it, the history entry recording who made the edit (#195, ADR 0014), and the tree version increase on `META`. Each update and delete is conditional on its version, and each create on the ID being new.
 - **Cascades are protected by the tree version.** A cascading delete reads the records that link to it, then makes its transaction conditional on the tree version it read, so a link added in the meantime can't be missed. If only that condition fails, the server reads again and retries, up to three times.
 - **While an import runs**, the `META` item records it, and the transaction's condition on `META` refuses edits with 409 `import_in_progress`.
@@ -190,7 +192,7 @@ The clear ran within the request at first, but one tree is one DynamoDB partitio
 | -------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
 | JSON request body          | 1 MB                                                                                             | 413 `request_too_large`                                               |
 | One stored record, as JSON | 300 KB, under DynamoDB's 400 KB                                                                  | 413 `record_too_large`, with the record's type and ID                 |
-| One `changes` request      | 50 changes; 100 transaction items and 4 MB once cascades, checks and the history entry are added | 400 `invalid_request`; 413 `change_too_large`                         |
+| One `changes` request      | 60 changes; 100 transaction items and 4 MB once cascades, checks and the history entry are added | 400 `invalid_request`; 413 `change_too_large`                         |
 | GEDCOM upload              | 20 MB                                                                                            | Refused by S3; the job fails with `file_too_large` if it gets through |
 | API function's run time    | 10 seconds, under API Gateway's 30, with 1024 MB                                                 | API Gateway's own timeout error                                       |
 

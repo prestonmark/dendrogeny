@@ -134,7 +134,15 @@ function relationParts(
   return other === undefined ? [] : [' as a partner of ', personPart(graph, other)]
 }
 
-const SOURCE_VERBS: Record<HistoryRecord['action'], string> = {
+/** What each type of record is called where its name isn't known. */
+export const RECORD_NOUNS: Record<HistoryRecord['type'], string> = {
+  person: 'person',
+  family: 'family',
+  source: 'source',
+  media: 'photo or document',
+}
+
+const VERBS: Record<HistoryRecord['action'], string> = {
   create: 'Added',
   update: 'Edited',
   delete: 'Deleted',
@@ -179,11 +187,19 @@ function editSummary(records: readonly HistoryRecord[], graph: TreeGraph): Summa
   const sources = records.filter((record) => record.type === 'source')
   const first = sources[0]
   if (first) {
-    const verb = SOURCE_VERBS[first.action]
+    const verb = VERBS[first.action]
     return [
       sources.length === 1
         ? `${verb} a source`
         : `${verb} ${count(sources.length, 'source', 'sources')}`,
+    ]
+  }
+  const media = records.filter((record) => record.type === 'media')
+  if (media[0]) {
+    return [
+      media.length === 1
+        ? `${VERBS[media[0].action]} a ${RECORD_NOUNS.media}`
+        : `${VERBS[media[0].action]} ${String(media.length)} photos or documents`,
     ]
   }
   return ['Changed the tree']
@@ -198,7 +214,7 @@ function putBackSummary(
   if (about.kind === 'restore') {
     return [
       'Restored an earlier version of ',
-      about.type === 'person' ? personPart(graph, about.id) : `a ${about.type}`,
+      about.type === 'person' ? personPart(graph, about.id) : `a ${RECORD_NOUNS[about.type]}`,
     ]
   }
   const people = records.filter((record) => record.type === 'person')
@@ -230,10 +246,18 @@ function putBackSummary(
       ? ['Undid a change to the family of ', ...peopleParts(graph, family.partners)]
       : ['Undid a change to a family']
   }
+  const sources = records.filter((record) => record.type === 'source')
+  if (sources.length === 0) {
+    return [
+      records.length === 1
+        ? `Undid a change to a ${RECORD_NOUNS.media}`
+        : `Undid a change to ${String(records.length)} photos or documents`,
+    ]
+  }
   return [
-    records.length === 1
+    sources.length === 1
       ? 'Undid a change to a source'
-      : `Undid a change to ${count(records.length, 'source', 'sources')}`,
+      : `Undid a change to ${count(sources.length, 'source', 'sources')}`,
   ]
 }
 
@@ -291,7 +315,7 @@ export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart
         'Removed the history of ',
         entry.record.type === 'person'
           ? personPart(graph, entry.record.id)
-          : `a ${entry.record.type}`,
+          : `a ${RECORD_NOUNS[entry.record.type]}`,
       ]
   }
 }
