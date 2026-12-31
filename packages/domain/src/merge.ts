@@ -14,6 +14,7 @@ import type {
   PersonEvent,
   Place,
   RawGedcom,
+  Source,
 } from './records.ts'
 import { isDescendant } from './relative-links.ts'
 
@@ -141,7 +142,7 @@ function isSameName(a: Name, b: Name): boolean {
 // --- Joining ---
 
 /** A value as text that's the same whatever order its fields are in. */
-function valueKey(value: unknown): string {
+export function valueKey(value: unknown): string {
   return JSON.stringify(value, (_, part: unknown) =>
     typeof part === 'object' && part !== null && !Array.isArray(part)
       ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
@@ -273,6 +274,16 @@ function mergeEvents(kept: Person, merged: Person, choices: MergeChoices): Perso
  * downloaded before the merge still matches either record.
  */
 export function mergePeople(kept: Person, merged: Person, choices: MergeChoices = {}): Person {
+  const formerId = {
+    tag: '_UID',
+    value: merged.id.replaceAll('-', '').toUpperCase(),
+    children: [],
+  }
+  return joinPeople(kept, { ...merged, raw: [...(merged.raw ?? []), formerId] }, choices)
+}
+
+/** The kept person with what the other adds, without the other's ID. */
+export function joinPeople(kept: Person, merged: Person, choices: MergeChoices = {}): Person {
   const takesSex = merged.sex !== 'unknown' && (kept.sex === 'unknown' || choices.sex === 'merged')
   const events = mergeEvents(kept, merged, choices)
   const attributes = joinLists(
@@ -281,18 +292,27 @@ export function mergePeople(kept: Person, merged: Person, choices: MergeChoices 
     isSameAttribute,
     joinEvents,
   )
-  const formerId = {
-    tag: '_UID',
-    value: merged.id.replaceAll('-', '').toUpperCase(),
-    children: [],
-  }
   return {
     ...kept,
     sex: takesSex ? merged.sex : kept.sex,
     names: joinLists(kept.names, merged.names, isSameName, joinNames),
     ...(events.length > 0 && { events }),
     ...(attributes.length > 0 && { attributes }),
-    ...annotationsOf(kept, { ...merged, raw: [...(merged.raw ?? []), formerId] }),
+    ...annotationsOf(kept, merged),
+  }
+}
+
+// --- Sources ---
+
+/** One source from two: the first with what it lacks filled in from the second. */
+export function mergeSources(kept: Source, merged: Source): Source {
+  const { gedcomId } = kept
+  return {
+    ...merged,
+    ...kept,
+    ...annotationsOf(kept, merged),
+    // Its GEDCOM ID belongs to the file it came from.
+    gedcomId,
   }
 }
 

@@ -34,6 +34,7 @@ function fakeRecords(
     hasRecords: unused,
     write: unused,
     putMany: unused,
+    applyImport: unused,
     deleteMany: unused,
     putRawRecords: unused,
     listRawRecords: unused,

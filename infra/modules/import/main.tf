@@ -3,7 +3,9 @@
 # own role carries the environment's permissions boundary.
 #
 # It also runs clones (ADR 0014): the API invokes it asynchronously with a clone's tree and job
-# IDs, and it copies one tree's records into another.
+# IDs, and it copies one tree's records into another. And it merges a file into a tree with data
+# (ADR 0014): it matches the upload with the tree, and the API invokes it again to apply the
+# matches the owner accepted, or to match once more.
 
 data "aws_caller_identity" "current" {}
 
@@ -11,7 +13,7 @@ module "function" {
   source = "../function"
 
   name                     = "${var.name_prefix}-import"
-  description              = "Imports uploaded GEDCOM files into empty trees, and clones trees"
+  description              = "Imports uploaded GEDCOM files into trees, and clones trees"
   source_dir               = "${var.lambda_dist_dir}/import"
   permissions_boundary_arn = var.permissions_boundary_arn
   log_retention_days       = var.log_retention_days
@@ -49,11 +51,19 @@ resource "aws_iam_role_policy" "table" {
   policy = data.aws_iam_policy_document.table.json
 }
 
-# Reads each upload and deletes it when done; nothing outside imports/.
+# Reads each upload and deletes it when done. A merged import also keeps the file and what it
+# proposes under proposals/ until its owner has reviewed it. Nothing in exports/.
 data "aws_iam_policy_document" "uploads" {
   statement {
+    sid       = "ReadUploads"
     actions   = ["s3:GetObject", "s3:DeleteObject"]
     resources = ["${var.transfers_bucket_arn}/imports/*"]
+  }
+
+  statement {
+    sid       = "KeepProposals"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${var.transfers_bucket_arn}/proposals/*"]
   }
 }
 

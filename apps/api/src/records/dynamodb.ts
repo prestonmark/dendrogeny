@@ -123,10 +123,14 @@ export const DISTINCT_PREFIX = 'DISTINCT#'
  * 1,000 writes a second, and one batch at a time comes close; more would only be throttled.
  */
 const CLEAR_CONCURRENCY = 2
+/** Updates of a merged import sent at once, one record each, for the same reason. */
+const UPDATE_CONCURRENCY = 10
+const COLLECTIONS = { person: 'people', family: 'families', source: 'sources' } as const
 /** Enough digits for any file's records kept raw, so they sort in file order. */
 const RAW_DIGITS = 7
 
 type Item = Record<string, unknown>
+type NewRecord = Parameters<RecordRepository['putMany']>[1][number]
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number]
 
 /** The longest pause before try `attempt + 1`: doubling from 100 ms, up to a second. */
@@ -152,12 +156,12 @@ function keyText({ type, id }: RecordKey): string {
   return `${type}#${id}`
 }
 
-/** Validates a record at the version it will be stored with, and serialises it. */
 /** The version a create or update gives its record: a record made again goes on from its last. */
 function versionAfter(write: Exclude<RecordWrite, { action: 'delete' }>): number {
   return (write.action === 'create' ? (write.deletedVersion ?? 0) : write.version) + 1
 }
 
+/** Validates a record at the version it will be stored with, and serialises it. */
 function encode(type: RecordType, record: { id: string }, version: number) {
   const key = { type, id: record.id }
   const parsed = SCHEMAS[type].safeParse({ ...record, version })
@@ -557,18 +561,88 @@ export function createDynamoRecordRepository({
     for (let start = 0; start < requests.length; start += BATCH_WRITE_LIMIT) {
       batches.push(requests.slice(start, start + BATCH_WRITE_LIMIT))
     }
+    await inParallel(batches, concurrency, stopAt, writeBatch)
+  }
+
+  /** Does something with each item, a few at once, until the stop time if there is one. */
+  async function inParallel<T>(
+    items: readonly T[],
+    concurrency: number,
+    stopAt: Date | undefined,
+    act: (item: T) => Promise<void>,
+  ): Promise<void> {
     let next = 0
     const worker = async () => {
-      while (next < batches.length) {
+      while (next < items.length) {
         if (stopAt && now().getTime() >= stopAt.getTime()) {
           throw new DeadlineReachedError('Stopped at the stop time')
         }
-        const batch = batches[next]
+        const item = items[next] as T
         next += 1
-        if (batch) await writeBatch(batch)
+        await act(item)
       }
     }
-    await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, worker))
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker))
+  }
+
+  /** Batch writes storing new records at version 1. */
+  function newRecordPuts(treeId: string, records: readonly NewRecord[]): Item[] {
+    const timestamp = now().toISOString()
+    return records.map(({ type, record }) => {
+      const encoded = encode(type, record, 1)
+      return {
+        PutRequest: {
+          Item: {
+            ...recordKey(treeId, encoded.key),
+            type,
+            id: record.id,
+            version: 1,
+            data: encoded.data,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          },
+        },
+      }
+    })
+  }
+
+  /** Batch writes storing records kept raw, numbered from `from` in order. */
+  function newRawPuts(treeId: string, raw: readonly RawGedcom[], from = 0): Item[] {
+    const timestamp = now().toISOString()
+    return raw.map((record, index) => {
+      // Validated like raw GEDCOM inside records, and kept as JSON for the same reasons.
+      const data = JSON.stringify(rawGedcomSchema.parse(record))
+      const bytes = Buffer.byteLength(data, 'utf8')
+      if (bytes > MAX_RECORD_BYTES) throw new RawRecordTooLargeError(index, bytes)
+      const sk = `${RAW_PREFIX}${String(from + index).padStart(RAW_DIGITS, '0')}`
+      return {
+        PutRequest: { Item: { PK: treeKey(treeId), SK: sk, data, createdAt: timestamp } },
+      }
+    })
+  }
+
+  /** An update from the version the record has, marked with the merged import's entry. */
+  function importUpdate(
+    treeId: string,
+    type: RecordType,
+    record: { id: string; version: number },
+    entryId: string,
+  ): UpdateCommand {
+    const encoded = encode(type, record, record.version + 1)
+    return new UpdateCommand({
+      TableName: tableName,
+      Key: recordKey(treeId, encoded.key),
+      UpdateExpression: 'SET #data = :data, #version = :next, updatedAt = :now, changeId = :change',
+      ConditionExpression: '#version = :expected',
+      ExpressionAttributeNames: { '#data': 'data', '#version': 'version' },
+      ExpressionAttributeValues: {
+        ':data': encoded.data,
+        ':next': record.version + 1,
+        ':expected': record.version,
+        ':now': now().toISOString(),
+        ':change': entryId,
+      },
+    })
   }
 
   /** Removes the home person and every member's own person (ADR 0010). */
@@ -765,24 +839,31 @@ export function createDynamoRecordRepository({
     },
 
     async putMany(treeId, records, options) {
-      const timestamp = now().toISOString()
-      const requests = records.map(({ type, record }) => {
-        const encoded = encode(type, record, 1)
+      await batchWrite(newRecordPuts(treeId, records), options)
+    },
+
+    async applyImport(treeId, { creates, updates, raw }, { entryId, stopAt }) {
+      const steps = (['source', 'person', 'family'] as const).map((type) => {
+        const kind = COLLECTIONS[type]
         return {
-          PutRequest: {
-            Item: {
-              ...recordKey(treeId, encoded.key),
-              type,
-              id: record.id,
-              version: 1,
-              data: encoded.data,
-              createdAt: timestamp,
-              updatedAt: timestamp,
-            },
-          },
+          puts: newRecordPuts(
+            treeId,
+            creates[kind].map((record) => ({ type, record }) as NewRecord),
+          ),
+          updates: updates[kind].map((record) => importUpdate(treeId, type, record, entryId)),
         }
       })
-      await batchWrite(requests, options)
+      const last = (await keysUnder(treeId, RAW_PREFIX)).at(-1)
+      const from = last ? Number(String(last.SK).slice(RAW_PREFIX.length)) + 1 : 0
+      const rawPuts = newRawPuts(treeId, raw, from)
+
+      for (const step of steps) {
+        await batchWrite(step.puts, { stopAt })
+        await inParallel(step.updates, UPDATE_CONCURRENCY, stopAt, async (update) => {
+          await client.send(update)
+        })
+      }
+      await batchWrite(rawPuts, { stopAt })
     },
 
     async deleteMany(treeId, keys) {
@@ -790,18 +871,7 @@ export function createDynamoRecordRepository({
     },
 
     async putRawRecords(treeId, raw, options) {
-      const timestamp = now().toISOString()
-      const requests = raw.map((record, index) => {
-        // Validated like raw GEDCOM inside records, and kept as JSON for the same reasons.
-        const data = JSON.stringify(rawGedcomSchema.parse(record))
-        const bytes = Buffer.byteLength(data, 'utf8')
-        if (bytes > MAX_RECORD_BYTES) throw new RawRecordTooLargeError(index, bytes)
-        const sk = `${RAW_PREFIX}${String(index).padStart(RAW_DIGITS, '0')}`
-        return {
-          PutRequest: { Item: { PK: treeKey(treeId), SK: sk, data, createdAt: timestamp } },
-        }
-      })
-      await batchWrite(requests, options)
+      await batchWrite(newRawPuts(treeId, raw), options)
     },
 
     async listRawRecords(treeId) {

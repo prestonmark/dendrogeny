@@ -159,7 +159,7 @@ Done when every member can download the tree, the app records who changed what a
 - [x] Clone this tree in the web app (#219)
 - [x] Find likely duplicate people (#200)
 - [x] Merge two people, and a Possible duplicates page (#201)
-- [ ] Import into a tree with data: matching and merging (#202)
+- [x] Import into a tree with data: matching and merging (#202)
 - [ ] Review a merged import before applying it (#203)
 
 **Likely next:**

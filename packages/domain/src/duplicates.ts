@@ -138,7 +138,7 @@ interface Identified {
 }
 
 /** The record's own ID and any other program's kept raw (#194), as 32 hex digits. */
-function permanentIds({ id, raw = [] }: Identified): string[] {
+export function permanentIds({ id, raw = [] }: Identified): string[] {
   const kept = raw.flatMap(({ tag, value }) => {
     if ((tag !== '_UID' && tag !== 'UID') || value === undefined) return []
     const hex = value.toLowerCase().replace(/[\s{}-]/g, '')

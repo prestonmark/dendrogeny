@@ -1,5 +1,6 @@
 import type { CloneFailure, Family, Person, RawGedcom, Source } from '@dendrogeny/domain'
 import type { DistinctPair, DistinctRepository } from '../duplicates/repository.ts'
+import { TreeChangedError, readUnchanged } from '../records/read-unchanged.ts'
 import { DeadlineReachedError, type RecordRepository } from '../records/repository.ts'
 import type { CloneRequest } from './event.ts'
 import type { CloneRepository } from './repository.ts'
@@ -17,9 +18,6 @@ export interface CloneDependencies {
 /** done or failed: this run moved the job on. skipped: there was nothing for it to do. */
 export type CloneOutcome = 'done' | 'failed' | 'skipped'
 
-/** Tries at reading a source that keeps changing. */
-const MAX_READ_ATTEMPTS = 3
-
 /** Everything a clone copies, as the source was at one version. */
 interface TreeCopy {
   people: Person[]
@@ -30,41 +28,27 @@ interface TreeCopy {
   homePersonId: string | undefined
 }
 
-/** The source changed through every try at reading it, or has gone. */
-class SourceChangedError extends Error {
-  override name = 'SourceChangedError'
-}
-
-/**
- * Reads the source without holding it: its state, every record, then its state again. The copy
- * is good only if the version stayed the same and no job held the tree at either end, as imports
- * and clears change records without moving the version until they finish.
- */
+/** Reads the source without holding it, as it was at one version. */
 async function readSource(
   records: RecordRepository,
   marks: DistinctRepository,
   treeId: string,
 ): Promise<TreeCopy> {
-  for (let attempt = 1; attempt <= MAX_READ_ATTEMPTS; attempt += 1) {
-    const before = await records.getTreeState(treeId)
-    if (!before || before.busy) break
-    const [people, families, sources, raw, distinct] = await Promise.all([
+  const { state, data } = await readUnchanged(records, treeId, () =>
+    Promise.all([
       records.list(treeId, 'person'),
       records.list(treeId, 'family'),
       records.list(treeId, 'source'),
       records.listRawRecords(treeId),
       marks.list(treeId),
-    ])
-    const after = await records.getTreeState(treeId)
-    if (after && !after.busy && after.version === before.version) {
-      return { people, families, sources, raw, distinct, homePersonId: after.homePersonId }
-    }
-  }
-  throw new SourceChangedError('The source changed while it was read')
+    ]),
+  )
+  const [people, families, sources, raw, distinct] = data
+  return { people, families, sources, raw, distinct, homePersonId: state.homePersonId }
 }
 
 function failureOf(error: unknown): CloneFailure {
-  if (error instanceof SourceChangedError) return 'source_changed'
+  if (error instanceof TreeChangedError) return 'source_changed'
   if (error instanceof DeadlineReachedError) return 'timed_out'
   return 'internal_error'
 }

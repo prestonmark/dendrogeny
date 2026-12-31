@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyImportRequestSchema,
   importJobSchema,
   importReportSchema,
   MAX_IMPORT_BYTES,
@@ -9,6 +10,7 @@ import {
 } from './imports.ts'
 
 const ID = '00000000-0000-4000-8000-000000000001'
+const OTHER_ID = '00000000-0000-4000-8000-000000000002'
 const CREATED = '2026-12-26T10:00:00.000Z'
 const STARTED = '2026-12-26T10:01:00.000Z'
 const FINISHED = '2026-12-26T10:02:00.000Z'
@@ -96,6 +98,24 @@ describe('importJobSchema', () => {
   it.each([
     ['waiting for its upload', { state: 'waiting', uploadExpiresAt: FINISHED }],
     ['running', { state: 'running', startedAt: STARTED }],
+    ['being matched (#202)', { state: 'matching', startedAt: STARTED }],
+    [
+      'waiting for review (#202)',
+      {
+        state: 'review',
+        matchedAt: STARTED,
+        expiresAt: FINISHED,
+        treeVersion: 4,
+        counts: {
+          people: { sure: 3, likely: 2, possible: 1, new: 5 },
+          differing: 1,
+          families: 4,
+          sources: { matched: 1, new: 0 },
+        },
+        proposal: { url: 'https://example.com/proposal', expiresAt: FINISHED },
+      },
+    ],
+    ['being applied (#202)', { state: 'applying', startedAt: STARTED }],
     ['done, with its report', { state: 'done', startedAt: STARTED, finishedAt: FINISHED, report }],
     [
       'failed while running',
@@ -119,6 +139,9 @@ describe('importJobSchema', () => {
     'not_uploaded',
     'timed_out',
     'internal_error',
+    'tree_changed',
+    'expired',
+    'replaced',
   ])('accepts the failure code %s', (failure) => {
     const job = { id: ID, createdAt: CREATED, state: 'failed', finishedAt: FINISHED, failure }
     expect(importJobSchema.safeParse(job).success).toBe(true)
@@ -147,5 +170,32 @@ describe('importJobSchema', () => {
       finishedAt: FINISHED,
     }
     expect(issueOf(importJobSchema.safeParse(job))).toEqual([['report']])
+  })
+})
+
+describe('applyImportRequestSchema (#202)', () => {
+  const pair = { file: ID, person: ID }
+
+  it('takes the tree version reviewed, and the matches accepted', () => {
+    const request = { treeVersion: 3, accept: [pair] }
+    expect(applyImportRequestSchema.parse(request)).toEqual(request)
+    expect(applyImportRequestSchema.safeParse({ treeVersion: 3, accept: [] }).success).toBe(true)
+  })
+
+  it.each([
+    ['no version', { accept: [] }],
+    ['no matches', { treeVersion: 3 }],
+    ['an ID that is not one', { treeVersion: 3, accept: [{ ...pair, file: 'I1' }] }],
+    [
+      "one of the file's people matched twice",
+      { treeVersion: 3, accept: [pair, { ...pair, person: OTHER_ID }] },
+    ],
+    [
+      "two of the file's people matched to one in the tree",
+      { treeVersion: 3, accept: [pair, { ...pair, file: OTHER_ID }] },
+    ],
+    ['anything else', { treeVersion: 3, accept: [], name: 'family.ged' }],
+  ])('refuses %s', (_, request) => {
+    expect(applyImportRequestSchema.safeParse(request).success).toBe(false)
   })
 })

@@ -573,3 +573,42 @@ describe('removing the history', () => {
     }
   })
 })
+
+describe('a change made by a merged import (#202)', () => {
+  const counts = { people: 0, families: 0, sources: 0 }
+  const imported: RecordChange = {
+    entry: {
+      entryId: entryId(3),
+      at: AT_2,
+      kind: 'import',
+      importId: '99999999-9999-4999-8999-999999999991',
+      outcome: 'done',
+      counts,
+      changed: { ...counts, people: 1 },
+      by: { kind: 'member', name: 'Fern L.' },
+    },
+    before: ivy({ version: 1 }),
+    after: ivy({ events: [{ type: 'birth', date: date('3 JUN 1850') }] }),
+  }
+
+  it('says so, with what it changed', async () => {
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [imported, ADDED] }]))
+    const [first] = await listed()
+    if (!first) throw new Error('expected a change')
+    expect(within(first).getByText('Fern L.')).toBeDefined()
+    expect(first.textContent).toContain('Merged a file into the tree')
+    expect(
+      within(within(first).getByRole('list'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Changed Birth: date from 1850 to 3 June 1850'])
+  })
+
+  it("doesn't wait for a change to be saved once an owner has removed its copies", async () => {
+    const { entry } = imported
+    renderApp(pageOf(PARENT_A), historyApi([{ changes: [{ entry, removed: true }] }]))
+    const [first] = await listed()
+    expect(first?.textContent).toContain('Merged a file into the tree')
+    expect(screen.queryByText(/still being saved/)).toBeNull()
+  })
+})

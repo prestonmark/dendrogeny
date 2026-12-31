@@ -16,6 +16,8 @@ import { createDynamoDistinctRepository } from './duplicates/dynamodb.ts'
 import { createSesMailer } from './email/ses.ts'
 import { createS3ExportStore } from './exports/files.ts'
 import { createDynamoImportRepository } from './imports/dynamodb.ts'
+import { createS3ImportFileStore } from './imports/files.ts'
+import { createLambdaImportStarter } from './imports/starter.ts'
 import { createS3UploadSigner } from './imports/uploads.ts'
 import { createDynamoLinkRepository } from './links/dynamodb.ts'
 import { createDynamoMembershipRepository } from './members/dynamodb.ts'
@@ -65,6 +67,8 @@ const app = createApp({
   trees: createDynamoTreeRepository({ client, tableName }),
   imports: createDynamoImportRepository({ client, tableName }),
   uploads: createS3UploadSigner({ client: s3, bucket: transfersBucket }),
+  proposals: createS3ImportFileStore({ client: s3, bucket: transfersBucket }),
+  importStarter: createLambdaImportStarter({ client: lambda, functionName: importFunctionName }),
   exportStore: createS3ExportStore({ client: s3, bucket: transfersBucket }),
   clears: createDynamoClearRepository({ client, tableName }),
   clearStarter: createLambdaClearStarter({

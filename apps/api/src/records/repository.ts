@@ -2,6 +2,7 @@ import type {
   ChangeAbout,
   ClearCounts,
   Family,
+  ImportPlan,
   Person,
   RawGedcom,
   RecordType,
@@ -122,6 +123,20 @@ export interface RecordRepository {
       [T in RecordType]: { type: T; record: Unversioned<RecordsByType[T]> }
     }[RecordType][],
     options?: { stopAt?: Date },
+  ): Promise<void>
+
+  /**
+   * For merged imports (#202), whose job holds the tree: adds the new records, updates the
+   * tree's own from the versions the plan was made from, and adds records kept raw after those
+   * there. Updates carry the import's history entry, so copies are kept of what they change.
+   * People and sources go before the families and people that name them. Every record is checked
+   * before the first is written, but writing isn't atomic, and doesn't change the tree version.
+   * Throws DeadlineReachedError once `stopAt` has come.
+   */
+  applyImport(
+    treeId: string,
+    plan: Pick<ImportPlan, 'creates' | 'updates' | 'raw'>,
+    options: { entryId: string; stopAt: Date },
   ): Promise<void>
 
   /** For import clean-up: deletes in batches. Not atomic. */

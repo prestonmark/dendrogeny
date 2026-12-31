@@ -83,6 +83,9 @@ export type HistoryCounts = z.infer<typeof historyCountsSchema>
 /** How a background job that ran ended. */
 export const HISTORY_OUTCOMES = ['done', 'failed'] as const
 
+/** An import's outcome. A merged import's entry is there from its start (#202). */
+export const IMPORT_OUTCOMES = ['started', ...HISTORY_OUTCOMES] as const
+
 /** An edit through the changes endpoint, with every record it wrote. */
 export const historyEditEntrySchema = z.object({
   ...entryBase,
@@ -95,6 +98,24 @@ export const historyEditEntrySchema = z.object({
 })
 
 export type HistoryEditEntry = z.infer<typeof historyEditEntrySchema>
+
+/**
+ * An import that ran, by whoever started it. A merged import has `changed` once it's done, and
+ * the copies of the records it changed name its entry (#202).
+ */
+export const historyImportEntrySchema = z.object({
+  ...entryBase,
+  kind: z.literal('import'),
+  importId: recordIdSchema,
+  outcome: z.enum(IMPORT_OUTCOMES),
+  /** What it added. */
+  counts: historyCountsSchema.optional(),
+  /** What a merged import changed of the tree's own. */
+  changed: historyCountsSchema.optional(),
+  failure: z.enum(IMPORT_FAILURES).optional(),
+})
+
+export type HistoryImportEntry = z.infer<typeof historyImportEntrySchema>
 
 const entryOptions = [
   historyEditEntrySchema,
@@ -117,15 +138,7 @@ const entryOptions = [
   z.object({ ...entryBase, kind: z.literal('member_removed'), member: historyMemberSchema }),
   /** The member who left is `by`. */
   z.object({ ...entryBase, kind: z.literal('member_left') }),
-  /** An import that ran, by whoever started it. */
-  z.object({
-    ...entryBase,
-    kind: z.literal('import'),
-    importId: recordIdSchema,
-    outcome: z.enum(HISTORY_OUTCOMES),
-    counts: historyCountsSchema.optional(),
-    failure: z.enum(IMPORT_FAILURES).optional(),
-  }),
+  historyImportEntrySchema,
   /** A clear that ran, or a deletion of the tree that failed, by whoever started it. */
   z.object({
     ...entryBase,
@@ -211,11 +224,11 @@ export type HistoryEntryDetail = z.infer<typeof historyEntryDetailSchema>
 const anyRecordSchema = z.union([personSchema, familySchema, sourceSchema])
 
 /**
- * One change to a record: the entry that made it, and the record before and after, unless an
- * owner has removed them (#211).
+ * One change to a record: the entry that made it, an edit or a merged import, and the record
+ * before and after, unless an owner has removed them (#211).
  */
 export const recordChangeSchema = z.object({
-  entry: historyEditEntrySchema,
+  entry: z.discriminatedUnion('kind', [historyEditEntrySchema, historyImportEntrySchema]),
   before: anyRecordSchema.optional(),
   after: anyRecordSchema.optional(),
   removed: z.literal(true).optional(),

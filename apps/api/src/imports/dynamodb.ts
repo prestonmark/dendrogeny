@@ -10,12 +10,16 @@ import {
   type TransactWriteCommandOutput,
   type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
-import { importJobSchema } from '@dendrogeny/domain'
+import { importJobSchema, importReviewFields, type ImportFailure } from '@dendrogeny/domain'
 import { z } from 'zod'
-import { entryPut } from '../history/dynamodb.ts'
+import { entryKey, entryPut } from '../history/dynamodb.ts'
+import type { HistoryCounts } from '../history/repository.ts'
 import { summaryEntry } from '../history/summary.ts'
+import { busyOutcome } from '../running-job.ts'
 import {
+  ImportMovedOnError,
   InvalidStoredImportError,
+  type ApplyOutcome,
   type ImportRepository,
   type StartOutcome,
   type StoredImportJob,
@@ -27,7 +31,7 @@ import { IMPORT_TIMEOUT_SECONDS } from './state.ts'
  *
  *   Import  PK TREE#<treeId>  SK IMPORT#<importId>
  *           treeId, id, state, createdBy, size, createdAt, the state's own times,
- *           report or failure, ttl
+ *           report or failure, ttl; for a merged import also merge, expiresAt, claimedAt, entryId
  *   Tree    PK TREE#<treeId>  SK META
  *           runningJob: the running job's ID; runningJobKind: import, or clear for a clear
  *           job (clear/dynamodb.ts); runningUntil: when the mark lapses, in milliseconds.
@@ -60,16 +64,41 @@ function backoff(attempt: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, delay))
 }
 
-/** The cancellation reason codes of a failed transaction, or undefined for another error. */
-function cancellationCodes(error: unknown): (string | undefined)[] | undefined {
-  if (!(error instanceof Error) || error.name !== 'TransactionCanceledException') return undefined
-  const reasons = (error as { CancellationReasons?: { Code?: string }[] }).CancellationReasons
-  return (reasons ?? []).map((reason) => reason.Code)
+interface CancellationReason {
+  Code?: string
+  Item?: Record<string, unknown>
 }
 
+/** Why each part of a transaction failed, or undefined for another error. */
+function cancellationReasons(error: unknown): CancellationReason[] | undefined {
+  if (!(error instanceof Error) || error.name !== 'TransactionCanceledException') return undefined
+  return (error as { CancellationReasons?: CancellationReason[] }).CancellationReasons ?? []
+}
+
+const isFailedCondition = (error: unknown) =>
+  error instanceof Error && error.name === 'ConditionalCheckFailedException'
+
+const jobStateSchema = z.union([
+  // The link to a proposal is made when the job is read.
+  z.object({
+    id: z.string().min(1),
+    createdAt: z.iso.datetime(),
+    ...importReviewFields,
+    state: z.literal('review'),
+  }),
+  importJobSchema,
+])
 const storedJobSchema = z
-  .object({ treeId: z.string().min(1), createdBy: z.string().min(1), size: z.int().min(1) })
-  .and(importJobSchema)
+  .object({
+    treeId: z.string().min(1),
+    createdBy: z.string().min(1),
+    size: z.int().min(1),
+    merge: z.literal(true).optional(),
+    expiresAt: z.iso.datetime().optional(),
+    claimedAt: z.iso.datetime().optional(),
+    entryId: z.uuid().optional(),
+  })
+  .and(jobStateSchema)
 
 function jobKey(treeId: string, importId: string) {
   return { PK: `TREE#${treeId}`, SK: `IMPORT#${importId}` }
@@ -190,7 +219,7 @@ export function createDynamoImportRepository({
           )
           return 'started'
         } catch (error) {
-          const codes = cancellationCodes(error)
+          const codes = cancellationReasons(error)?.map((reason) => reason.Code)
           if (!codes) throw error
           if (codes[0] === 'ConditionalCheckFailed') return 'not_waiting'
           if (codes[1] === 'ConditionalCheckFailed') return 'tree_busy'
@@ -203,14 +232,9 @@ export function createDynamoImportRepository({
 
     async finish(treeId, importId, report, finishedAt) {
       const job = await get(treeId, importId)
-      const { people, families, sources } = report.counts
-      const entry =
-        job &&
-        summaryEntry(
-          { userId: job.createdBy },
-          { kind: 'import', importId, outcome: 'done', counts: { people, families, sources } },
-          finishedAt,
-        )
+      const from = job?.state === 'applying' ? 'applying' : 'running'
+      const { merge } = report
+      const { people, families, sources } = merge?.added ?? report.counts
       await client.send(
         new TransactWriteCommand({
           TransactItems: [
@@ -219,18 +243,22 @@ export function createDynamoImportRepository({
                 TableName: tableName,
                 Key: jobKey(treeId, importId),
                 UpdateExpression: 'SET #state = :done, finishedAt = :finishedAt, report = :report',
-                ConditionExpression: '#state = :running',
+                ConditionExpression: '#state = :from',
                 ExpressionAttributeNames: { '#state': 'state' },
                 ExpressionAttributeValues: {
                   ':done': 'done',
-                  ':running': 'running',
+                  ':from': from,
                   ':finishedAt': finishedAt.toISOString(),
                   ':report': report,
                 },
               },
             },
             releaseTree(treeId, importId, finishedAt),
-            ...(entry ? [entryPut(tableName, treeId, entry)] : []),
+            ...historyOf(job, finishedAt, {
+              outcome: 'done',
+              counts: { people, families, sources },
+              ...(merge && { changed: merge.changed }),
+            }),
           ],
         }),
       )
@@ -252,26 +280,233 @@ export function createDynamoImportRepository({
           ':from': job?.state ?? 'waiting',
         },
       }
-      if (job?.state === 'running') {
-        // Only a job that ran is in the tree's history (#209).
-        const entry = summaryEntry(
-          { userId: job.createdBy },
-          { kind: 'import', importId, outcome: 'failed', failure },
-          finishedAt,
-        )
+      if (job?.state === 'running' || job?.state === 'applying') {
         await client.send(
           new TransactWriteCommand({
             TransactItems: [
               { Update: update },
               releaseTree(treeId, importId, finishedAt),
-              entryPut(tableName, treeId, entry),
+              ...historyOf(job, finishedAt, { outcome: 'failed', failure }),
             ],
           }),
         )
       } else {
-        // It never started, so the tree's mark, if any, is another run's.
+        // It never held the tree, so the tree's mark, if any, is another run's.
         await client.send(new UpdateCommand(update))
       }
     },
+
+    async startMatching(treeId, importId, { startedAt, expiresAt }) {
+      return updated({
+        Key: jobKey(treeId, importId),
+        UpdateExpression:
+          'SET #state = :matching, startedAt = :now, claimedAt = :now, expiresAt = :expires REMOVE uploadExpiresAt',
+        ConditionExpression: '#state = :waiting',
+        ExpressionAttributeNames: { '#state': 'state' },
+        ExpressionAttributeValues: {
+          ':matching': 'matching',
+          ':waiting': 'waiting',
+          ':now': startedAt.toISOString(),
+          ':expires': expiresAt.toISOString(),
+        },
+      })
+    },
+
+    async rematch(treeId, importId, startedAt) {
+      return updated({
+        Key: jobKey(treeId, importId),
+        UpdateExpression:
+          'SET #state = :matching, startedAt = :now REMOVE claimedAt, matchedAt, treeVersion, #counts, finishedAt, failure',
+        ConditionExpression:
+          'expiresAt > :now AND (#state = :review OR (#state = :failed AND failure = :changed))',
+        ExpressionAttributeNames: { '#state': 'state', '#counts': 'counts' },
+        ExpressionAttributeValues: {
+          ':matching': 'matching',
+          ':review': 'review',
+          ':failed': 'failed',
+          ':changed': 'tree_changed',
+          ':now': startedAt.toISOString(),
+        },
+      })
+    },
+
+    async claim(treeId, importId, step, claimedAt) {
+      const job = await get(treeId, importId)
+      if (!job) return false
+      const entry =
+        step === 'applying'
+          ? summaryEntry(
+              { userId: job.createdBy },
+              { kind: 'import', importId, outcome: 'started' },
+              claimedAt,
+            )
+          : undefined
+      const claim = {
+        TableName: tableName,
+        Key: jobKey(treeId, importId),
+        UpdateExpression: `SET claimedAt = :now${entry ? ', entryId = :entry' : ''}`,
+        ConditionExpression: '#state = :step AND attribute_not_exists(claimedAt)',
+        ExpressionAttributeNames: { '#state': 'state' },
+        ExpressionAttributeValues: {
+          ':step': step,
+          ':now': claimedAt.toISOString(),
+          ...(entry && { ':entry': entry.entryId }),
+        },
+      }
+      try {
+        await client.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              { Update: claim },
+              ...(entry ? [entryPut(tableName, treeId, entry)] : []),
+            ],
+          }),
+        )
+        return { ...(entry && { entryId: entry.entryId }) }
+      } catch (error) {
+        if (cancellationReasons(error)?.[0]?.Code === 'ConditionalCheckFailed') return false
+        throw error
+      }
+    },
+
+    async review(treeId, importId, { matchedAt, treeVersion, counts }) {
+      const moved = await updated({
+        Key: jobKey(treeId, importId),
+        UpdateExpression:
+          'SET #state = :review, matchedAt = :now, treeVersion = :version, #counts = :counts REMOVE startedAt, claimedAt',
+        ConditionExpression: '#state = :matching',
+        ExpressionAttributeNames: { '#state': 'state', '#counts': 'counts' },
+        ExpressionAttributeValues: {
+          ':review': 'review',
+          ':matching': 'matching',
+          ':now': matchedAt.toISOString(),
+          ':version': treeVersion,
+          ':counts': counts,
+        },
+      })
+      // As when the tree was cleared meanwhile, which deletes its jobs.
+      if (!moved) throw new ImportMovedOnError('The import is no longer being matched')
+    },
+
+    async startApplying(treeId, importId, treeVersion, startedAt): Promise<ApplyOutcome> {
+      const now = startedAt.toISOString()
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await client.send(
+            new TransactWriteCommand({
+              TransactItems: [
+                {
+                  Update: {
+                    TableName: tableName,
+                    Key: jobKey(treeId, importId),
+                    UpdateExpression: 'SET #state = :applying, startedAt = :now REMOVE claimedAt',
+                    ConditionExpression:
+                      '#state = :review AND treeVersion = :version AND expiresAt > :now',
+                    ExpressionAttributeNames: { '#state': 'state' },
+                    ExpressionAttributeValues: {
+                      ':applying': 'applying',
+                      ':review': 'review',
+                      ':version': treeVersion,
+                      ':now': now,
+                    },
+                  },
+                },
+                {
+                  Update: {
+                    TableName: tableName,
+                    Key: metaKey(treeId),
+                    UpdateExpression:
+                      'SET runningJob = :id, runningJobKind = :import, runningUntil = :until',
+                    ConditionExpression:
+                      '#version = :version AND (attribute_not_exists(runningUntil) OR runningUntil <= :now)',
+                    ExpressionAttributeNames: { '#version': 'version' },
+                    ExpressionAttributeValues: {
+                      ':id': importId,
+                      ':import': 'import',
+                      ':until': startedAt.getTime() + IMPORT_TIMEOUT_SECONDS * 1000,
+                      ':version': treeVersion,
+                      ':now': startedAt.getTime(),
+                    },
+                    ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+                  },
+                },
+              ],
+            }),
+          )
+          return 'started'
+        } catch (error) {
+          const reasons = cancellationReasons(error)
+          if (!reasons) throw error
+          if (reasons[0]?.Code === 'ConditionalCheckFailed') return 'not_ready'
+          const meta = reasons[1]
+          if (meta?.Code === 'ConditionalCheckFailed') {
+            return meta.Item && isBusy(meta.Item, startedAt)
+              ? busyOutcome(meta.Item)
+              : 'tree_changed'
+          }
+          if (attempt >= MAX_START_ATTEMPTS) throw error
+          await wait(attempt)
+        }
+      }
+    },
   }
+
+  /** Updates one item: false when its condition isn't met. */
+  async function updated(
+    input: Omit<ConstructorParameters<typeof UpdateCommand>[0], 'TableName'>,
+  ): Promise<boolean> {
+    try {
+      await client.send(new UpdateCommand({ ...input, TableName: tableName }))
+      return true
+    } catch (error) {
+      if (isFailedCondition(error)) return false
+      throw error
+    }
+  }
+
+  /**
+   * How the job ended, for the tree's history: a new entry, or for a merged import the one it
+   * began with. A merged import that never ran has none.
+   */
+  function historyOf(
+    job: StoredImportJob | undefined,
+    at: Date,
+    result: {
+      outcome: 'done' | 'failed'
+      counts?: HistoryCounts
+      changed?: HistoryCounts
+      failure?: ImportFailure
+    },
+  ) {
+    if (!job) return []
+    if (!job.merge) {
+      const summary = { kind: 'import' as const, importId: job.id, ...result }
+      return [entryPut(tableName, job.treeId, summaryEntry({ userId: job.createdBy }, summary, at))]
+    }
+    if (job.entryId === undefined) return []
+    const parts = Object.entries(result)
+    return [
+      {
+        Update: {
+          TableName: tableName,
+          Key: entryKey(job.treeId, job.entryId),
+          UpdateExpression: `SET ${parts.map(([name]) => `#${name} = :${name}`).join(', ')}`,
+          ConditionExpression: 'attribute_exists(PK)',
+          ExpressionAttributeNames: Object.fromEntries(parts.map(([name]) => [`#${name}`, name])),
+          ExpressionAttributeValues: Object.fromEntries(
+            parts.map(([name, value]) => [`:${name}`, value]),
+          ),
+        },
+      },
+    ]
+  }
+}
+
+/** Whether a job holds the tree, from META as a cancelled transaction returns it. */
+function isBusy({ runningUntil }: Record<string, unknown>, at: Date): boolean {
+  const until =
+    typeof runningUntil === 'object' && runningUntil !== null && 'N' in runningUntil
+      ? Number(runningUntil.N)
+      : runningUntil
+  return typeof until === 'number' && until > at.getTime()
 }

@@ -8,6 +8,8 @@ import type { Mailer } from '../email/mailer.ts'
 import type { DistinctRepository } from '../duplicates/repository.ts'
 import type { ExportStore } from '../exports/files.ts'
 import type { HistoryRepository } from '../history/repository.ts'
+import type { ProposalStore } from '../imports/files.ts'
+import type { ImportStarter } from '../imports/starter.ts'
 import type { ImportRepository } from '../imports/repository.ts'
 import type { UploadSigner } from '../imports/uploads.ts'
 import type { PersonLinkRepository } from '../links/repository.ts'
@@ -28,6 +30,7 @@ export function unusedRecords(): RecordRepository {
     hasRecords: unused,
     write: unused,
     putMany: unused,
+    applyImport: unused,
     deleteMany: unused,
     putRawRecords: unused,
     listRawRecords: unused,
@@ -46,6 +49,8 @@ export function unusedDependencies(): {
   trees: TreeRepository
   imports: ImportRepository
   uploads: UploadSigner
+  proposals: ProposalStore
+  importStarter: ImportStarter
   exportStore: ExportStore
   clears: ClearRepository
   clearStarter: ClearStarter
@@ -77,8 +82,15 @@ export function unusedDependencies(): {
       start: unused,
       finish: unused,
       fail: unused,
+      startMatching: unused,
+      rematch: unused,
+      claim: unused,
+      review: unused,
+      startApplying: unused,
     },
     uploads: { signImportUpload: unused },
+    proposals: { read: unused, save: unused, delete: unused, signDownload: unused },
+    importStarter: { start: unused },
     exportStore: { save: unused, signDownload: unused },
     clears: { start: unused, get: unused, finish: unused, finishDeletion: unused, fail: unused },
     clearStarter: { start: unused },

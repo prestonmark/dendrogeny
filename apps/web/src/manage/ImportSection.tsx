@@ -16,6 +16,11 @@ const FAILURES: Record<ImportFailure, string> = {
   not_uploaded: "The file didn't arrive in time. Please try again.",
   timed_out: 'The import took too long and stopped. Clear the tree, then try again.',
   internal_error: 'Something went wrong while importing, so nothing was kept. Please try again.',
+  // Only an import into a tree with data ends these ways, from the review page (#203).
+  tree_changed:
+    'The tree was changed while the file was being compared with it. Please import the file again.',
+  expired: "The import wasn't reviewed in time, so the file was deleted. Please import it again.",
+  replaced: 'Another import was started, which took the place of this one.',
 }
 
 /** What the API's refusals mean to the owner. */

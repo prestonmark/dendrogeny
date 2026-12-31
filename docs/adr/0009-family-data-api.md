@@ -22,31 +22,33 @@ Most edits change more than one record. Adding a child creates a person and crea
 
 Everything is under `/api`. Tree routes are under `/api/trees/:treeId` and use the shared `requireRole` middleware, which answers 403 for a non-member whether or not the tree exists.
 
-| Route                                       | Role                     | Does                                                          |
-| ------------------------------------------- | ------------------------ | ------------------------------------------------------------- |
-| `GET /api/health`                           | none                     | Liveness check, the only route open without signing in        |
-| `GET /api/me`                               | any                      | The caller's user ID and trees (exists)                       |
-| `GET /api/trees/:treeId/graph`              | viewer                   | Compact copy of every person and family (#58)                 |
-| `GET /api/trees/:treeId/people/:id`         | viewer                   | One full person (#59)                                         |
-| `GET /api/trees/:treeId/families/:id`       | viewer                   | One full family (#59)                                         |
-| `GET /api/trees/:treeId/sources/:id`        | viewer                   | One full source (#59)                                         |
-| `GET /api/trees/:treeId/sources`            | viewer                   | Every source's ID and title, for choosing a citation (#59)    |
-| `POST /api/trees/:treeId/changes`           | editor                   | Creates, updates and deletes, applied atomically (#60)        |
-| `POST /api/trees/:treeId/imports`           | owner                    | Starts an import and returns an upload link (#61)             |
-| `GET /api/trees/:treeId/imports/:id`        | owner                    | An import's state and report (#61)                            |
-| `POST /api/trees/:treeId/exports`           | viewer                   | Writes a GEDCOM file and returns a download link (#64)        |
-| `POST /api/trees/:treeId/clears`            | owner                    | Starts deleting every person, family, source and import (#63) |
-| `GET /api/trees/:treeId/clears/:id`         | owner                    | A clear's state and counts (#63)                              |
-| `PUT /api/trees/:treeId/home-person`        | owner                    | Sets or clears the tree's home person (#83, ADR 0010)         |
-| `PUT /api/trees/:treeId/my-person`          | viewer                   | Sets or clears the caller's own person (#83, ADR 0010)        |
-| `POST /api/trees`                           | owner of any tree        | Creates a tree owned by the caller (#109, ADR 0011)           |
-| `POST /api/trees/:treeId/deletions`         | owner                    | Starts deleting the whole tree (#109, ADR 0011)               |
-| `GET /api/trees/:treeId/deletions/:id`      | owner, or who started it | A deletion's state and counts (#109, ADR 0011)                |
-| `POST /api/trees/:treeId/clones`            | viewer who owns a tree   | Copies the tree into a new one (#199, ADR 0014)               |
-| `GET /api/trees/:treeId/clones/:id`         | owner of the new tree    | A clone's state and counts (#199, ADR 0014)                   |
-| `GET /api/trees/:treeId/history`            | viewer                   | The tree's history, 50 entries a page (#195, ADR 0014)        |
-| `GET /api/trees/:treeId/history/:id`        | viewer                   | One history entry, with its copies (#195, #196, ADR 0014)     |
-| `GET /api/trees/:treeId/people/:id/history` | viewer                   | One person's changes; families and sources alike (#196)       |
+| Route                                         | Role                     | Does                                                              |
+| --------------------------------------------- | ------------------------ | ----------------------------------------------------------------- |
+| `GET /api/health`                             | none                     | Liveness check, the only route open without signing in            |
+| `GET /api/me`                                 | any                      | The caller's user ID and trees (exists)                           |
+| `GET /api/trees/:treeId/graph`                | viewer                   | Compact copy of every person and family (#58)                     |
+| `GET /api/trees/:treeId/people/:id`           | viewer                   | One full person (#59)                                             |
+| `GET /api/trees/:treeId/families/:id`         | viewer                   | One full family (#59)                                             |
+| `GET /api/trees/:treeId/sources/:id`          | viewer                   | One full source (#59)                                             |
+| `GET /api/trees/:treeId/sources`              | viewer                   | Every source's ID and title, for choosing a citation (#59)        |
+| `POST /api/trees/:treeId/changes`             | editor                   | Creates, updates and deletes, applied atomically (#60)            |
+| `POST /api/trees/:treeId/imports`             | owner                    | Starts an import and returns an upload link (#61)                 |
+| `GET /api/trees/:treeId/imports/:id`          | owner                    | An import's state and report (#61)                                |
+| `POST /api/trees/:treeId/imports/:id/apply`   | owner                    | Applies the matches accepted for a merged import (#202, ADR 0014) |
+| `POST /api/trees/:treeId/imports/:id/rematch` | owner                    | Matches a merged import's file again (#202, ADR 0014)             |
+| `POST /api/trees/:treeId/exports`             | viewer                   | Writes a GEDCOM file and returns a download link (#64)            |
+| `POST /api/trees/:treeId/clears`              | owner                    | Starts deleting every person, family, source and import (#63)     |
+| `GET /api/trees/:treeId/clears/:id`           | owner                    | A clear's state and counts (#63)                                  |
+| `PUT /api/trees/:treeId/home-person`          | owner                    | Sets or clears the tree's home person (#83, ADR 0010)             |
+| `PUT /api/trees/:treeId/my-person`            | viewer                   | Sets or clears the caller's own person (#83, ADR 0010)            |
+| `POST /api/trees`                             | owner of any tree        | Creates a tree owned by the caller (#109, ADR 0011)               |
+| `POST /api/trees/:treeId/deletions`           | owner                    | Starts deleting the whole tree (#109, ADR 0011)                   |
+| `GET /api/trees/:treeId/deletions/:id`        | owner, or who started it | A deletion's state and counts (#109, ADR 0011)                    |
+| `POST /api/trees/:treeId/clones`              | viewer who owns a tree   | Copies the tree into a new one (#199, ADR 0014)                   |
+| `GET /api/trees/:treeId/clones/:id`           | owner of the new tree    | A clone's state and counts (#199, ADR 0014)                       |
+| `GET /api/trees/:treeId/history`              | viewer                   | The tree's history, 50 entries a page (#195, ADR 0014)            |
+| `GET /api/trees/:treeId/history/:id`          | viewer                   | One history entry, with its copies (#195, #196, ADR 0014)         |
+| `GET /api/trees/:treeId/people/:id/history`   | viewer                   | One person's changes; families and sources alike (#196)           |
 
 Roles are ordered: an owner can do everything an editor can, and an editor everything a viewer can. Any member may export, because members can already see everything. Member management (Milestone 5) and tree settings such as the home person (Milestone 4) will follow the same pattern.
 
@@ -79,6 +81,7 @@ Every error is JSON with a stable `error` code, which the web app turns into wor
 | 404    | `not_found`                                                                      | No such route or record in this tree                                                                   |
 | 409    | `conflict`                                                                       | A version is stale, a record to create exists, or a referenced record has gone: `conflicts`            |
 | 409    | `tree_not_empty`, `import_in_progress`, `clear_in_progress`, `clone_in_progress` | Import into a tree with records; edit, clear, import or clone while an import, a clear or a clone runs |
+| 409    | `tree_changed`, `not_ready`, `expired`                                           | A merged import applied after the tree changed, when it isn't waiting for review, or too late (#202)   |
 | 413    | `request_too_large`, `record_too_large`, `change_too_large`                      | See [Limits](#limits)                                                                                  |
 | 500    | `internal_error`                                                                 | Anything unexpected; details only in logs, by error type                                               |
 
@@ -150,9 +153,9 @@ Why not per-record routes: almost every form changes two records, so they would 
 
 ### Upload, import and export
 
-One private S3 bucket, `<project>-<env>-transfers-<account ID>`, holds uploads under `imports/` and exports under `exports/`. The account ID keeps the globally unique name from being taken by anyone else, as for the web bucket. It blocks public access, is encrypted, and deletes every object after one day. Its CORS rules allow uploads only from the site's own address, and the site's content security policy allows the bucket's address. Object keys hold only IDs, never the file's name, which could name a family.
+One private S3 bucket, `<project>-<env>-transfers-<account ID>`, holds uploads under `imports/` and exports under `exports/`. The account ID keeps the globally unique name from being taken by anyone else, as for the web bucket. It blocks public access, is encrypted, and deletes every object after one day, or a week for what a merged import keeps under `proposals/` (ADR 0014). Its CORS rules allow uploads, and reading a merged import's proposal, only from the site's own address, and the site's content security policy allows the bucket's address. Object keys hold only IDs, never the file's name, which could name a family.
 
-**Import** (#61, #62), into an empty tree only:
+**Import** (#61, #62), into an empty tree. One with data takes a merged import instead, which starts and uploads the same way with `merge: true`, then waits for its owner's review (#202, ADR 0014):
 
 1. The owner calls `POST /imports` with the file's size in bytes. The API refuses with 409 when the tree has any person, family, source or record kept raw (`tree_not_empty`) or another import is waiting or running (`import_in_progress`).
 2. The API writes an `IMPORT#<id>` job in state `waiting` and returns a presigned POST to `imports/<treeId>/<importId>`. The link expires after 15 minutes and limits the size to the stated one, at most 20 MB.
@@ -162,7 +165,7 @@ One private S3 bucket, `<project>-<env>-transfers-<account ID>`, holds uploads u
 6. On failure it deletes the records it wrote, marks the job `failed` with a code, clears the running mark and increases the tree version, so browsers that saw part of the import load the graph again.
 7. It deletes the uploaded file when it finishes.
 
-A job's states are `waiting`, `running`, `done` and `failed`. A failed job has a code such as `unreadable_file`, `unsupported_encoding`, `tree_not_empty`, `file_too_large`, `record_too_large` or `internal_error`. The job item also holds the user ID who started it, the stated size and its times, and DynamoDB deletes it 30 days after it was created. Reading a job reports a `waiting` job past its link's expiry as failed with `not_uploaded`, and a `running` job past the function's timeout as failed with `timed_out`; either no longer blocks a new import, and a timed-out run's records are removed by clearing the tree.
+A job's states are `waiting`, `running`, `done` and `failed`; a merged import has `matching`, `review` and `applying` in place of `running`. A failed job has a code such as `unreadable_file`, `unsupported_encoding`, `tree_not_empty`, `file_too_large`, `record_too_large` or `internal_error`. The job item also holds the user ID who started it, the stated size and its times, and DynamoDB deletes it 30 days after it was created. Reading a job reports a `waiting` job past its link's expiry as failed with `not_uploaded`, and a `running` job past the function's timeout as failed with `timed_out`; either no longer blocks a new import, and a timed-out run's records are removed by clearing the tree.
 
 The report is `ImportReport` from `packages/gedcom`: counts, warning and problem codes with their first line numbers, and raw tags kept. It never holds text from the file, so it is safe to store and show (ADR 0005).
 

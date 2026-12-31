@@ -60,24 +60,25 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 - **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now. The API checks that an undo or restore names an edit in this tree's history, and that a restored record is one the edit changed; otherwise it answers 400 `invalid_request`.
 - **Other actions write one summary entry** (#209), in the same transaction as the change, so a refused change writes none. Each has a `kind`; the edits above are `edit`.
 
-  | Kind              | Holds                                                        | Written when                                                      |
-  | ----------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-  | `home_person`     | the person's ID, or none when cleared                        | the home person is set or cleared                                 |
-  | `rename`          | nothing: the name is the family's own text                   | the tree is renamed, which becomes a transaction                  |
-  | `member_invited`  | the member's user ID and role                                | an invitation is sent                                             |
-  | `member_role`     | the member's user ID and new role                            | a role changes; giving the same role again writes none            |
-  | `member_removed`  | the member's user ID                                         | an owner or the site admin removes them, or deletes their account |
-  | `member_left`     | nothing: the one who left made it                            | a member leaves, or deletes their own account                     |
-  | `import`          | the job's ID, `done` or `failed`, counts or the failure code | a running import finishes or fails, by whoever started it         |
-  | `clear`           | as for imports, and `deletesTree` for a failed deletion      | a running clear finishes or fails, by whoever started it          |
-  | `download`        | nothing                                                      | a download, after the file is saved and before its link is given  |
-  | `history_removed` | the record's type and ID                                     | an owner removes one record's history (#211)                      |
+  | Kind              | Holds                                                        | Written when                                                                                                 |
+  | ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+  | `home_person`     | the person's ID, or none when cleared                        | the home person is set or cleared                                                                            |
+  | `rename`          | nothing: the name is the family's own text                   | the tree is renamed, which becomes a transaction                                                             |
+  | `member_invited`  | the member's user ID and role                                | an invitation is sent                                                                                        |
+  | `member_role`     | the member's user ID and new role                            | a role changes; giving the same role again writes none                                                       |
+  | `member_removed`  | the member's user ID                                         | an owner or the site admin removes them, or deletes their account                                            |
+  | `member_left`     | nothing: the one who left made it                            | a member leaves, or deletes their own account                                                                |
+  | `import`          | the job's ID, `done` or `failed`, counts or the failure code | a running import finishes or fails, by whoever started it; a merged one also when it starts applying (below) |
+  | `clear`           | as for imports, and `deletesTree` for a failed deletion      | a running clear finishes or fails, by whoever started it                                                     |
+  | `download`        | nothing                                                      | a download, after the file is saved and before its link is given                                             |
+  | `history_removed` | the record's type and ID                                     | an owner removes one record's history (#211)                                                                 |
   - Counts are people, families and sources.
   - A job that never ran writes none: an import refused while another holds the tree, or an event delivered twice. Neither does an import or clear past its timeout, which is only reported as timed out when read.
   - A tree deletion that finishes deletes the history, so it adds nothing. One that fails is recorded, as the tree and its history are still there.
   - The site admin's entries are marked `admin`, from the admin routes and their account deletions.
-  - Clones and merged imports add their own entries with #199 and #202.
-  - Only edits change records, so only edit entries have copies, and only they are matched to deletions.
+  - Clones add their own entries with #199.
+  - **A merged import's entry is written as `started` when applying starts** (#202), because copies are only saved while their entry exists. The same entry is then updated to `done`, with what was added and what was `changed`, or to `failed`. Matching writes no entry. A run that dies leaves it as `started`.
+  - Only edits and merged imports change records, so only their entries have copies. An import deletes nothing, so only edits are matched to deletions.
 
 - **Not recorded:** "This is me" links, which are each member's own choice, and admin actions that don't touch a tree.
 - History starts when #195 ships. Earlier changes aren't recorded.
@@ -88,7 +89,7 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 - **For a write carrying `changeId`**, the function saves the old and new copy under that entry. A record changed for the first time still gets its old copy, from the stream's old image.
 - **A deletion carries no `changeId`**, because DynamoDB can't set attributes on a delete. The function finds its entry instead: the transaction committed the entry before the stream saw the deletion, so a query of the tree's entries from 5 minutes before to 2 minutes after finds the one listing the record as deleted at that version. Entry IDs start with their time, so that's a range of sort keys, read once per tree per batch. The window is wide because DynamoDB Local gives stream times to the minute. Deletions with no entry, from clears, tree deletions and failed imports, are skipped.
 - **A record deleted, made again with its ID and deleted again** soon after matches two entries. One record's writes are saved in stream order, and each deletion takes the first matching entry that doesn't hold another deletion's copy.
-- **Writes without `changeId` are skipped**: imports, clones and the creates of a merged import. Their summary entry is enough. A merged import's updates carry its entry's ID, so each updated person's history shows what the import changed.
+- **Writes without `changeId` are skipped**: imports, clones and the creates of a merged import. Their summary entry is enough. A merged import's updates carry its entry's ID, so each updated person's history shows what the import changed. Its entry doesn't list the records, of which there can be thousands.
 - **Copies are compressed** with gzip. A record is at most 300 KB (ADR 0009), so a pair almost always fits one item. One that doesn't is split into two items, `…#before` and `…#after`.
 - **Saving is idempotent**: each copy carries the stream position it came from, and is put only if it isn't there. A repeated batch finds its own copies and writes nothing new.
 - **A copy is saved only while its entry exists**, in a transaction that checks it. So an edit just before a tree deletion can't leave family data behind once the tree's history has gone.
@@ -244,35 +245,39 @@ The same pure functions merge two people by hand and apply a merged import. One 
 - **The API checks the label**, since links follow it: the changes must update the kept person and delete the merged one, or it answers 400. If the merged person is in a stored family that the request doesn't name, having joined it since the page loaded, it answers 409 rather than let the deletion take them out of it.
 - **Links move:** if the merged person was the home person, or anyone's "This is me", the kept person takes their place in the same transaction. Undoing the merge doesn't move them back.
 
-- **Possible duplicates** is a page linked from the Tree menu for owners and editors. `GET /api/trees/:treeId/duplicates` (editor) runs the matcher over the tree's full records on request and gives the likely and possible pairs with their reasons. It gives at most 200, most likely first, with how many there are. If it's too slow for the API's 10 seconds, it becomes a background job: with 10,000 people on a laptop it takes about 0.3 seconds, against 0.2 for the graph.
+- **Possible duplicates** is a page linked from the Tree menu for owners and editors. `GET /api/trees/:treeId/duplicates` (editor) runs the matcher over the tree's full records on request and gives the likely and possible pairs with their reasons. It gives at most 200, most likely first, with how many there are.
+  - **Measured in dev**, with made-up trees: a realistic one of 10,000 people takes 2.7 to 4.8 seconds, usually 2.8, against 1.1 to 1.9 for the graph, and uses at most 306 of the function's 1,024 MB.
+  - 10,000 people who all share one surname and have no dates pass the API's 10 seconds. That should start at about 3,500 such people, far from any real tree so far. If a tree gets there, this becomes a background job.
 - **"Not the same person"**: `POST /api/trees/:treeId/distinct-people` (editor), with `{ people: [a, b] }`, stores `TREE#<treeId>` / `DISTINCT#<a>#<b>`, with the IDs in order, so the pair isn't suggested again. Clears and tree deletions delete these marks. Clones copy them. They don't change the tree version, aren't in the history, and can't be taken back in the app, though the two can still be merged from either's page.
 
 ### Importing into a tree with data (#202, #203)
 
 Importing into an empty tree works as before. A tree with data takes a merged import, which the owner reviews before anything is written.
 
-1. **Start:** the owner calls `POST /imports` with `{ size, merge: true }`. It isn't refused as `tree_not_empty`. Starting any import discards a merged import still waiting for review.
+1. **Start:** the owner calls `POST /imports` with `{ size, merge: true }`. It isn't refused as `tree_not_empty`. Starting any import discards a merged import still waiting for review, which then reports `replaced`.
 2. **Upload:** as now.
 3. **Matching:** the upload starts the import function. It moves the job to `matching`, without holding the tree. It reads the file and a consistent copy of the tree (version, records, version again), and runs the matcher. It then writes a proposal to `proposals/<treeId>/<importId>.json`, gzipped, copies the file beside it, and moves the job to `review` with the tree version it matched against.
 
    The proposal lists:
-   - each file person's matches, with bands and reasons, and the facts that differ;
-   - the people who are new;
-   - how families and sources will match.
+   - each file person's matches, best first and at most 5, with bands and reasons, and the facts that differ;
+   - every person and family in the file, in brief, and the full details of those who may match, without raw GEDCOM;
+   - counts: people by their best match's band, or new; sources matched and new; and families in the file. How families match depends on the people accepted, so it isn't known yet.
 
 4. **Review:** `GET /imports/:id` gives the counts and a 15-minute link to the proposal, as for exports. The review page loads it, groups people by band, shows each pair side by side, and pages long lists so a 5,000-person file works on a phone. The owner accepts or rejects each match, or accepts every sure one at once. A match not accepted becomes a new person.
-5. **Apply:** `POST /imports/:id/apply` with `{ treeVersion, accept: [{ file, person }] }`. The file side is the person's GEDCOM ID in the file, and only proposed pairs are accepted. The API checks the tree version hasn't moved: if it has, it answers 409 `tree_changed`, and the page offers `POST /imports/:id/rematch`, which runs matching again on the stored file. Otherwise, in one transaction, it moves the job to `applying` and holds the tree as an import does, then starts the import function.
+5. **Apply:** `POST /imports/:id/apply` with `{ treeVersion, accept: [{ file, person }] }`. The file side is the record ID the person gets when the file is read, since some files give no GEDCOM IDs or repeat them. The IDs made up for a file come from the import's ID, so reading it again gives the same ones. Only proposed pairs are accepted, and each person only once: anything else is a 400. The API checks the tree version hasn't moved: if it has, it answers 409 `tree_changed`, and the page offers `POST /imports/:id/rematch`, which runs matching again on the stored file. Otherwise, in one transaction, it moves the job to `applying` and holds the tree as an import does, then starts the import function.
 6. **Writing:** the function applies the merge rules with the tree's records kept.
    - Families match when their partners map onto the same tree family, or for one-parent families, the same parent and a shared child.
-   - Sources match as the matcher says, and citations point to the tree's source.
-   - The file's raw records are added unless the tree already keeps an identical one. Their GEDCOM IDs are renumbered where they clash, with the links to them.
-   - It writes in batches. Updates carry the merged import's entry ID, so copies are kept. It then marks the job `done` with its report, writes the entry with counts, releases the tree and increases its version.
-7. **The report** holds counts and, for each conflict, the tree person's ID and the kind of fact. Like today's report, it holds no text from the file (ADR 0009). The page links to those people, so the owner can fix them.
+   - A child given different birth parents by the file keeps both sets, and it's reported as a conflict. A link that would make someone their own ancestor is left out and reported too.
+   - Sources match as the matcher says, and citations point to the tree's source, which gains any detail it lacks.
+   - A person whose match wasn't accepted is added as new. If the tree already has their permanent ID, they get another.
+   - The file's raw records are added unless the tree already keeps an identical one. Their GEDCOM IDs are renumbered where they clash, with the links to them. The "Unknown" submitter and the repositories with only a name that our own downloads make up aren't added.
+   - It writes in batches. Updates carry the merged import's entry ID, so copies are kept. It then marks the job `done` with its report, updates the entry with counts, releases the tree and increases its version. A tree unchanged by its own download gets no writes to its records.
+7. **The report** holds counts and, for each conflict, the tree person's ID and the kind of fact. It lists at most 500 conflicts, with how many there are. Like today's report, it holds no text from the file (ADR 0009). The page links to those people, so the owner can fix them.
 
-- **Proposals and their files expire after 7 days**, with their own lifecycle rule in the transfers bucket. An expired job reports `expired`.
-- **The job's new states** are `matching`, `review` and `applying`. Its new failures are `tree_changed` (when the tree moves during matching) and `expired`.
+- **Proposals and their files expire after 7 days**, with their own lifecycle rule in the transfers bucket. An expired job reports `expired`. They're deleted sooner once the import is applied, fails or is replaced, or when the tree is cleared or deleted. Only an import that can be matched again, or whose run died, leaves them for the rule.
+- **The job's new states** are `matching`, `review` and `applying`. Its new failures are `tree_changed` (when the tree moves during matching, after which `rematch` can try again), `expired` and `replaced`.
 - **A failed or timed-out apply** leaves part of the file written. It releases the tree, the report says so, and the history entry records it. As for imports, a repeated run does nothing. Point-in-time recovery is the fallback.
-- **Owner only**, like imports. A 10,000-person tree with a 5,000-person file must finish within the function's 5 minutes; #202 measures it.
+- **Owner only**, like imports. A 10,000-person tree with a 5,000-person file must finish within the function's 5 minutes. On a laptop with DynamoDB Local (#202), matching takes about 0.5 seconds and applying another 0.5, with a proposal of 1.1 MB gzipped. Lambda has been about ten times slower for matching.
 
 ### Routes
 
@@ -298,8 +303,8 @@ Each is tested for every role and for another tree's data, as ADR 0009 requires.
 - **The table** turns on streams with old and new images.
 - **A history function** (Node.js 24, arm64, as the others) has its own role inside the environment's permissions boundary. Its role can read the stream, query, get, put and condition-check in the table, and send to its failure queue. Its event source mapping filters to people, families and sources, takes batches of up to 100 after waiting a second at most, retries from the first failed record up to 5 times, splits a failing batch, and sends what still fails to an SQS queue.
 - **The bootstrap stack** (ADR 0004), applied by hand, lets the boundary read the environment's table streams, and lets each deploy role manage event source mappings for its own functions only.
-- **The import function becomes the job function for writing records.** S3 still starts it for uploads, and the API now also invokes it for applying a merged import and for clones. The API's role may invoke it. The import function's role gains the `proposals/` prefix in the transfers bucket.
-- **The transfers bucket** gains a 7-day lifecycle rule for `proposals/`. Other objects still go after a day.
+- **The import function becomes the job function for writing records.** S3 still starts it for uploads, and the API now also invokes it for applying a merged import and for clones. The API's role may invoke it. Both roles gain the `proposals/` prefix in the transfers bucket: the API checks the owner's choices against the proposal and saves them there.
+- **The transfers bucket** has a lifecycle rule for each prefix: `imports/` and `exports/` go after a day and `proposals/` after 7. One rule for the whole bucket would win over a longer one. Its CORS rules also let the site read a proposal with its link.
 - **The clear function** also deletes `DISTINCT#` items in a clear, and the history partition in a tree deletion.
 - **Running job kinds** gain `clone`. The `applying` step of a merged import holds the tree as an `import`.
 
