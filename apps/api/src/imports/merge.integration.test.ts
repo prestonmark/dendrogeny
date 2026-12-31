@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   apiErrorSchema,
+  currentImportResponseSchema,
   exportResponseSchema,
   historyPageSchema,
   importJobSchema,
@@ -269,6 +270,58 @@ describe('who may import into a tree with data', () => {
 })
 
 // --- Matching ---
+
+// How the Manage page leads back to a review the owner left (#203).
+describe('finding the import under way', () => {
+  const current = async (world: TestWorld) => {
+    const response = await callAs(app, world, 'owner', importsPath(world))
+    expect(response.status).toBe(200)
+    return currentImportResponseSchema.parse(await response.json())
+  }
+
+  it.each(accessCases('owner'))('a %s gets %i', async (caller, status) => {
+    const world = await seedSample()
+    expect((await callAs(app, world, caller, importsPath(world))).status).toBe(status)
+  })
+
+  it('gives none for a tree without one', async () => {
+    expect(await current(await seedSample())).toEqual({})
+  })
+
+  it('gives one waiting for review, with how long it has', async () => {
+    const world = await seedSample()
+    const { importId, job } = await reviewing(world, await download(world))
+    expect(await current(world)).toEqual({
+      current: { id: importId, state: 'review', expiresAt: job.expiresAt },
+    })
+  })
+
+  it('gives one being matched or applied, then none once it has ended', async () => {
+    const world = await seedSample()
+    const { importId, job } = await reviewing(world, await download(world))
+    expect((await rematch(world, importId, 'owner', waitingApp)).status).toBe(202)
+    expect(await current(world)).toEqual({ current: { id: importId, state: 'matching' } })
+    await runStep(pending.pop() as ImportStepRequest)
+
+    const body = { treeVersion: job.treeVersion, accept: [] }
+    await apply(world, importId, body, 'owner', waitingApp)
+    expect(await current(world)).toEqual({ current: { id: importId, state: 'applying' } })
+    await runStep(pending.pop() as ImportStepRequest)
+    expect(await current(world)).toEqual({})
+  })
+
+  it('gives none that expired, was replaced, or is waiting for its upload', async () => {
+    const world = await seedSample()
+    await reviewing(world, await download(world))
+    await start(world, 4096)
+    expect(await current(world)).toEqual({})
+
+    const other = await seedSample()
+    await reviewing(other, await download(other))
+    wait(PROPOSAL_DAYS * DAY + 1000)
+    expect(await current(other)).toEqual({})
+  })
+})
 
 describe('matching', () => {
   it('still refuses an ordinary import into a tree with data', async () => {

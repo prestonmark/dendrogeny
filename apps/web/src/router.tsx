@@ -247,6 +247,13 @@ const manageRoute = createRoute({
   component: ManagePage,
 })
 
+const reviewImportRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'imports/$importId',
+  // Loads only when opened, by an owner (ADR 0010).
+  component: lazyRouteComponent(() => import('./imports/ReviewImportPage.tsx'), 'ReviewImportPage'),
+})
+
 const downloadRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'download',
@@ -312,6 +319,7 @@ const routeTree = rootRoute.addChildren([
       duplicatesRoute,
       relationshipRoute,
       manageRoute,
+      reviewImportRoute,
       membersRoute,
       downloadRoute,
       cloneRoute,

@@ -200,6 +200,12 @@ export function HelpPage() {
           Owners can invite relatives, change their roles, import a GEDCOM file and rename the tree:
           choose Tree at the top, then Manage this tree.
         </p>
+        <p>
+          A file imported into a tree with people in it is compared with them first. Nothing changes
+          until you have said who is the same person and applied it. People you match gain what the
+          file adds, and anyone else is added as new. Where facts differ, the tree&apos;s stay, and
+          the report lists them.
+        </p>
       </Section>
 
       <Section title="Questions">

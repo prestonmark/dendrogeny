@@ -75,9 +75,17 @@ function cellsFor(person: Person, graph: TreeGraph): [title: string, items: stri
   ]
 }
 
-/** The two side by side, without rows neither has anything for. */
-export function compareRecords(first: Person, second: Person, graph: TreeGraph): ComparedRow[] {
-  const others = cellsFor(second, graph)
+/**
+ * The two side by side, without rows neither has anything for. The second's family is in
+ * `secondGraph` when they aren't both in one tree, as when one is in a file (#203).
+ */
+export function compareRecords(
+  first: Person,
+  second: Person,
+  graph: TreeGraph,
+  secondGraph: TreeGraph = graph,
+): ComparedRow[] {
+  const others = cellsFor(second, secondGraph)
   return cellsFor(first, graph).flatMap(([title, items], index): ComparedRow[] => {
     const other = others[index]?.[1] ?? []
     return items.length + other.length === 0 ? [] : [{ title, cells: [items, other] }]

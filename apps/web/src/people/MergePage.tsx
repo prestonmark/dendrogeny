@@ -22,6 +22,7 @@ import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Alert, Button, CARD, LINK } from '../ui.tsx'
+import { ComparisonTable } from './ComparisonTable.tsx'
 import { isConflict, saveFailure } from './failures.ts'
 import { familyHints } from './family-hints.ts'
 import { lifeYears } from './life-years.ts'
@@ -457,60 +458,26 @@ function Comparison({
 }) {
   const { tree } = useTree()
   const rows = useMemo(() => compareRecords(first, second, graph), [first, second, graph])
-  return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-surface">
-      <table className="w-full table-fixed border-collapse text-left text-ink">
-        <thead>
-          <tr className="align-top">
-            <th scope="col" aria-label="Detail" className="w-20 p-3 sm:w-28" />
-            {people.map((person, index) => {
-              const years = lifeYears(person)
-              return (
-                <th key={person.id} scope="col" className="p-3 font-normal wrap-break-word">
-                  <span className="block text-sm text-quiet">{ORDINALS[index]}</span>
-                  <Link
-                    to="/trees/$treeId/people/$personId"
-                    params={{ treeId: tree.treeId, personId: person.id }}
-                    className={LINK}
-                  >
-                    {person.name || 'No name recorded'}
-                  </Link>
-                  {years !== undefined && <span className="block text-sm">{years}</span>}
-                  {familyHints(graph, person.id).map((hint) => (
-                    <span key={hint} className="block text-sm text-quiet">
-                      {hint}
-                    </span>
-                  ))}
-                </th>
-              )
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ title, cells }) => (
-            <tr key={title} className="border-t border-line align-baseline">
-              <th scope="row" className="p-3 text-sm font-semibold wrap-break-word">
-                {title}
-              </th>
-              {cells.map((items, column) => (
-                <td key={column} className="p-3 wrap-break-word">
-                  {items.length === 0 ? (
-                    <span className="text-quiet">None</span>
-                  ) : items.length === 1 ? (
-                    items[0]
-                  ) : (
-                    <ul className="flex flex-col gap-1.5">
-                      {items.map((item, index) => (
-                        <li key={index}>{item}</li>
-                      ))}
-                    </ul>
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
+  const head = (person: TreeGraphPerson, index: 0 | 1) => {
+    const years = lifeYears(person)
+    return (
+      <>
+        <span className="block text-sm text-quiet">{ORDINALS[index]}</span>
+        <Link
+          to="/trees/$treeId/people/$personId"
+          params={{ treeId: tree.treeId, personId: person.id }}
+          className={LINK}
+        >
+          {person.name || 'No name recorded'}
+        </Link>
+        {years !== undefined && <span className="block text-sm">{years}</span>}
+        {familyHints(graph, person.id).map((hint) => (
+          <span key={hint} className="block text-sm text-quiet">
+            {hint}
+          </span>
+        ))}
+      </>
+    )
+  }
+  return <ComparisonTable heads={[head(people[0], 0), head(people[1], 1)]} rows={rows} />
 }

@@ -93,7 +93,7 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 - **Copies are compressed** with gzip. A record is at most 300 KB (ADR 0009), so a pair almost always fits one item. One that doesn't is split into two items, `…#before` and `…#after`.
 - **Saving is idempotent**: each copy carries the stream position it came from, and is put only if it isn't there. A repeated batch finds its own copies and writes nothing new.
 - **A copy is saved only while its entry exists**, in a transaction that checks it. So an edit just before a tree deletion can't leave family data behind once the tree's history has gone.
-- **Copies under one entry are saved together** (#227): up to 49 records in a transaction, which checks the entry once. DynamoDB refuses transactions that meet on an item, and every copy's meets on its entry, so one tree's copies are also saved one transaction at a time. A transaction refused because DynamoDB was busy is tried again for a few seconds. If one record can't be saved, the others under its entry are saved one by one.
+- **Copies under one entry are saved together** (#227): up to 49 records in a transaction, which checks the entry once. DynamoDB refuses transactions that meet on an item, and every copy's meets on its entry, so one tree's copies are also saved one transaction at a time. A transaction refused because DynamoDB was busy is tried again for a few seconds. If one record can't be saved, the others under its entry are saved one by one. In dev, all 4,844 copies of a 5,000-person merged import were saved 9.4 seconds after it finished.
   - At first each copy had a transaction of its own, 10 at once. A merged import that changed 4,844 records in dev had its copies saved at about 10 a second, with over 4,000 refused.
 - **Retries:** the function reports the first record that failed, and Lambda retries the batch from there, splitting it in half to isolate a bad record. Stream records that still fail go to an SQS queue, which keeps their positions for 14 days, and the function logs counts and error types. Their entries still exist, without copies, and the history says no details were kept.
 - **Locally**, a reader drains DynamoDB Local's stream and hands the records to the same code, as Lambda would: tests when they choose, and the local server every second.
@@ -265,7 +265,14 @@ Importing into an empty tree works as before. A tree with data takes a merged im
    - every person and family in the file, in brief, and the full details of those who may match, without raw GEDCOM;
    - counts: people by their best match's band, or new; sources matched and new; and families in the file. How families match depends on the people accepted, so it isn't known yet.
 
-4. **Review:** `GET /imports/:id` gives the counts and a 15-minute link to the proposal, as for exports. The review page loads it, groups people by band, shows each pair side by side, and pages long lists so a 5,000-person file works on a phone. The owner accepts or rejects each match, or accepts every sure one at once. A match not accepted becomes a new person.
+4. **Review:** `GET /imports/:id` gives the counts and a 15-minute link to the proposal, as for exports. The review page loads it, groups people by band, shows each pair side by side, and pages long lists so a 5,000-person file works on a phone. The owner accepts or rejects each match, or accepts all of the "sure" or "likely" group at once, but never the "possible" one. A match not accepted becomes a new person.
+
+   - Nothing is accepted beforehand. The page says how many matches are unanswered, and so would be added as new, before it applies them.
+   - Those whose facts differ come first in their group, with both sides' facts. Someone in the tree can be matched with only one of the file's people.
+   - The page has its own address, `/trees/:treeId/imports/:id`, and shows the import from matching to its report, so loading it again loses nothing. `GET /imports` gives the merged import that is matching, waiting for review or applying, so that Manage this tree leads back to it.
+   - Answers are kept in the browser as record IDs only, until the import ends. The API holds none before Apply, so they don't follow the owner to another device.
+   - After the tree changes, `rematch` keeps the answers that are still proposed. An expired import can't be matched again, as its file is gone, so the page offers to import it again.
+
 5. **Apply:** `POST /imports/:id/apply` with `{ treeVersion, accept: [{ file, person }] }`. The file side is the record ID the person gets when the file is read, since some files give no GEDCOM IDs or repeat them. The IDs made up for a file come from the import's ID, so reading it again gives the same ones. Only proposed pairs are accepted, and each person only once: anything else is a 400. The API checks the tree version hasn't moved: if it has, it answers 409 `tree_changed`, and the page offers `POST /imports/:id/rematch`, which runs matching again on the stored file. Otherwise, in one transaction, it moves the job to `applying` and holds the tree as an import does, then starts the import function.
 6. **Writing:** the function applies the merge rules with the tree's records kept.
    - Families match when their partners map onto the same tree family, or for one-parent families, the same parent and a shared child.
@@ -295,6 +302,7 @@ Importing into an empty tree works as before. A tree with data takes a merged im
 | `GET /api/trees/:treeId/duplicates`                            | editor                 | Likely and possible duplicate pairs (#201)               |
 | `POST /api/trees/:treeId/distinct-people`                      | editor                 | Marks two people as not the same (#201)                  |
 | `POST /api/trees/:treeId/imports`                              | owner                  | Gains `merge` (#202)                                     |
+| `GET /api/trees/:treeId/imports`                               | owner                  | The merged import under way, if any (#203)               |
 | `POST /api/trees/:treeId/imports/:id/apply`                    | owner                  | Applies the reviewed matches (#202)                      |
 | `POST /api/trees/:treeId/imports/:id/rematch`                  | owner                  | Matches the stored file again (#202)                     |
 

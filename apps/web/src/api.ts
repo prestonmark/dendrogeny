@@ -9,8 +9,10 @@ import {
   clearJobSchema,
   cloneJobSchema,
   conflictSchema,
+  currentImportResponseSchema,
   exportResponseSchema,
   importJobSchema,
+  importProposalSchema,
   familySchema,
   historyEntryDetailSchema,
   historyPageSchema,
@@ -36,12 +38,14 @@ import {
   type AdminTreeRequest,
   type AdminUser,
   type AdminUserList,
+  type ApplyImportRequest,
   type Change,
   type ChangeAbout,
   type ChangesResponse,
   type ClearJob,
   type CloneJob,
   type Conflict,
+  type CurrentImportResponse,
   type ExportResponse,
   type Family,
   type HistoryEntryDetail,
@@ -49,6 +53,7 @@ import {
   type RecordHistoryPage,
   type RecordType,
   type ImportJob,
+  type ImportProposal,
   type ImportUpload,
   type InvitationRequest,
   type DisplayName,
@@ -94,11 +99,29 @@ export interface Api {
    * and returns the same copy when the API answers 304 (ADR 0009).
    */
   fetchGraph(accessToken: string, treeId: string, known?: TreeGraph): Promise<TreeGraph>
-  /** Starts an import with the file's size, for an upload link. */
-  startImport(accessToken: string, treeId: string, size: number): Promise<StartImportResponse>
+  /** Starts an import with the file's size, for an upload link: merged into a tree with data. */
+  startImport(
+    accessToken: string,
+    treeId: string,
+    size: number,
+    options?: { merge: true },
+  ): Promise<StartImportResponse>
   /** Uploads the file straight to storage with the link startImport gave. */
   uploadImport(upload: ImportUpload, file: Blob): Promise<void>
   fetchImport(accessToken: string, treeId: string, importId: string): Promise<ImportJob>
+  /** The merged import under way in the tree, if there is one. */
+  fetchCurrentImport(accessToken: string, treeId: string): Promise<CurrentImportResponse>
+  /** What a merged import proposes, from the link its job gives. */
+  fetchProposal(url: string): Promise<ImportProposal>
+  /** Applies the matches the owner accepted. */
+  applyImport(
+    accessToken: string,
+    treeId: string,
+    importId: string,
+    request: ApplyImportRequest,
+  ): Promise<ImportJob>
+  /** Compares a merged import's file with the tree again. */
+  rematchImport(accessToken: string, treeId: string, importId: string): Promise<ImportJob>
   /** Writes an export and returns its download link. */
   startExport(accessToken: string, treeId: string): Promise<ExportResponse>
   /** Starts clearing the tree, confirmed with its exact name. */
@@ -325,10 +348,10 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         ...(known && { ifNoneMatch: `W/"${String(known.treeVersion)}"`, known }),
       }),
 
-    startImport: (accessToken, treeId, size) =>
+    startImport: (accessToken, treeId, size, options) =>
       call(treePath(treeId, 'imports'), accessToken, startImportResponseSchema, {
         method: 'POST',
-        body: { size },
+        body: { size, ...options },
       }),
 
     async uploadImport(upload, file) {
@@ -347,6 +370,36 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         treePath(treeId, `imports/${encodeURIComponent(importId)}`),
         accessToken,
         importJobSchema,
+      ),
+
+    fetchCurrentImport: (accessToken, treeId) =>
+      call(treePath(treeId, 'imports'), accessToken, currentImportResponseSchema),
+
+    async fetchProposal(url) {
+      // A presigned link: never the access token, and never the link in an error.
+      const response = await fetchFn(url)
+      if (!response.ok) {
+        throw new ApiError(response.status, `Proposal: ${String(response.status)}`)
+      }
+      const parsed = importProposalSchema.safeParse(await response.json())
+      if (!parsed.success) throw new ApiError(0, 'Proposal: unexpected response')
+      return parsed.data
+    },
+
+    applyImport: (accessToken, treeId, importId, request) =>
+      call(
+        treePath(treeId, `imports/${encodeURIComponent(importId)}/apply`),
+        accessToken,
+        importJobSchema,
+        { method: 'POST', body: request },
+      ),
+
+    rematchImport: (accessToken, treeId, importId) =>
+      call(
+        treePath(treeId, `imports/${encodeURIComponent(importId)}/rematch`),
+        accessToken,
+        importJobSchema,
+        { method: 'POST' },
       ),
 
     startExport: (accessToken, treeId) =>

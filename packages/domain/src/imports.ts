@@ -232,6 +232,21 @@ export const importJobSchema = z.discriminatedUnion('state', [
   }),
 ])
 
+/**
+ * `GET /api/trees/:treeId/imports`: the merged import under way in the tree, if there is one, so
+ * its owner can find their way back to it (#203).
+ */
+export const currentImportResponseSchema = z.object({
+  current: z
+    .object({
+      id: recordIdSchema,
+      state: z.enum(['matching', 'review', 'applying']),
+      /** One waiting for review: when its file and proposal are deleted. */
+      expiresAt: z.iso.datetime().optional(),
+    })
+    .optional(),
+})
+
 export type ImportState = (typeof IMPORT_STATES)[number]
 export type ImportFailure = (typeof IMPORT_FAILURES)[number]
 export type StartImportRequest = z.infer<typeof startImportRequestSchema>
@@ -244,3 +259,5 @@ export type ProposalCounts = z.infer<typeof proposalCountsSchema>
 export type ImportProposal = z.infer<typeof importProposalSchema>
 export type ApplyImportRequest = z.infer<typeof applyImportRequestSchema>
 export type ImportJob = z.infer<typeof importJobSchema>
+export type CurrentImportResponse = z.infer<typeof currentImportResponseSchema>
+export type CurrentImport = NonNullable<CurrentImportResponse['current']>

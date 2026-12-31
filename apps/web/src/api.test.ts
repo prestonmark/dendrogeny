@@ -1,6 +1,7 @@
 import type { Change, TreeGraph } from '@dendrogeny/domain'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, createApi } from './api.ts'
+import { PROPOSAL } from './testing/review.ts'
 
 describe('fetchMe', () => {
   it('sends the access token and returns the response', async () => {
@@ -127,6 +128,67 @@ describe('fetchImport', () => {
     await expect(createApi(fetchFn).fetchImport('token-1', TREE, JOB)).rejects.toThrow(
       /unexpected response/,
     )
+  })
+})
+
+// A merged import (#203).
+describe('importing into a tree with people in it', () => {
+  it('asks for the file to be merged', async () => {
+    const started = {
+      importId: JOB,
+      upload: { url: 'https://transfers.example.com/', fields: {} },
+      expiresAt: '2026-12-26T10:15:00.000Z',
+    }
+    const fetchFn = fakeFetch(Response.json(started, { status: 201 }))
+    await createApi(fetchFn).startImport('token-1', TREE, 5000, { merge: true })
+    expect(requestOf(fetchFn).init.body).toBe('{"size":5000,"merge":true}')
+  })
+
+  it('finds the import under way, if there is one', async () => {
+    const answer = { current: { id: JOB, state: 'review', expiresAt: '2027-01-02T12:00:00.000Z' } }
+    const fetchFn = fakeFetch(Response.json(answer))
+    expect(await createApi(fetchFn).fetchCurrentImport('token-1', TREE)).toEqual(answer)
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/imports`)
+  })
+
+  it('reads a proposal from its link, without the access token', async () => {
+    const url = 'https://transfers.example.com/proposals/one?X-Amz-Signature=sig'
+    const fetchFn = fakeFetch(Response.json(PROPOSAL))
+    expect(await createApi(fetchFn).fetchProposal(url)).toEqual(PROPOSAL)
+    const [asked, init] = fetchFn.mock.calls[0] ?? []
+    expect(asked).toBe(url)
+    expect(JSON.stringify(init ?? {})).not.toContain('Authorization')
+  })
+
+  it("fails when a proposal's link has stopped working, or it has the wrong shape", async () => {
+    const refused = fakeFetch(new Response('<Error/>', { status: 403 }))
+    await expect(createApi(refused).fetchProposal('https://x.example.com/')).rejects.toMatchObject({
+      status: 403,
+    })
+    const broken = fakeFetch(Response.json({ matches: 1 }))
+    await expect(createApi(broken).fetchProposal('https://x.example.com/')).rejects.toThrow(
+      /unexpected response/,
+    )
+  })
+
+  it('applies the matches accepted, or has the file compared again', async () => {
+    const job = {
+      id: JOB,
+      createdAt: '2026-12-26T10:00:00.000Z',
+      state: 'applying',
+      startedAt: '2026-12-26T10:01:00.000Z',
+    }
+    const body = { treeVersion: 7, accept: [{ file: JOB, person: TREE }] }
+    const applying = fakeFetch(Response.json(job, { status: 202 }))
+    expect(await createApi(applying).applyImport('token-1', TREE, JOB, body)).toEqual(job)
+    expect(requestOf(applying).url).toBe(`/api/trees/${TREE}/imports/${JOB}/apply`)
+    expect(requestOf(applying).init.method).toBe('POST')
+    expect(JSON.parse(requestOf(applying).init.body as string)).toEqual(body)
+
+    const matching = fakeFetch(Response.json({ ...job, state: 'matching' }, { status: 202 }))
+    await createApi(matching).rematchImport('token-1', TREE, JOB)
+    expect(requestOf(matching).url).toBe(`/api/trees/${TREE}/imports/${JOB}/rematch`)
+    expect(requestOf(matching).init.method).toBe('POST')
   })
 })
 

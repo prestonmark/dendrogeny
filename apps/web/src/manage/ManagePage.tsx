@@ -14,7 +14,7 @@ const ManageTree = lazy(() => import('./ManageTree.tsx'))
 /** The owner's page for renaming, importing, clearing and deleting the tree. */
 export function ManagePage() {
   usePageTitle('Manage')
-  const { tree } = useTree()
+  const { tree, graph } = useTree()
   const { api } = useServices()
   const { user } = useSession()
   const queryClient = useQueryClient()
@@ -47,6 +47,7 @@ export function ManagePage() {
         api={api}
         accessToken={user.accessToken}
         tree={tree}
+        hasPeople={graph.people.length > 0}
         onTreeChanged={() =>
           void queryClient.invalidateQueries({ queryKey: graphKey(tree.treeId) })
         }

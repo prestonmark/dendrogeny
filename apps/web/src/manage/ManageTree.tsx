@@ -6,13 +6,15 @@ import { PageHeading } from '../shell/page.tsx'
 import { CARD } from '../ui.tsx'
 import { ClearSection } from './ClearSection.tsx'
 import { DeleteSection } from './DeleteSection.tsx'
-import { ImportSection } from './ImportSection.tsx'
+import { ImportIntoTree } from './ImportIntoTree.tsx'
 import { RenameSection } from './RenameSection.tsx'
 
 export interface ManageTreeProps {
   api: Api
   accessToken: string
   tree: Pick<TreeSummary, 'treeId' | 'name'>
+  /** Whether the tree has people in it, so a file is reviewed before it's merged (#203). */
+  hasPeople: boolean
   /** Called when an import or a clear has changed the tree, so it can be loaded again. */
   onTreeChanged: () => void
   /** Whether the owner owns another tree; the only one they own can't be deleted. */
@@ -31,6 +33,7 @@ export default function ManageTree({
   api,
   accessToken,
   tree,
+  hasPeople,
   onTreeChanged,
   ownsAnotherTree,
   onTreeDeleted,
@@ -44,7 +47,7 @@ export default function ManageTree({
         <RenameSection {...props} treeName={tree.name} onRenamed={onTreeRenamed} />
       </Section>
       <Section title="Import a GEDCOM file">
-        <ImportSection {...props} onTreeChanged={onTreeChanged} />
+        <ImportIntoTree {...props} hasPeople={hasPeople} onTreeChanged={onTreeChanged} />
       </Section>
       <Section title="Clear the tree">
         <ClearSection {...props} treeName={tree.name} onTreeChanged={onTreeChanged} />
