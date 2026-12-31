@@ -121,6 +121,7 @@ describe('clearing', () => {
   it.each([
     ['import_in_progress', 'An import is running. Wait for it to finish, then clear the tree.'],
     ['clear_in_progress', 'The tree is already being cleared.'],
+    ['clone_in_progress', 'The tree is still being copied. Wait for it to finish, then clear it.'],
   ])('explains a clear the API refuses with %s', async (code, message) => {
     setUp(fakeApi({ startClear: () => Promise.reject(new ApiError(409, code, code)) }))
     type(NAME)

@@ -198,6 +198,44 @@ describe('createTree', () => {
   })
 })
 
+describe('startClone and fetchClone (#219)', () => {
+  const running = { id: JOB, state: 'running', startedAt: '2026-12-31T10:00:00.000Z' }
+
+  it('posts the name to the tree being cloned, and returns the new tree and its job', async () => {
+    const started = {
+      tree: { treeId: 'tree-copy', name: 'Copy of Ash Family', role: 'owner' },
+      clone: running,
+    }
+    const fetchFn = fakeFetch(Response.json(started, { status: 202 }))
+    expect(await createApi(fetchFn).startClone('token-1', TREE, 'Copy of Ash Family')).toEqual(
+      started,
+    )
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/clones`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"name":"Copy of Ash Family"}')
+  })
+
+  it("reads a clone's state, under the new tree", async () => {
+    const done = {
+      ...running,
+      state: 'done',
+      finishedAt: '2026-12-31T10:00:20.000Z',
+      copied: { people: 40, families: 15, sources: 3, rawRecords: 2 },
+    }
+    const fetchFn = fakeFetch(Response.json(done))
+    expect(await createApi(fetchFn).fetchClone('token-1', TREE, JOB)).toEqual(done)
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/clones/${JOB}`)
+  })
+
+  it("fails with the API's error code", async () => {
+    const fetchFn = fakeFetch(Response.json({ error: 'tree_limit' }, { status: 409 }))
+    await expect(
+      createApi(fetchFn).startClone('token-1', TREE, 'Copy of Ash Family'),
+    ).rejects.toMatchObject({ status: 409, code: 'tree_limit' })
+  })
+})
+
 describe('startDeletion and fetchDeletion', () => {
   const running = { id: JOB, state: 'running', startedAt: '2026-12-26T10:00:00.000Z' }
 

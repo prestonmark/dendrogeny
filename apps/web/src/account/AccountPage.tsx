@@ -34,6 +34,9 @@ function deleteFailure(error: unknown): string {
     if (error.code === 'import_in_progress' || error.code === 'clear_in_progress') {
       return 'A tree that would be deleted is busy with an import or clear. Try again once it has finished.'
     }
+    if (error.code === 'clone_in_progress') {
+      return 'A tree that would be deleted is still being copied. Try again once it has finished.'
+    }
   }
   return "We couldn't delete your account. Please try again."
 }

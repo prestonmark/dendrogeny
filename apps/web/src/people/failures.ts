@@ -5,6 +5,7 @@ import { SESSION_ENDED } from '../ui.tsx'
 export const BUSY: Readonly<Record<string, string>> = {
   import_in_progress: 'The tree is busy with an import. Try again when it has finished.',
   clear_in_progress: 'The tree is being cleared. Try again when it has finished.',
+  clone_in_progress: 'The tree is still being copied. Try again when it has finished.',
 }
 
 /** Why saving failed: the session ended, the role was taken away, the tree is busy, or else. */

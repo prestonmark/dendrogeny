@@ -168,6 +168,19 @@ export function HelpPage() {
         </p>
       </Section>
 
+      <Section title="Cloning a tree">
+        <p>
+          If you own a tree, you can clone any tree you&apos;re in, to try something out or to start
+          a branch of your own: choose Tree at the top, then Clone this tree. You get a new tree
+          with a copy of its people, families and sources, which only you can see until you invite
+          someone.
+        </p>
+        <p>
+          The tree&apos;s members, &quot;This is me&quot; links and history aren&apos;t copied.
+          Changes to one don&apos;t reach the other.
+        </p>
+      </Section>
+
       <Section title="Looking after a tree">
         <p>
           Owners can invite relatives, change their roles, import a GEDCOM file and rename the tree:

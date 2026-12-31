@@ -423,14 +423,15 @@ describe('deleting', () => {
     )
   })
 
-  it('explains when the tree is busy', async () => {
+  it.each([
+    ['import_in_progress', 'The tree is busy with an import. Try again when it has finished.'],
+    ['clone_in_progress', 'The tree is still being copied. Try again when it has finished.'],
+  ])('explains when the tree is busy (%s)', async (code, message) => {
     const api = personApi('editor', {
-      saveChanges: () => Promise.reject(new ApiError(409, 'busy', 'import_in_progress')),
+      saveChanges: () => Promise.reject(new ApiError(409, 'busy', code)),
     })
     const { dialog } = await openDelete(api)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Hazel Brightwater' }))
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      'The tree is busy with an import. Try again when it has finished.',
-    )
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(message)
   })
 })

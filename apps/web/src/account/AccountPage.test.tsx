@@ -384,6 +384,11 @@ describe('deleting the account', () => {
       'A tree that would be deleted is busy with an import or clear. Try again once it has finished.',
     ],
     [
+      'a tree is still being copied (#219)',
+      new ApiError(409, 'busy', 'clone_in_progress'),
+      'A tree that would be deleted is still being copied. Try again once it has finished.',
+    ],
+    [
       'they became an admin since the page loaded (#143)',
       new ApiError(409, 'admin', 'admin_account'),
       "An admin's account can't be deleted here. Stop being an admin first, with pnpm admin --remove.",

@@ -77,8 +77,8 @@ function AdminLinks({ close }: { close: () => void }) {
 
 /**
  * The tree being looked at (#172): your trees when you have several, Manage this tree and
- * Members for owners, Recent changes (#197) and Download as GEDCOM for everyone (#193), Create a tree for anyone who owns
- * one, and Leave this tree.
+ * Members for owners, Recent changes (#197) and Download as GEDCOM (#193) for everyone, Clone
+ * this tree (#219) and Create a tree for anyone who owns one, and Leave this tree.
  */
 function TreeMenu({ tree }: { tree: TreeSummary }) {
   const [leaving, setLeaving] = useState(false)
@@ -143,16 +143,28 @@ function TreeMenu({ tree }: { tree: TreeSummary }) {
               </Link>
             </li>
             {ownsATree && (
-              <li>
-                <Link
-                  to="/trees/new"
-                  onClick={close}
-                  className={`flex items-center gap-2 ${MENU_ITEM}`}
-                >
-                  <AcornMark size={18} className="shrink-0 text-accent" />
-                  Create a tree
-                </Link>
-              </li>
+              <>
+                <li>
+                  <Link
+                    to="/trees/$treeId/clone"
+                    params={{ treeId: tree.treeId }}
+                    onClick={close}
+                    className={MENU_ITEM}
+                  >
+                    Clone this tree
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/trees/new"
+                    onClick={close}
+                    className={`flex items-center gap-2 ${MENU_ITEM}`}
+                  >
+                    <AcornMark size={18} className="shrink-0 text-accent" />
+                    Create a tree
+                  </Link>
+                </li>
+              </>
             )}
             <li>
               <button

@@ -156,7 +156,7 @@ Done when every member can download the tree, the app records who changed what a
 - [x] Undo a change or restore an earlier version (#198)
 - [x] Remove one record's history on request (#211)
 - [x] Clone a tree: API and background job (#199)
-- [ ] Clone this tree in the web app (#219)
+- [x] Clone this tree in the web app (#219)
 - [ ] Find likely duplicate people (#200)
 - [ ] Merge two people, and a Possible duplicates page (#201)
 - [ ] Import into a tree with data: matching and merging (#202)

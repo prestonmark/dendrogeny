@@ -108,9 +108,7 @@ export async function openMore(page: Page) {
  * Checks the page with axe for WCAG 2.2 A and AA problems, failing on serious or critical
  * ones, in whichever colour scheme the project uses (ADR 0010).
  *
- * Waits for the family tree to stop gliding first. axe compares each box's name with the lines
- * of it that are in view, so a box caught crossing the edge, with a short middle line already
- * out of view, looks as if its name were wrong (label-content-name-mismatch).
+ * Waits for the family tree to stop gliding first, so that what's measured is what's there.
  */
 export async function expectAccessible(page: Page, { include }: { include?: string } = {}) {
   await treeAtRest(page)
@@ -124,10 +122,41 @@ export async function expectAccessible(page: Page, { include }: { include?: stri
   // `include` checks one part of the page, such as an open menu, on its own.
   if (include !== undefined) builder.include(include)
   const results = await builder.analyze()
-  const serious = results.violations
-    .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
-    .map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target.join(' ')) }))
+  const serious: { id: string; targets: string[] }[] = []
+  for (const { id, impact, nodes } of results.violations) {
+    if (impact !== 'serious' && impact !== 'critical') continue
+    const targets: string[] = []
+    for (const node of nodes) {
+      const target = node.target.join(' ')
+      if (id === 'label-content-name-mismatch' && (await isCutOff(page, target))) continue
+      targets.push(target)
+    }
+    if (targets.length > 0) serious.push({ id, targets })
+  }
   expect(serious).toEqual([])
+}
+
+/**
+ * Whether something is partly outside what it scrolls or moves in, as a person's box can be at
+ * the edge of the family tree. axe compares a box's name with only the lines of it in view, so
+ * with a short middle line out of view the name looks wrong though it isn't. Which boxes the
+ * edge cuts depends on who the tree opens on, and so on the random IDs of an import.
+ */
+async function isCutOff(page: Page, target: string): Promise<boolean> {
+  return page.locator(target).evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    for (let outer = element.parentElement; outer; outer = outer.parentElement) {
+      if (getComputedStyle(outer).overflow !== 'hidden') continue
+      const frame = outer.getBoundingClientRect()
+      return (
+        box.left < frame.left ||
+        box.right > frame.right ||
+        box.top < frame.top ||
+        box.bottom > frame.bottom
+      )
+    }
+    return false
+  })
 }
 
 /** Empties the sample tree through the API, so each test starts from the same place. */

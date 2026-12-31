@@ -172,6 +172,7 @@ describe('an import the API refuses', () => {
     ['tree_not_empty', /already has people in it\. Clear it first/],
     ['import_in_progress', /Another import is already running/],
     ['clear_in_progress', /being cleared/],
+    ['clone_in_progress', /still being copied/],
   ])('explains %s', async (code, message) => {
     const api = fakeApi({ startImport: () => Promise.reject(new ApiError(409, code, code)) })
     setUp(api)

@@ -23,6 +23,7 @@ const REFUSALS: Record<string, string> = {
   tree_not_empty: FAILURES.tree_not_empty,
   import_in_progress: 'Another import is already running. Wait for it to finish.',
   clear_in_progress: "The tree is being cleared. Import when it's done.",
+  clone_in_progress: 'The tree is still being copied. Wait for it to finish.',
 }
 
 type State =

@@ -1,4 +1,4 @@
-import type { ClearJob, ImportJob, ImportJobReport, TreeGraph } from '@dendrogeny/domain'
+import type { ClearJob, CloneJob, ImportJob, ImportJobReport, TreeGraph } from '@dendrogeny/domain'
 import { vi } from 'vitest'
 import type { Api } from '../api.ts'
 
@@ -20,6 +20,8 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     startExport: vi.fn<Api['startExport']>(overrides.startExport ?? unused),
     startClear: vi.fn<Api['startClear']>(overrides.startClear ?? unused),
     fetchClear: vi.fn<Api['fetchClear']>(overrides.fetchClear ?? unused),
+    startClone: vi.fn<Api['startClone']>(overrides.startClone ?? unused),
+    fetchClone: vi.fn<Api['fetchClone']>(overrides.fetchClone ?? unused),
     fetchHistory: vi.fn<Api['fetchHistory']>(overrides.fetchHistory ?? unused),
     fetchHistoryEntry: vi.fn<Api['fetchHistoryEntry']>(overrides.fetchHistoryEntry ?? unused),
     fetchPersonHistory: vi.fn<Api['fetchPersonHistory']>(overrides.fetchPersonHistory ?? unused),
@@ -167,3 +169,21 @@ export const clearJobs = {
     failure,
   }),
 } satisfies Record<string, ClearJob | ((failure: never) => ClearJob)>
+
+const cloneBase = { id: JOB, startedAt: '2026-12-31T10:00:00.000Z' }
+
+export const cloneJobs = {
+  running: { ...cloneBase, state: 'running' },
+  done: {
+    ...cloneBase,
+    state: 'done',
+    finishedAt: '2026-12-31T10:00:20.000Z',
+    copied: { people: 40, families: 15, sources: 1, rawRecords: 2 },
+  },
+  failed: (failure: Extract<CloneJob, { state: 'failed' }>['failure']): CloneJob => ({
+    ...cloneBase,
+    state: 'failed',
+    finishedAt: '2026-12-31T10:00:20.000Z',
+    failure,
+  }),
+} satisfies Record<string, CloneJob | ((failure: never) => CloneJob)>

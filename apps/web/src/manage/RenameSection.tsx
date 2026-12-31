@@ -8,6 +8,7 @@ import { treeNameMessage } from '../trees/tree-name.ts'
 const REFUSALS: Record<string, string> = {
   import_in_progress: 'An import is running. Wait for it to finish, then rename the tree.',
   clear_in_progress: 'The tree is being cleared. Wait for it to finish, then rename it.',
+  clone_in_progress: 'The tree is still being copied. Wait for it to finish, then rename it.',
 }
 
 function renameFailure(error: unknown): string {

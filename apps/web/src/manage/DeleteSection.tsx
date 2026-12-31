@@ -17,6 +17,7 @@ const REFUSALS: Record<string, string> = {
   last_owned_tree: ONLY_TREE,
   import_in_progress: 'An import is running. Wait for it to finish, then delete the tree.',
   clear_in_progress: 'The tree is being cleared. Wait for it to finish, then delete it.',
+  clone_in_progress: 'The tree is still being copied. Wait for it to finish, then delete it.',
 }
 
 type State = { kind: 'confirming'; message?: string } | { kind: 'deleting' }
