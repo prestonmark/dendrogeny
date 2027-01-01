@@ -98,7 +98,7 @@ describe('the help pictures', () => {
     ],
     [
       <OptionsPicture key="options" />,
-      'The Options panel: More and Fewer for the generations above and below, then Print and Save as image.',
+      'The Options panel: More and Fewer for the generations above and below, then Print, Save as image and Show photos.',
     ],
     [
       <AddRelativesPicture key="add" />,

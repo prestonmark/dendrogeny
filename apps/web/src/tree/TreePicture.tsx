@@ -1,12 +1,12 @@
 import type { TreeGraphPerson } from '@dendrogeny/domain'
-import { Fragment, type Ref } from 'react'
+import { Fragment, useSyncExternalStore, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { lifeYears } from '../people/life-years.ts'
 import {
   BOX_HEIGHT,
   BOX_WIDTH,
   boxCenter,
-  boxLines,
+  boxContents,
   familyLines,
   hiddenMarker,
   lineKey,
@@ -16,7 +16,8 @@ import {
   YEARS_LINE,
   type BoxLine,
 } from './drawing.ts'
-import { FOCUS_KEY, type TreeLayout } from './layout.ts'
+import { FOCUS_KEY, type LayoutBox, type PersonBox, type TreeLayout } from './layout.ts'
+import type { TreePhotos } from './tree-photos.ts'
 
 /**
  * The tree as a plain picture, for printing and "Save as image" (ADR 0010, #93): the same
@@ -27,6 +28,9 @@ import { FOCUS_KEY, type TreeLayout } from './layout.ts'
  * It lives at the end of the page's body, outside the app, hidden until printed: the print
  * style sheet in index.css then shows it alone, scaled to fit the page. It only exists while
  * the tree is open, so other pages print as they are.
+ *
+ * Main photos are inside the picture itself (#241), as links to them stop working. Someone
+ * whose photo hasn't loaded has a box without one, so there are no gaps.
  */
 
 const INK = '#000000'
@@ -34,6 +38,7 @@ const PAPER = '#ffffff'
 const FONTS = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 /** The saved file's name, which names no one: browsers keep a list of downloads on disk. */
 const FILE_NAME = 'family-tree.svg'
+const LONGEST_WAIT_MS = 5_000
 
 const LINE_TEXT: Record<BoxLine['kind'], { fontSize: number; fontWeight?: number; italic?: true }> =
   {
@@ -55,13 +60,18 @@ interface TreePictureProps {
   layout: TreeLayout
   people: ReadonlyMap<string, TreeGraphPerson>
   title: string
+  /** Undefined when photos are turned off. */
+  photos?: TreePhotos | undefined
   pictureRef?: Ref<SVGSVGElement>
 }
 
-function TreePicture({ layout, people, title, pictureRef }: TreePictureProps) {
+function TreePicture({ layout, people, title, photos, pictureRef }: TreePictureProps) {
   const bounds = pictureBounds(layout.boxes)
   const byKey = new Map(layout.boxes.map((box) => [box.key, box]))
   const nameOf = (personId: string) => people.get(personId)?.name ?? ''
+  const anyPhotos =
+    photos !== undefined &&
+    layout.boxes.some((box) => box.kind === 'person' && people.get(box.personId)?.mainPhoto)
   return (
     <svg
       ref={pictureRef}
@@ -73,6 +83,7 @@ function TreePicture({ layout, people, title, pictureRef }: TreePictureProps) {
       fill={INK}
     >
       <title>{title}</title>
+      {anyPhotos && <PhotoCorners id={PRINTED_CORNERS} />}
       <rect x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill={PAPER} />
       {layout.connectors.map((connector) => {
         if (connector.kind === 'partners') {
@@ -133,67 +144,134 @@ function TreePicture({ layout, people, title, pictureRef }: TreePictureProps) {
         )
       })}
       {layout.boxes.map((box) => {
-        const { x, y } = boxCenter(box)
-        const outline = {
-          x: x - BOX_WIDTH / 2,
-          y: y - BOX_HEIGHT / 2,
-          width: BOX_WIDTH,
-          height: BOX_HEIGHT,
-          rx: 12,
-          stroke: INK,
-        }
-        if (box.kind === 'missing-parent') {
+        if (box.kind === 'person') {
           return (
-            <g key={box.key}>
-              <rect {...outline} fill="none" strokeDasharray="4 4" />
-              <text
-                x={x}
-                y={y}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize={YEARS_LINE.size}
-                fontStyle="italic"
-              >
-                Not recorded
-              </text>
-            </g>
+            <PictureBox
+              key={`${box.key}:${box.personId}`}
+              box={box}
+              person={people.get(box.personId)}
+              photos={photos}
+            />
           )
         }
-        const person = people.get(box.personId)
-        const lines = boxLines(person?.name ?? '', person && lifeYears(person), y)
-        const current = box.key === FOCUS_KEY
+        const { x, y } = boxCenter(box)
         return (
-          <g key={`${box.key}:${box.personId}`}>
-            <rect
-              {...outline}
-              fill={PAPER}
-              strokeWidth={current ? 3 : 1}
-              strokeDasharray={box.repeated ? '6 3' : undefined}
-            />
-            <text textAnchor="middle">
-              {lines.map((line, position) => {
-                const look = LINE_TEXT[line.kind]
-                return (
-                  <Fragment key={position}>
-                    {position > 0 && ' '}
-                    <tspan
-                      x={x}
-                      y={line.baseline}
-                      fontSize={look.fontSize}
-                      fontWeight={look.fontWeight}
-                      fontStyle={look.italic && 'italic'}
-                    >
-                      {line.text}
-                    </tspan>
-                  </Fragment>
-                )
-              })}
+          <g key={box.key}>
+            <rect {...outlineOf(box)} fill="none" strokeDasharray="4 4" />
+            <text
+              x={x}
+              y={y}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fontSize={YEARS_LINE.size}
+              fontStyle="italic"
+            >
+              Not recorded
             </text>
           </g>
         )
       })}
     </svg>
   )
+}
+
+const PRINTED_CORNERS = 'printed-photo-corners'
+
+/** Rounds the corners of every photo that uses it, whatever its place. */
+export function PhotoCorners({ id }: { id: string }) {
+  return (
+    <clipPath id={id} clipPathUnits="objectBoundingBox">
+      <rect width={1} height={1} rx={0.16} />
+    </clipPath>
+  )
+}
+
+/** Someone's main photo, as `TreePhotos.get` gives it. */
+export function usePhoto(
+  photos: TreePhotos | undefined,
+  person: TreeGraphPerson | undefined,
+): string | null | undefined {
+  const fileId = person?.mainPhoto
+  return useSyncExternalStore(photos?.subscribe ?? neverChanges, () =>
+    photos === undefined || fileId === undefined ? null : photos.get(fileId),
+  )
+}
+
+const neverChanges = () => () => undefined
+
+function outlineOf(box: LayoutBox) {
+  const { x, y } = boxCenter(box)
+  return {
+    x: x - BOX_WIDTH / 2,
+    y: y - BOX_HEIGHT / 2,
+    width: BOX_WIDTH,
+    height: BOX_HEIGHT,
+    rx: 12,
+    stroke: INK,
+  }
+}
+
+function PictureBox({
+  box,
+  person,
+  photos,
+}: {
+  box: PersonBox
+  person: TreeGraphPerson | undefined
+  photos: TreePhotos | undefined
+}) {
+  const photo = usePhoto(photos, person) ?? undefined
+  const { text, lines, ...contents } = boxContents(
+    boxCenter(box),
+    person?.name ?? '',
+    person && lifeYears(person),
+    photo !== undefined,
+  )
+  return (
+    <g>
+      <rect
+        {...outlineOf(box)}
+        fill={PAPER}
+        strokeWidth={box.key === FOCUS_KEY ? 3 : 1}
+        strokeDasharray={box.repeated ? '6 3' : undefined}
+      />
+      {contents.photo && (
+        <image
+          {...contents.photo}
+          href={photo}
+          preserveAspectRatio="xMidYMid slice"
+          clipPath={`url(#${PRINTED_CORNERS})`}
+        />
+      )}
+      <text textAnchor={text.anchor}>
+        {lines.map((line, position) => {
+          const look = LINE_TEXT[line.kind]
+          return (
+            <Fragment key={position}>
+              {position > 0 && ' '}
+              <tspan
+                x={text.x}
+                y={line.baseline}
+                fontSize={look.fontSize}
+                fontWeight={look.fontWeight}
+                fontStyle={look.italic && 'italic'}
+              >
+                {line.text}
+              </tspan>
+            </Fragment>
+          )
+        })}
+      </text>
+    </g>
+  )
+}
+
+/** Waits until a picture's photos can be drawn at once, as printing doesn't wait for them. */
+export async function readyToDraw(picture: SVGSVGElement): Promise<void> {
+  const images = [...picture.querySelectorAll<SVGImageElement & Partial<HTMLImageElement>>('image')]
+  // One that can't be drawn is a gap in the picture, not a reason to stop.
+  const all = Promise.allSettled(images.flatMap((image) => image.decode?.() ?? []))
+  await Promise.race([all, new Promise((resolve) => setTimeout(resolve, LONGEST_WAIT_MS))])
 }
 
 /** Downloads a picture as a standalone SVG file. */

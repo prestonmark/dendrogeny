@@ -158,7 +158,7 @@ function Pill({
 export function OptionsPicture() {
   return (
     <HelpPicture
-      label="The Options panel: More and Fewer for the generations above and below, then Print and Save as image."
+      label="The Options panel: More and Fewer for the generations above and below, then Print, Save as image and Show photos."
       width={420}
       height={240}
     >
@@ -171,7 +171,9 @@ export function OptionsPicture() {
       <Pill x={212} y={134} width={64} word="Fewer" />
       <Pill x={284} y={134} width={56} word="More" />
       <rect x="84" y="184" width="88" height="20" rx="10" className={BOX} strokeWidth="2" />
-      <rect x="180" y="184" width="104" height="20" rx="10" className={BOX} strokeWidth="2" />
+      <rect x="180" y="184" width="88" height="20" rx="10" className={BOX} strokeWidth="2" />
+      <rect x="280" y="188" width="12" height="12" rx="3" className="fill-accent" />
+      <Bar x={298} y={194} width={40} />
     </HelpPicture>
   )
 }

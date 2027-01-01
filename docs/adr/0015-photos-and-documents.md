@@ -104,6 +104,15 @@ The 5 GB limit adds up the tree's file items when an upload starts, counting sma
 - **Undoing or restoring after its file has gone** brings the person back without it. Otherwise an old main photo would stop a deleted person from ever coming back.
 - **The graph gives only its file**, which adds about 0.5 MB, uncompressed, to a tree of 10,000 people who all have one. `GET /media` says whose main photo came from each photo, for the warning before deleting one.
 
+### Main photos in the tree (#241)
+
+- **Boxes stay one size.** The photo is a 52-pixel square at the left, with the words beside it. There's room for about 13 letters a line instead of 22, so a name can take three lines. Someone without one, or whose photo can't be loaded, has the same box as before.
+- **Each is fetched once and kept in memory as a data URL**, as browsers may not keep the files themselves. The screen, the print and the saved image use the same one, so the saved file has no links in it that would stop working.
+- **Only those near the screen are fetched**: in view or up to half a view beyond, six at a time, once the tree stops moving. Zoomed out until a face would be under 16 pixels, no more are.
+- **Print and Save as image first fetch the rest.** If some can't be loaded, they go on without them and say how many. Printing from the browser's own menu can't wait, so it has only those already loaded.
+- **Show photos**, in Options, turns them off everywhere in the tree. Turning them off is kept in the browser's storage, which says nothing about anyone. This differs from the choice of view (ADR 0013), which is in the address, as it changes what a link shows.
+- **Dragging moves only the frame around the boxes**, instead of drawing each box again. On a phone-sized screen with its processor slowed six times, in a made-up tree of 10,000 people who all have a photo, usual views drag at full speed. With 766 boxes, 95% of the steps of a drag take at most 50 ms, and took 167 before.
+
 ### Viewing (#235)
 
 - **`POST /file-links`** gives presigned links for up to 100 of a tree's files, for any member. Each lasts 15 minutes. The key is built from the tree in the address, whose membership was checked, so a link can't reach another tree. Files the tree doesn't have, or that have gone, are left out of the answer.

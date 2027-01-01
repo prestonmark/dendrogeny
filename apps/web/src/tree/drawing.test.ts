@@ -4,6 +4,7 @@ import {
   BOX_HEIGHT,
   BOX_WIDTH,
   boxCenter,
+  boxContents,
   centeredOn,
   COLUMN_WIDTH,
   connectorLook,
@@ -17,6 +18,8 @@ import {
   PICTURE_MARGIN,
   pictureBounds,
   partnersLine,
+  PHOTO_SIZE,
+  photosWanted,
   ROW_HEIGHT,
 } from './drawing.ts'
 import type { LayoutBox } from './layout.ts'
@@ -128,6 +131,103 @@ describe('wrapText', () => {
     expect(wrapText('Wolfeschlegelsteinhausenbergerdorff', 22, 2)).toEqual([
       'Wolfeschlegelsteinhau…',
     ])
+  })
+})
+
+describe('boxContents (#241)', () => {
+  const at = { x: 200, y: 136 }
+  const words = (name: string, years: string | undefined, photo: boolean) =>
+    boxContents(at, name, years, photo).lines.map(({ text }) => text)
+
+  it('centers the words of someone without a photo across their box, as before', () => {
+    const contents = boxContents(at, 'Ivy Larkspur', '1850 – 1921', false)
+    expect(contents.photo).toBeUndefined()
+    expect(contents.text).toEqual({ x: 200, anchor: 'middle' })
+    expect(contents.lines).toMatchObject([
+      { text: 'Ivy Larkspur', kind: 'name' },
+      { text: '1850 – 1921', kind: 'years' },
+    ])
+    expect(words('Bartholomew Montgomery-Larkspur', undefined, false)).toEqual([
+      'Bartholomew',
+      'Montgomery-Larkspur',
+    ])
+  })
+
+  it('puts a photo at the left of the box, and the words beside it', () => {
+    const { photo, text } = boxContents(at, 'Ivy Larkspur', '1850 – 1921', true)
+    const left = at.x - BOX_WIDTH / 2
+    if (!photo) throw new Error('No photo')
+    expect(photo).toMatchObject({ width: PHOTO_SIZE, height: PHOTO_SIZE })
+    expect(photo.x).toBeGreaterThan(left)
+    expect(photo.y + PHOTO_SIZE / 2).toBe(at.y)
+    expect(text.anchor).toBe('start')
+    expect(text.x).toBeGreaterThan(photo.x + PHOTO_SIZE)
+    expect(text.x).toBeLessThan(left + BOX_WIDTH / 2)
+  })
+
+  it('breaks a name over up to three lines beside a photo, where there is less room', () => {
+    expect(words('Ivy Larkspur', '1850 – 1921', true)).toEqual(['Ivy Larkspur', '1850 – 1921'])
+    expect(words('Temperance Marrowdale', undefined, true)).toEqual(['Temperance', 'Marrowdale'])
+    expect(words('Ivy Temperance Marrowdale', '1850 – 1921', true)).toEqual([
+      'Ivy',
+      'Temperance',
+      'Marrowdale',
+      '1850 – 1921',
+    ])
+  })
+
+  it('gives the name two lines when the years need two', () => {
+    const lines = words('Ivy Temperance Marrowdale', 'about 1850 – about 1921', true)
+    expect(lines).toHaveLength(4)
+    expect(lines[1]?.endsWith('…')).toBe(true)
+    expect(lines.slice(2).join(' ')).toBe('about 1850 – about 1921')
+  })
+
+  it('keeps every line inside the box', () => {
+    for (const photo of [true, false]) {
+      for (const years of [undefined, '1850 – 1921', '15 March 1700/01 – 3 February 1749']) {
+        const name = 'Bartholomew Fitzwilliam Montgomery Larkspur the Younger'
+        for (const { baseline } of boxContents(at, name, years, photo).lines) {
+          expect(baseline).toBeGreaterThan(at.y - BOX_HEIGHT / 2 + 10)
+          expect(baseline).toBeLessThan(at.y + BOX_HEIGHT / 2 - 3)
+        }
+      }
+    }
+  })
+})
+
+describe('photosWanted (#241)', () => {
+  const size = { width: 800, height: 600 }
+  const row = [-20, -4, -1, 0, 1, 4, 20].map((x) => ({ x, generation: 0 }))
+  const across = (view: { x: number; y: number; k: number }, boxes = row) =>
+    photosWanted(boxes, view, size).map(({ x }) => x)
+
+  it('are those in view and up to half a view beyond it', () => {
+    // 800 wide with the focus person in the middle: 400 each way, and 400 more.
+    expect(across({ x: 400, y: 300, k: 1 })).toEqual([-4, -1, 0, 1, 4])
+  })
+
+  it('follow the view as it moves', () => {
+    expect(across({ x: 400 - 20 * COLUMN_WIDTH, y: 300, k: 1 })).toEqual([20])
+  })
+
+  it('leave out rows far above and below', () => {
+    const column = [-10, -1, 0, 1, 10].map((generation) => ({ x: 0, generation }))
+    expect(
+      photosWanted(column, { x: 400, y: 300, k: 1 }, size).map((box) => box.generation),
+    ).toEqual([-1, 0, 1])
+  })
+
+  it('are more when zoomed out', () => {
+    expect(across({ x: 400, y: 300, k: 0.5 }, [{ x: 7, generation: 0 }])).toEqual([7])
+  })
+
+  it('are none when zoomed out until a face would be a dot', () => {
+    expect(across({ x: 400, y: 300, k: 0.2 })).toEqual([])
+  })
+
+  it('are none before the view has a size', () => {
+    expect(photosWanted(row, { x: 0, y: 0, k: 1 }, { width: 0, height: 0 })).toEqual([])
   })
 })
 
