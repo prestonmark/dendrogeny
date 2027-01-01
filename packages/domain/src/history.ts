@@ -3,6 +3,7 @@ import { changeAboutSchema } from './changes.ts'
 import { CLEAR_FAILURES } from './clear.ts'
 import { IMPORT_FAILURES } from './imports.ts'
 import {
+  MEDIA_FORMATS,
   RECORD_TYPES,
   familySchema,
   mediaSchema,
@@ -35,6 +36,26 @@ export const historyRecordSchema = z.object({
 })
 
 export type HistoryRecord = z.infer<typeof historyRecordSchema>
+
+/** What an edit did to one photo or document (#243). */
+export const HISTORY_MEDIA_CHANGES = ['added', 'edited', 'deleted', 'linked', 'unlinked'] as const
+
+/** The most photos and documents an entry says something of. */
+export const MAX_HISTORY_MEDIA = 100
+
+/**
+ * One photo or document an edit changed, or linked to or unlinked from a record, so that lists
+ * of changes can say so and show it without reading copies. One both linked and unlinked is there
+ * twice. Like the rest of an entry, it has no title or other details.
+ */
+export const historyMediaSchema = z.object({
+  id: recordIdSchema,
+  change: z.enum(HISTORY_MEDIA_CHANGES),
+  fileId: recordIdSchema,
+  format: z.enum(MEDIA_FORMATS),
+})
+
+export type HistoryMedia = z.infer<typeof historyMediaSchema>
 
 /**
  * A member an entry names, as the caller may see them. A current member shows by the display
@@ -94,6 +115,8 @@ export const historyEditEntrySchema = z.object({
   /** The tree version the edit made. */
   treeVersion: z.number().int().min(0),
   records: z.array(historyRecordSchema),
+  /** Left out when there are none, and in entries made before #243. */
+  media: z.array(historyMediaSchema).optional(),
   /** The entry it undid, or whose version of a record it restored (#198). */
   about: changeAboutSchema.optional(),
 })

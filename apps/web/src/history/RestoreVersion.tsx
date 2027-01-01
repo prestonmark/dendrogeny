@@ -1,4 +1,4 @@
-import { restoreRequest, type Person, type RestoreFrom } from '@dendrogeny/domain'
+import { restoreRequest, type LeftOut, type Person, type RestoreFrom } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ApiError } from '../api.ts'
@@ -35,7 +35,8 @@ export function RestoreDialog({
   from: RestoreFrom | undefined
   /** The entry that deleted them, if one did. */
   deletedBy: string | undefined
-  onRestored: () => void
+  /** Told what it came back without, as that no longer exists (#243). */
+  onRestored: (leftOut: LeftOut) => void
   onClose: () => void
 }) {
   const { api } = useServices()
@@ -52,9 +53,9 @@ export function RestoreDialog({
         treeId,
         restoreRequest(version.entryId, 'person', version.copy, current),
       ),
-    onSuccess: async () => {
+    onSuccess: async ({ leftOut }) => {
       await queryClient.refetchQueries({ queryKey: graphKey(treeId) })
-      onRestored()
+      onRestored(leftOut)
     },
     onError: (error) => {
       if (!isConflict(error)) return

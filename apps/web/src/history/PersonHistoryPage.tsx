@@ -2,6 +2,7 @@ import {
   hasAtLeastRole,
   type HistoryCopy,
   type HistoryRecord,
+  type LeftOut,
   type Person,
   type RecordChange,
   type RecordHistoryPage,
@@ -16,7 +17,9 @@ import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Button, CARD, LINK, Status } from '../ui.tsx'
+import { ChangePhotos, mediaLinkedIn } from './ChangePhotos.tsx'
 import { copyLines, type NameLookup } from './difference-words.ts'
+import { leftOutWords } from './put-back.ts'
 import { copiedPersonName, useNameLookup } from './record-lookup.ts'
 import { REMOVED, RemoveHistory } from './RemoveHistory.tsx'
 import { RestoreDialog, type PersonVersion } from './RestoreVersion.tsx'
@@ -136,10 +139,14 @@ export function PersonHistoryPage() {
       ),
     [changes, personId],
   )
-  const lookup = useNameLookup(copies, graph)
+  const entryMedia = useMemo(
+    () => changes.flatMap(({ entry }) => (entry.kind === 'edit' ? (entry.media ?? []) : [])),
+    [changes],
+  )
+  const lookup = useNameLookup(copies, graph, entryMedia)
 
   const [restoring, setRestoring] = useState<PersonVersion>()
-  const [done, setDone] = useState<'restored' | 'removed'>()
+  const [done, setDone] = useState<{ restored: LeftOut } | 'removed'>()
   const canEdit = hasAtLeastRole(tree.role, 'editor')
   let from: RestoreFrom | undefined
   if (now) {
@@ -208,7 +215,13 @@ export function PersonHistoryPage() {
         </>
       ) : (
         <>
-          {done === 'restored' && <Status>The earlier version is now the current one.</Status>}
+          {done !== undefined && done !== 'removed' && (
+            <Status>
+              {['The earlier version is now the current one.', ...leftOutWords(done.restored)].join(
+                ' ',
+              )}
+            </Status>
+          )}
           {done === 'removed' && <Status>The history has been removed.</Status>}
           {waiting && <Loading>The latest change is still being saved…</Loading>}
           {behind && gaveUp && (
@@ -293,9 +306,9 @@ export function PersonHistoryPage() {
               ? latest.entry.entryId
               : undefined
           }
-          onRestored={() => {
+          onRestored={(leftOut) => {
             setRestoring(undefined)
-            setDone('restored')
+            setDone({ restored: leftOut })
             setGaveUp(false)
           }}
           onClose={() => {
@@ -358,6 +371,7 @@ function Change({
           ))}
         </ul>
       )}
+      {copy && entry.kind === 'edit' && <ChangePhotos media={mediaLinkedIn(copy, entry.media)} />}
       <p className="text-sm">
         <Link
           to="/trees/$treeId/history/$entryId"

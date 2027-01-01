@@ -2,6 +2,7 @@ import { parseDate, type GenealogicalDate } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
 import {
   familyDifferenceLines,
+  mediaDifferenceLines,
   personDifferenceLines,
   sourceDifferenceLines,
   type NameLookup,
@@ -17,6 +18,7 @@ const WREN = id(3)
 const GONE = id(9)
 const REGISTER = id(201)
 const LOST_SOURCE = id(209)
+const [MILL, FAIR, DEED, LOST_PHOTO, LOST] = [id(301), id(302), id(303), id(308), id(309)]
 
 function date(text: string): GenealogicalDate {
   const parsed = parseDate(text)
@@ -28,6 +30,15 @@ const lookup: NameLookup = {
   person: (personId) =>
     ({ [IVY]: 'Ivy Larkspur', [ROWAN]: 'Rowan Larkspur', [WREN]: 'Wren Larkspur' })[personId],
   source: (sourceId) => (sourceId === REGISTER ? 'Fernsby parish register' : undefined),
+  media: (mediaId) =>
+    (
+      ({
+        [MILL]: { kind: 'photo', title: 'The mill', gone: false },
+        [FAIR]: { kind: 'photo', gone: false },
+        [DEED]: { kind: 'document', title: 'Deed of sale', gone: true },
+        [LOST_PHOTO]: { kind: 'photo', gone: true },
+      }) as const
+    )[mediaId],
 }
 
 describe('personDifferenceLines', () => {
@@ -254,15 +265,18 @@ describe('familyDifferenceLines', () => {
 describe('sourceDifferenceLines', () => {
   it('gives each field that changed, was set or was removed', () => {
     expect(
-      sourceDifferenceLines([
-        { field: 'title', before: 'Fernsby register', after: 'Fernsby parish register' },
-        { field: 'author', before: 'St Brannoc' },
-        { field: 'publication', after: 'County record office' },
-        { field: 'abbreviation', after: 'FPR' },
-        { field: 'text', before: 'Baptisms.', after: 'Baptisms and burials.' },
-        { field: 'repository', after: { name: 'County archive', callNumber: 'PR/12' } },
-        { field: 'notes', change: 'removed', before: 'Transcribed.' },
-      ]),
+      sourceDifferenceLines(
+        [
+          { field: 'title', before: 'Fernsby register', after: 'Fernsby parish register' },
+          { field: 'author', before: 'St Brannoc' },
+          { field: 'publication', after: 'County record office' },
+          { field: 'abbreviation', after: 'FPR' },
+          { field: 'text', before: 'Baptisms.', after: 'Baptisms and burials.' },
+          { field: 'repository', after: { name: 'County archive', callNumber: 'PR/12' } },
+          { field: 'notes', change: 'removed', before: 'Transcribed.' },
+        ],
+        lookup,
+      ),
     ).toEqual([
       'Changed title from Fernsby register to Fernsby parish register',
       'Removed author St Brannoc',
@@ -271,6 +285,67 @@ describe('sourceDifferenceLines', () => {
       'Changed text from “Baptisms.” to “Baptisms and burials.”',
       'Set repository to County archive, PR/12',
       'Removed a note: “Transcribed.”',
+    ])
+  })
+})
+
+// Photos and documents (#243).
+
+describe('photos and documents', () => {
+  const change = (kind: 'added' | 'removed', mediaId: string) =>
+    kind === 'added'
+      ? ({ field: 'media', change: 'added', after: mediaId } as const)
+      : ({ field: 'media', change: 'removed', before: mediaId } as const)
+
+  it('names those added to a person, family or source and taken off it, by title', () => {
+    expect(
+      personDifferenceLines(
+        [
+          change('removed', DEED),
+          change('removed', LOST_PHOTO),
+          change('removed', LOST),
+          change('added', MILL),
+          change('added', FAIR),
+        ],
+        lookup,
+      ),
+    ).toEqual([
+      'Removed the document “Deed of sale”',
+      'Removed a photo no longer in the tree',
+      'Removed a photo or document no longer in the tree',
+      'Added the photo “The mill”',
+      'Added a photo',
+    ])
+    expect(familyDifferenceLines([change('added', MILL)], lookup)).toEqual([
+      'Added the photo “The mill”',
+    ])
+    expect(sourceDifferenceLines([change('removed', MILL)], lookup)).toEqual([
+      'Removed the photo “The mill”',
+    ])
+  })
+
+  it('says when the main photo was set, changed or removed', () => {
+    const main = { fileId: FAIR, size: 30_000, mediaId: MILL }
+    const words = (sides: { before?: typeof main; after?: typeof main }) =>
+      personDifferenceLines([{ field: 'mainPhoto', ...sides }], lookup)
+    expect(words({ after: main })).toEqual(['Set the main photo'])
+    expect(words({ before: main, after: main })).toEqual(['Changed the main photo'])
+    expect(words({ before: main })).toEqual(['Removed the main photo'])
+  })
+
+  it('gives each detail of one that changed', () => {
+    expect(
+      mediaDifferenceLines([
+        { field: 'title', before: 'The mill', after: 'The old mill' },
+        { field: 'date', before: date('ABT 1890'), after: date('1891') },
+        { field: 'place', after: { name: 'Fernsby' } },
+        { field: 'notes', change: 'added', after: 'By the wheel.' },
+      ]),
+    ).toEqual([
+      'Changed title from The mill to The old mill',
+      'Changed date from about 1890 to 1891',
+      'Set place to Fernsby',
+      'Added a note: “By the wheel.”',
     ])
   })
 })

@@ -8,7 +8,7 @@ import {
   mergeRequest,
   treeGraphSchema,
   undoRequest,
-  withoutLostMainPhotos,
+  withoutLostPhotos,
   type Change,
   type ChangesRequest,
   type Person,
@@ -248,9 +248,9 @@ describe('changing, removing and deleting', () => {
 
     const conflicts = (await conflictsOf(await post(world, undo))) ?? []
     expect(conflicts).toEqual([{ type: 'person', id: ada.id, reason: 'file_missing' }])
-    const without = withoutLostMainPhotos(undo, conflicts)
+    const without = withoutLostPhotos(undo, conflicts)
     if (!without) throw new Error('Nothing to try instead')
-    await change(world, without)
+    await change(world, without.request)
     expect(await personIn(world, ada.id)).toMatchObject({ names: ada.names })
     expect(await personIn(world, ada.id)).not.toHaveProperty('mainPhoto')
   })

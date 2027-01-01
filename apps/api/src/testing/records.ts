@@ -100,6 +100,7 @@ export function unusedDependencies(): {
       totalBytes: unused,
       reserve: unused,
       finish: unused,
+      deleteUnused: unused,
       listInUse: unused,
       putInUse: unused,
     },

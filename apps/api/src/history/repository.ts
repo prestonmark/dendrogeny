@@ -1,6 +1,7 @@
 import type {
   ChangeAbout,
   ClearFailure,
+  HistoryMedia,
   HistoryRecord,
   ImportFailure,
   Role,
@@ -28,6 +29,8 @@ export interface StoredEditEntry extends StoredEntryBase {
   /** The tree version the edit made. */
   treeVersion: number
   records: HistoryRecord[]
+  /** What it did to photos and documents, if anything (#243). */
+  media?: HistoryMedia[] | undefined
   /** The entry it undid, or whose version of a record it restored (#198). */
   about?: ChangeAbout | undefined
 }

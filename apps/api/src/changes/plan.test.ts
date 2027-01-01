@@ -110,6 +110,7 @@ describe('planChanges: creates and updates', () => {
       ],
       requireExisting: [],
       files: [],
+      media: [],
       pinned: false,
     })
   })
@@ -371,19 +372,23 @@ const linked = (count: number, mediaId: string) =>
   Array.from({ length: count }, () => person({ media: [mediaId] }))
 
 describe('recordsToRead: the stored copies a plan compares with', () => {
-  it('names media changed, and families and sources updated that list some', () => {
+  it('names media changed, and every family and source updated, for the media they list', () => {
     const [edited, gone] = [photo(), photo()]
     const union = { ...family([]), media: [randomUUID()] }
+    // One listing none may have had some, which the history says were unlinked (#243).
+    const register = { id: randomUUID(), title: 'Register' }
     expect(
       recordsToRead([
         update('media', unversioned(edited)),
         remove('media', gone.id),
         update('family', unversioned(union)),
+        update('source', register),
       ]),
     ).toEqual([
       { type: 'media', id: edited.id },
       { type: 'media', id: gone.id },
       { type: 'family', id: union.id },
+      { type: 'source', id: register.id },
     ])
   })
 
@@ -395,13 +400,13 @@ describe('recordsToRead: the stored copies a plan compares with', () => {
     ])
   })
 
-  it('names nothing for records created, or families updated or deleted with no media', () => {
+  it('names nothing for records created, or families and sources deleted', () => {
     expect(
       recordsToRead([
         create('media', unversioned(photo())),
         create('person', unversioned(person({ media: [randomUUID()] }))),
-        update('family', { ...unversioned(family([])), media: [] } as { id: string }),
         remove('family', randomUUID()),
+        remove('source', randomUUID()),
       ]),
     ).toEqual([])
   })
@@ -421,7 +426,7 @@ describe('storedRecordsNeeded: photos and documents', () => {
   it('needs everything to link one already in the tree, to count what it is linked to', () => {
     const old = randomUUID()
     const ada = person({ media: [old] })
-    const more = { ...unversioned(ada), media: [old, randomUUID()] }
+    const more = unversioned({ ...ada, media: [old, randomUUID()] })
     expect(
       storedRecordsNeeded([update('person', more)], [{ type: 'person', record: ada }]),
     ).toEqual(everything)
@@ -433,7 +438,7 @@ describe('storedRecordsNeeded: photos and documents', () => {
     const ada = person({ media: [old] })
     const changes = [
       create('media', unversioned(added)),
-      update('person', { ...unversioned(ada), media: [added.id, old] } as { id: string }),
+      update('person', unversioned({ ...ada, media: [added.id, old] })),
     ]
     expect(storedRecordsNeeded(changes, [{ type: 'person', record: ada }])).toEqual(nothing)
   })
@@ -456,6 +461,7 @@ describe('planChanges: adding a photo', () => {
           size: 1_000,
         },
       ],
+      media: [{ id: added.id, change: 'added', fileId: added.fileId, format: 'jpeg' }],
       pinned: false,
     })
   })
@@ -803,5 +809,87 @@ describe('planChanges: main photos', () => {
     expect(issuesOf([update('person', resized)], current(ada))).toEqual([
       { path: ['changes', 0, 'record', 'mainPhoto', 'size'], code: 'file_changed' },
     ])
+  })
+})
+
+// What an entry says of photos and documents, for the lists of changes (ADR 0014, #243).
+describe('planChanges: what the history says of photos', () => {
+  const said = ({ id, fileId, format }: Media, change: string) => ({ id, change, fileId, format })
+
+  it('says which were added, edited and deleted, once each, whatever they were linked to', () => {
+    const [added, edited, gone] = [photo(), photo(), photo({ format: 'pdf' })]
+    const ada = person({ media: [gone.id] })
+    const plan = planned(
+      [
+        create('media', unversioned(added)),
+        update('media', unversioned({ ...edited, title: 'The mill' })),
+        remove('media', gone.id),
+        update('person', unversioned({ ...ada, media: [added.id, edited.id] })),
+      ],
+      {
+        media: [edited, gone],
+        current: [
+          { type: 'media', record: edited },
+          { type: 'media', record: gone },
+          { type: 'person', record: ada },
+        ],
+      },
+    )
+    expect(plan.media).toEqual([
+      said(added, 'added'),
+      said(edited, 'edited'),
+      said(gone, 'deleted'),
+    ])
+  })
+
+  it('says which were linked and unlinked, and both for one that moved', () => {
+    const [mill, fair, kept] = [photo(), photo(), photo()]
+    const ada = person({ media: [kept.id, mill.id] })
+    const bea = person()
+    const plan = planned(
+      [
+        update('person', unversioned({ ...ada, media: [kept.id, fair.id] })),
+        update('person', unversioned({ ...bea, media: [mill.id] })),
+      ],
+      {
+        media: [mill, fair, kept],
+        current: [
+          { type: 'person', record: ada },
+          { type: 'person', record: bea },
+        ],
+      },
+    )
+    expect(plan.media).toEqual([said(fair, 'linked'), said(mill, 'linked'), said(mill, 'unlinked')])
+  })
+
+  it('says nothing of photos someone was added or deleted with, or of links left alone', () => {
+    const mill = photo()
+    const [ada, bea, cal] = [1, 2, 3].map(() => person({ media: [mill.id] }))
+    if (!ada || !bea || !cal) throw new Error('expected three people')
+    const plan = planned(
+      [
+        remove('person', ada.id),
+        update('person', unversioned(bea)),
+        create('person', unversioned(cal)),
+      ],
+      {
+        media: [mill],
+        current: [
+          { type: 'person', record: ada },
+          { type: 'person', record: bea },
+        ],
+      },
+    )
+    expect(plan.media).toEqual([])
+  })
+
+  it('leaves out of a very large change all but the first 100', () => {
+    const many = Array.from({ length: 120 }, () => photo())
+    const ada = person({ media: many.map(({ id }) => id) })
+    const plan = planned([update('person', unversioned({ ...ada, media: [] }))], {
+      media: many,
+      current: [{ type: 'person', record: ada }],
+    })
+    expect(plan.media).toHaveLength(100)
   })
 })

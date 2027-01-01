@@ -29,7 +29,7 @@ The owner agreed these points while planning (#232):
 - **Links are on the person, family or source**, as a list of media IDs, as citations are. The other way round, a list of people on each photo, would need every photo of a person changed when they're merged or deleted, which can be more than one request allows. This way:
   - deleting a person or undoing it touches no photos;
   - merging two people joins two lists in one record;
-  - a person's history shows photos being added to them;
+  - a person's history shows photos being added to them and taken off them. Editing a photo's details doesn't change the person, so that shows in Recent changes only (#243);
   - GEDCOM already works like this.
 - **Deleting media removes its links**, as deleting a source removes its citations.
 - **Limits:** 500 media on one record, and 50 records linked to one photo or document, so that deleting it fits in one transaction. Undoing that takes 51 changes, so a request may now hold 60 instead of 50.
@@ -150,7 +150,9 @@ The file item decides how long a file lives, using the table's own expiry (`ttl`
 - **A clear deletes the file items last**, once the media records have gone. One that stops part way leaves no photo without its file, and clearing again finishes it.
 - **A clear during a file's check** deletes its item before the file is stored. The check then writes the item again, unusable and expiring in a day, so the file still goes, and asks for it to be uploaded again.
 - **DynamoDB can take a few days to delete an expired item.** One past its time is treated as gone.
-- **Undo is a normal change**, so it's refused if the file has gone (`file_missing`), and the page says why. Restoring an older version of a person leaves out photos that no longer exist.
+- **Undo is a normal change**, so it's refused if the file has gone (`file_missing`), and the page says why. The page asks for a link to the file first, so it doesn't offer to undo a deletion whose file has gone.
+- **What comes back leaves out photos that no longer exist**, and the page says how many. This covers restoring an older version of a person, and undoing the deletion of a person, family or source: otherwise one photo deleted since would keep them from ever coming back. Undoing only an unlinking is refused instead, as there'd be nothing left to put back.
+- **Removing a record's history deletes the files only it needs**: a deleted photo's own, or main photos a person had before. The API deletes their file items on condition that they have an expiry, so a file in use is never touched. If that fails after the copies have gone, the files still go within the 30 days.
 - **After a clear, files go at once.** As now, a clear can't be undone in the app.
 
 ### Cloning and merging (#236)

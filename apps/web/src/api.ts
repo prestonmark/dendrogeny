@@ -199,6 +199,12 @@ export interface Api {
     treeId: string,
     sourceId: string,
   ): Promise<RecordHistoryPage>
+  /** A photo or document's changes, for one no longer in the tree (#243). */
+  fetchMediaHistory(
+    accessToken: string,
+    treeId: string,
+    mediaId: string,
+  ): Promise<RecordHistoryPage>
   /** Removes every copy the history keeps of one record. Owners only (#211). */
   removeRecordHistory(
     accessToken: string,
@@ -569,6 +575,13 @@ export function createApi(
     fetchSourceHistory: (accessToken, treeId, sourceId) =>
       call(
         treePath(treeId, `sources/${encodeURIComponent(sourceId)}/history`),
+        accessToken,
+        recordHistoryPageSchema,
+      ),
+
+    fetchMediaHistory: (accessToken, treeId, mediaId) =>
+      call(
+        treePath(treeId, `media/${encodeURIComponent(mediaId)}/history`),
         accessToken,
         recordHistoryPageSchema,
       ),

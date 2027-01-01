@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { parseDate } from './dates.ts'
-import { familyDifferences, personDifferences, sourceDifferences } from './record-differences.ts'
-import type { Family, Person, Source } from './records.ts'
+import {
+  familyDifferences,
+  mediaDifferences,
+  personDifferences,
+  sourceDifferences,
+} from './record-differences.ts'
+import type { Family, Media, Person, Source } from './records.ts'
 
 // The field-by-field difference of two copies of a record (#197), for the history's entry
 // page. Made-up people and IDs only.
@@ -376,5 +381,92 @@ describe('sourceDifferences', () => {
       { field: 'author', before: 'St Brannoc' },
       { field: 'notes', change: 'removed', before: 'Transcribed.' },
     ])
+  })
+})
+
+// Photos and documents (ADR 0015, #243).
+
+describe('links to photos and documents', () => {
+  const [MILL, FAIR] = [
+    '44444444-4444-4444-8444-444444444441',
+    '44444444-4444-4444-8444-444444444442',
+  ] as const
+
+  it('gives those a person, family or source was linked to and unlinked from', () => {
+    const links = [
+      { field: 'media', change: 'removed', before: MILL },
+      { field: 'media', change: 'added', after: FAIR },
+    ]
+    expect(personDifferences(ada({ media: [MILL] }), ada({ media: [FAIR] }))).toEqual(links)
+    expect(familyDifferences(family({ media: [MILL] }), family({ media: [FAIR] }))).toEqual(links)
+    expect(sourceDifferences(source({ media: [MILL] }), source({ media: [FAIR] }))).toEqual(links)
+  })
+
+  it('finds none when only their order changed, or an empty list went', () => {
+    expect(personDifferences(ada({ media: [MILL, FAIR] }), ada({ media: [FAIR, MILL] }))).toEqual(
+      [],
+    )
+    expect(personDifferences(ada({ media: [] }), ada())).toEqual([])
+  })
+
+  it("gives a person's main photo when it was set, changed or removed", () => {
+    const [first, second] = [
+      { fileId: FAIR, size: 30_000, mediaId: MILL },
+      { fileId: MILL, size: 20_000, mediaId: MILL },
+    ]
+    expect(personDifferences(ada(), ada({ mainPhoto: first }))).toEqual([
+      { field: 'mainPhoto', after: first },
+    ])
+    expect(personDifferences(ada({ mainPhoto: first }), ada({ mainPhoto: second }))).toEqual([
+      { field: 'mainPhoto', before: first, after: second },
+    ])
+    expect(personDifferences(ada({ mainPhoto: first }), ada())).toEqual([
+      { field: 'mainPhoto', before: first },
+    ])
+  })
+})
+
+describe('mediaDifferences', () => {
+  const photo = (overrides: Partial<Media> = {}): Media => ({
+    id: '44444444-4444-4444-8444-444444444441',
+    fileId: '55555555-5555-4555-8555-555555555551',
+    format: 'jpeg',
+    size: 1_000,
+    width: 20,
+    height: 10,
+    version: 1,
+    ...overrides,
+  })
+
+  it('gives each detail set, changed or removed', () => {
+    const before = photo({ title: 'The mill', date: date('1890'), notes: ['By the wheel.'] })
+    const after = photo({
+      title: 'The old mill',
+      place: { name: 'Fernsby' },
+      notes: ['By the wheel, in spring.'],
+      version: 2,
+    })
+    expect(mediaDifferences(before, after)).toEqual([
+      { field: 'title', before: 'The mill', after: 'The old mill' },
+      { field: 'date', before: date('1890') },
+      { field: 'place', after: { name: 'Fernsby' } },
+      {
+        field: 'notes',
+        change: 'changed',
+        before: 'By the wheel.',
+        after: 'By the wheel, in spring.',
+        parts: [],
+      },
+    ])
+  })
+
+  it('gives the details a photo was added or deleted with, and nothing of its file', () => {
+    expect(mediaDifferences(undefined, photo({ title: 'The mill' }))).toEqual([
+      { field: 'title', after: 'The mill' },
+    ])
+    expect(mediaDifferences(photo({ title: 'The mill' }), undefined)).toEqual([
+      { field: 'title', before: 'The mill' },
+    ])
+    expect(mediaDifferences(undefined, photo())).toEqual([])
   })
 })

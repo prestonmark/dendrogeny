@@ -826,6 +826,7 @@ export function createDynamoRecordRepository({
                 userId: by,
                 treeVersion: read + 1,
                 records: historyRecords,
+                ...(options.media?.length && { media: [...options.media] }),
                 ...(options.about && { about: options.about }),
               }
         if (items.length + linked.length + (entry ? 2 : 1) > MAX_TRANSACTION_ITEMS) {

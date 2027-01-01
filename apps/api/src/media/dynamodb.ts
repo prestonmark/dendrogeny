@@ -1,6 +1,7 @@
 import {
   BatchGetCommand,
   BatchWriteCommand,
+  DeleteCommand,
   PutCommand,
   QueryCommand,
   UpdateCommand,
@@ -21,6 +22,9 @@ const BATCH_GET_LIMIT = 100
 /** DynamoDB's limit on requests in one batch write, and tries at one it leaves unprocessed. */
 const BATCH_WRITE_LIMIT = 25
 const MAX_BATCH_ATTEMPTS = 10
+
+/** How many files are deleted at once, each on its own, as only a single delete has a condition. */
+const DELETES_AT_ONCE = 10
 
 const backoff = (attempt: number) =>
   new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * 2 ** attempt))
@@ -141,6 +145,29 @@ export function createDynamoFileRepository({
       } catch (error) {
         if (isConditionFailure(error)) return false
         throw error
+      }
+    },
+
+    async deleteUnused(treeId, fileIds) {
+      const unique = [...new Set(fileIds)]
+      for (let start = 0; start < unique.length; start += DELETES_AT_ONCE) {
+        await Promise.all(
+          unique.slice(start, start + DELETES_AT_ONCE).map(async (fileId) => {
+            try {
+              await client.send(
+                new DeleteCommand({
+                  TableName: tableName,
+                  Key: keyOf(treeId, fileId),
+                  // One in use has none, whether or not it was when this began.
+                  ConditionExpression: 'attribute_exists(#ttl)',
+                  ExpressionAttributeNames: { '#ttl': 'ttl' },
+                }),
+              )
+            } catch (error) {
+              if (!isConditionFailure(error)) throw error
+            }
+          }),
+        )
       }
     },
 

@@ -189,7 +189,7 @@ function apiRoutes({
   api.route('/', recordRoutes(records, auth))
   api.route('/', changeRoutes({ records, history }, auth))
   api.route('/', duplicateRoutes({ records, distinct }, auth))
-  api.route('/', historyRoutes({ records, history, memberships, names }, auth))
+  api.route('/', historyRoutes({ records, history, files, memberships, names }, auth))
   api.route(
     '/',
     importRoutes({ records, imports, uploads, proposals, starter: importStarter }, auth),

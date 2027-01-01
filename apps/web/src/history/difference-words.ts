@@ -1,6 +1,7 @@
 import {
   familyDifferences,
   formatDate,
+  mediaDifferences,
   personDifferences,
   sourceDifferences,
   type Attribute,
@@ -11,6 +12,8 @@ import {
   type GenealogicalDate,
   type HistoryCopy,
   type ItemDifference,
+  type Media,
+  type MediaDifference,
   type Name,
   type Person,
   type PersonDifference,
@@ -29,10 +32,19 @@ import { GONE } from './words.ts'
  * line each. Notes are quoted, cut short when long; raw GEDCOM is never shown.
  */
 
-/** Names of people and titles of sources the lines mention: undefined for those gone. */
+/** What's known of a photo or document a line mentions. */
+export interface KnownMedia {
+  kind: 'photo' | 'document'
+  title?: string
+  /** It's no longer in the tree. */
+  gone: boolean
+}
+
+/** Names of people and titles of sources and photos the lines mention: undefined for those gone. */
 export interface NameLookup {
   person(personId: string): string | undefined
   source(sourceId: string): string | undefined
+  media(mediaId: string): KnownMedia | undefined
 }
 
 /** How long a quoted note may be before it's cut short. */
@@ -210,6 +222,24 @@ function citationWords(lookup: NameLookup) {
   }
 }
 
+// --- Photos and documents ---
+
+/** "the photo “The mill”", "a document", or "a photo no longer in the tree". */
+function mediaName(lookup: NameLookup, mediaId: string): string {
+  const media = lookup.media(mediaId)
+  if (media?.title !== undefined) return `the ${media.kind} ${quote(media.title)}`
+  const noun = `a ${media?.kind ?? 'photo or document'}`
+  return !media || media.gone ? `${noun} no longer in the tree` : noun
+}
+
+function linkWords(lookup: NameLookup) {
+  return {
+    added: (mediaId: string) => `Added ${mediaName(lookup, mediaId)}`,
+    removed: (mediaId: string) => `Removed ${mediaName(lookup, mediaId)}`,
+    changed: () => [],
+  }
+}
+
 // --- Each kind of record ---
 
 /** What changed in a person, a line each. */
@@ -231,6 +261,11 @@ export function personDifferenceLines(
         return itemLines(difference, noteWords)
       case 'citations':
         return itemLines(difference, citationWords(lookup))
+      case 'mainPhoto':
+        if (!difference.before) return ['Set the main photo']
+        return [difference.after ? 'Changed the main photo' : 'Removed the main photo']
+      case 'media':
+        return itemLines(difference, linkWords(lookup))
     }
   })
 }
@@ -278,6 +313,8 @@ export function familyDifferenceLines(
         return itemLines(difference, noteWords)
       case 'citations':
         return itemLines(difference, citationWords(lookup))
+      case 'media':
+        return itemLines(difference, linkWords(lookup))
     }
   })
 }
@@ -296,7 +333,10 @@ function valueLine(field: string, before: string | undefined, after: string | un
 }
 
 /** What changed in a source, a line each. */
-export function sourceDifferenceLines(differences: readonly SourceDifference[]): string[] {
+export function sourceDifferenceLines(
+  differences: readonly SourceDifference[],
+  lookup: NameLookup,
+): string[] {
   return differences.flatMap((difference): string[] => {
     switch (difference.field) {
       case 'repository':
@@ -317,8 +357,32 @@ export function sourceDifferenceLines(differences: readonly SourceDifference[]):
         ]
       case 'notes':
         return itemLines(difference, noteWords)
+      case 'media':
+        return itemLines(difference, linkWords(lookup))
       default:
         return [valueLine(difference.field, difference.before, difference.after)]
+    }
+  })
+}
+
+/** What changed in what's said of a photo or document, a line each. */
+export function mediaDifferenceLines(differences: readonly MediaDifference[]): string[] {
+  return differences.flatMap((difference): string[] => {
+    switch (difference.field) {
+      case 'title':
+        return [valueLine('title', difference.before, difference.after)]
+      case 'date':
+        return [
+          valueLine(
+            'date',
+            difference.before && formatDate(difference.before),
+            difference.after && formatDate(difference.after),
+          ),
+        ]
+      case 'place':
+        return [valueLine('place', difference.before?.name, difference.after?.name)]
+      case 'notes':
+        return itemLines(difference, noteWords)
     }
   })
 }
@@ -341,9 +405,11 @@ export function copyLines(copy: HistoryCopy, lookup: NameLookup): string[] {
     case 'source':
       return sourceDifferenceLines(
         sourceDifferences(copy.before as Source | undefined, copy.after as Source | undefined),
+        lookup,
       )
-    // Photos and documents get their own lines with their pages (#243).
     case 'media':
-      return []
+      return mediaDifferenceLines(
+        mediaDifferences(copy.before as Media | undefined, copy.after as Media | undefined),
+      )
   }
 }

@@ -19,6 +19,7 @@ import { localBucketClient, type LocalBucketFiles } from '../local/bucket.ts'
 import { openLocalStream } from '../local/stream.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import type { Unversioned } from '../records/repository.ts'
+import { accessCases, type Caller } from '../testing/callers.ts'
 import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/dynamodb.ts'
 import {
   expireFile,
@@ -195,6 +196,105 @@ describe('a deleted photo', () => {
     await runHistoryFunction()
     expect(await fileState(table, treeId, photo.fileId)).toEqual({ exists: true })
     expect(stored(world, photo)).toEqual(ALL)
+  })
+})
+
+// An owner removing what the history kept, for a request to remove someone's details (#211, #243).
+describe("removing a record's history", () => {
+  async function removeHistory(world: TestWorld, of: string, caller: Caller = 'owner') {
+    const path = `/api/trees/${world.tree.treeId}/${of}/history`
+    return (await callAs(app, world, caller, path, { method: 'DELETE' })).status
+  }
+
+  it('deletes the file of a deleted photo at once, and no other', async () => {
+    const world = await seedWorld(table)
+    const { treeId } = world.tree
+    const [photo, other] = [await addPhoto(world), await addPhoto(world)]
+    await deletePhoto(world, photo)
+    await deletePhoto(world, other)
+    await runHistoryFunction()
+
+    expect(await removeHistory(world, `media/${photo.id}`)).toBe(204)
+    expect(await fileState(table, treeId, photo.fileId)).toEqual({ exists: false })
+    expect(await fileState(table, treeId, other.fileId)).toEqual({ exists: true, days: 30 })
+    await runHistoryFunction()
+    expect(stored(world, photo)).toEqual([])
+    expect(stored(world, other)).toEqual(ALL)
+  })
+
+  it('does so even before the history function has saved its copies', async () => {
+    const world = await seedWorld(table)
+    const photo = await addPhoto(world)
+    await deletePhoto(world, photo)
+    expect(await removeHistory(world, `media/${photo.id}`)).toBe(204)
+    await runHistoryFunction()
+    expect(stored(world, photo)).toEqual([])
+  })
+
+  it('leaves the file of a photo in the tree, or back in it, alone', async () => {
+    const world = await seedWorld(table)
+    const { treeId } = world.tree
+    const [kept, back] = [await addPhoto(world), await addPhoto(world)]
+    await deletePhoto(world, back)
+    await change(world, {
+      changes: [{ action: 'create', type: 'media', deletedVersion: 1, record: back }],
+    })
+    await runHistoryFunction()
+    for (const photo of [kept, back]) {
+      expect(await removeHistory(world, `media/${photo.id}`)).toBe(204)
+      expect(await fileState(table, treeId, photo.fileId)).toEqual({ exists: true })
+    }
+    await runHistoryFunction()
+    expect(stored(world, kept)).toEqual(ALL)
+    expect(stored(world, back)).toEqual(ALL)
+  })
+
+  it("deletes a person's earlier main photos, and not the one they have", async () => {
+    const world = await seedWorld(table)
+    const { treeId } = world.tree
+    const [first, second] = [newPhoto(), newPhoto()]
+    await storeFile(table, mediaFiles, treeId, first)
+    await storeFile(table, mediaFiles, treeId, second)
+    const ada = newPerson()
+    const withMain = ({ id, fileId, size }: Media | typeof first) => ({
+      ...ada,
+      mainPhoto: { fileId, size, mediaId: id },
+    })
+    await change(world, {
+      changes: [{ action: 'create', type: 'person', record: withMain(first) }],
+    })
+    await change(world, {
+      changes: [{ action: 'update', type: 'person', version: 1, record: withMain(second) }],
+    })
+    await runHistoryFunction()
+
+    expect(await removeHistory(world, `people/${ada.id}`)).toBe(204)
+    await runHistoryFunction()
+    expect(stored(world, first)).toEqual([])
+    expect(stored(world, second)).toEqual(ALL)
+    expect(await fileState(table, treeId, second.fileId)).toEqual({ exists: true })
+  })
+
+  it.each(accessCases('owner', 204))('a %s gets %i', async (caller, status) => {
+    const world = await seedWorld(table)
+    const photo = await addPhoto(world)
+    await deletePhoto(world, photo)
+    await runHistoryFunction()
+    expect(await removeHistory(world, `media/${photo.id}`, caller)).toBe(status)
+    const { exists } = await fileState(table, world.tree.treeId, photo.fileId)
+    expect(exists).toBe(status !== 204)
+  })
+
+  it("never reaches another tree's file, even under the same IDs", async () => {
+    const world = await seedWorld(table)
+    const photo = await addPhoto(world)
+    await storeFile(table, mediaFiles, world.otherTree.treeId, photo)
+    await deletePhoto(world, photo)
+    await runHistoryFunction()
+    expect(await removeHistory(world, `media/${photo.id}`)).toBe(204)
+    await runHistoryFunction()
+    expect(stored(world, photo)).toEqual([])
+    expect(stored(world, photo, world.otherTree.treeId)).toEqual(ALL)
   })
 })
 

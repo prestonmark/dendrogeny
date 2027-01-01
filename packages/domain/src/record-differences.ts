@@ -1,12 +1,16 @@
+import type { GenealogicalDate } from './dates.ts'
 import type {
   Attribute,
   Citation,
   Family,
   FamilyChild,
   FamilyEvent,
+  MainPhoto,
+  Media,
   Name,
   Person,
   PersonEvent,
+  Place,
   Source,
 } from './records.ts'
 
@@ -39,6 +43,9 @@ export type ItemDifference<F extends string, T> =
       parts: string[]
     }
 
+/** A photo or document it was linked to or unlinked from, by ID (#243). */
+type LinkDifference = ItemDifference<'media', string>
+
 export type PersonDifference =
   | ValueDifference<'sex', Person['sex']>
   | ItemDifference<'names', Name>
@@ -46,6 +53,8 @@ export type PersonDifference =
   | ItemDifference<'attributes', Attribute>
   | ItemDifference<'notes', string>
   | ItemDifference<'citations', Citation>
+  | ValueDifference<'mainPhoto', MainPhoto>
+  | LinkDifference
 
 export type FamilyDifference =
   | ItemDifference<'partners', string>
@@ -53,12 +62,21 @@ export type FamilyDifference =
   | ItemDifference<'events', FamilyEvent>
   | ItemDifference<'notes', string>
   | ItemDifference<'citations', Citation>
+  | LinkDifference
 
 export type SourceRepository = NonNullable<Source['repository']>
 
 export type SourceDifference =
   | ValueDifference<'title' | 'author' | 'publication' | 'abbreviation' | 'text', string>
   | ValueDifference<'repository', SourceRepository>
+  | ItemDifference<'notes', string>
+  | LinkDifference
+
+/** What's said of a photo or document. Its file never changes. */
+export type MediaDifference =
+  | ValueDifference<'title', string>
+  | ValueDifference<'date', GenealogicalDate>
+  | ValueDifference<'place', Place>
   | ItemDifference<'notes', string>
 
 /** The parts of each kind of item that are compared, in the order the record has them. */
@@ -184,6 +202,10 @@ const byType = (item: { type: string }) => item.type
 const bySource = (citation: Citation) => citation.sourceId
 const itself = (value: string) => value
 
+/** One photo replaced by another is a removal and an addition, as for partners. */
+const mediaDifference = (before: readonly string[] = [], after: readonly string[] = []) =>
+  listDifference('media', before, after, itself, [])
+
 /** What changed in a person between two copies. */
 export function personDifferences(
   before: Person | undefined,
@@ -196,6 +218,8 @@ export function personDifferences(
     ...listDifference('attributes', before?.attributes, after?.attributes, byType, ATTRIBUTE_PARTS),
     ...listDifference('notes', before?.notes, after?.notes, byPosition, []),
     ...listDifference('citations', before?.citations, after?.citations, bySource, CITATION_PARTS),
+    ...valueDifference('mainPhoto', before?.mainPhoto, after?.mainPhoto),
+    ...mediaDifference(before?.media, after?.media),
   ]
 }
 
@@ -217,6 +241,7 @@ export function familyDifferences(
     ...listDifference('events', before?.events, after?.events, byType, EVENT_PARTS),
     ...listDifference('notes', before?.notes, after?.notes, byPosition, []),
     ...listDifference('citations', before?.citations, after?.citations, bySource, CITATION_PARTS),
+    ...mediaDifference(before?.media, after?.media),
   ]
 }
 
@@ -232,6 +257,20 @@ export function sourceDifferences(
     ...valueDifference('abbreviation', before?.abbreviation, after?.abbreviation),
     ...valueDifference('text', before?.text, after?.text),
     ...valueDifference('repository', before?.repository, after?.repository),
+    ...listDifference('notes', before?.notes, after?.notes, byPosition, []),
+    ...mediaDifference(before?.media, after?.media),
+  ]
+}
+
+/** What changed in what's said of a photo or document between two copies. */
+export function mediaDifferences(
+  before: Media | undefined,
+  after: Media | undefined,
+): MediaDifference[] {
+  return [
+    ...valueDifference('title', before?.title, after?.title),
+    ...valueDifference('date', before?.date, after?.date),
+    ...valueDifference('place', before?.place, after?.place),
     ...listDifference('notes', before?.notes, after?.notes, byPosition, []),
   ]
 }

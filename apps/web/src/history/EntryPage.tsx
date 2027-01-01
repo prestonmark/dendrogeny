@@ -2,20 +2,25 @@ import {
   hasAtLeastRole,
   type HistoryCopy,
   type HistoryEntryDetail,
+  type HistoryMedia,
   type RecordType,
   type TreeGraph,
 } from '@dendrogeny/domain'
 import { useQuery } from '@tanstack/react-query'
-import { getRouteApi, Link } from '@tanstack/react-router'
+import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
 import { useId, type ReactNode } from 'react'
 import { ApiError } from '../api.ts'
 import { listOf, NO_NAME } from '../people/relative-words.ts'
 import { Loading } from '../brand/Loading.tsx'
+import { useMedia } from '../photos/media.ts'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { CARD, LINK } from '../ui.tsx'
+import { CARD, LINK, Status } from '../ui.tsx'
+import { ChangePhotos, mediaLinkedIn } from './ChangePhotos.tsx'
 import { copyLines, type NameLookup } from './difference-words.ts'
+import { useLostFiles } from './lost-files.ts'
+import { leftOutWords } from './put-back.ts'
 import { copiedPersonName, useNameLookup } from './record-lookup.ts'
 import { REMOVED, RemoveHistory } from './RemoveHistory.tsx'
 import { UndoChange } from './UndoChange.tsx'
@@ -48,6 +53,7 @@ export function EntryPage() {
   const { tree, graph } = useTree()
   const { api } = useServices()
   const { user } = useSession()
+  const leftOut = useLocation({ select: (location) => location.state.leftOut })
   const entry = useQuery({
     queryKey: ['history-entry', tree.treeId, entryId],
     queryFn: () => api.fetchHistoryEntry(user.accessToken, tree.treeId, entryId),
@@ -92,6 +98,7 @@ export function EntryPage() {
           </Link>
         )}
       </div>
+      {leftOut?.entryId === detail.entryId && <Status>{leftOutWords(leftOut).join(' ')}</Status>}
       {detail.kind === 'edit' && (
         // Undoing opens another change's page, so its dialog must not carry over.
         <EditDetails
@@ -125,10 +132,12 @@ function EditDetails({
   saving: boolean
 }) {
   const { tree } = useTree()
-  const lookup = useNameLookup(detail.copies, graph)
+  const lookup = useNameLookup(detail.copies, graph, detail.media)
+  const lostFiles = useLostFiles(detail)
   const deleted = new Set(
     detail.records.filter((record) => record.action === 'delete').map((record) => record.id),
   )
+  const withCards = new Set(detail.copies.map(({ id }) => id))
   const nameOf = ({ type, id }: { type: RecordType; id: string }) => {
     const copy = detail.copies.find((candidate) => candidate.type === type && candidate.id === id)
     return copy ? recordTitle(copy, graph, lookup, false).text : GONE_RECORD[type]
@@ -136,7 +145,7 @@ function EditDetails({
   return (
     <>
       {hasAtLeastRole(tree.role, 'editor') && !saving && (
-        <UndoChange detail={detail} nameOf={nameOf} />
+        <UndoChange detail={detail} nameOf={nameOf} lostFiles={lostFiles} />
       )}
       {detail.copies.map((copy) => (
         <RecordChanges
@@ -145,6 +154,13 @@ function EditDetails({
           graph={graph}
           lookup={lookup}
           deleted={deleted.has(copy.id)}
+          media={
+            copy.type === 'media'
+              ? detail.media?.filter(({ id }) => id === copy.id)
+              : // Those with a card of their own are shown there.
+                mediaLinkedIn(copy, detail.media).filter(({ id }) => !withCards.has(id))
+          }
+          fileLost={lostFiles?.has(copy.id) ?? false}
           saving={saving}
         />
       ))}
@@ -165,7 +181,7 @@ function recordTitle(
   graph: TreeGraph,
   lookup: NameLookup,
   deleted: boolean,
-): { text: string; link?: 'person' | 'history' } {
+): { text: string; link?: 'person' | 'history' | 'media' } {
   const mark = (text: string) => (deleted ? `${text} (deleted)` : text)
   const record = 'unavailable' in copy ? undefined : (copy.after ?? copy.before)
   switch (copy.type) {
@@ -196,7 +212,9 @@ function recordTitle(
     }
     case 'media': {
       if (!record || !('fileId' in record)) return { text: GONE_RECORD.media }
-      return { text: mark(record.title ?? 'A photo or document') }
+      const text = record.title ?? (record.format === 'pdf' ? 'A document' : 'A photo')
+      const inTree = !deleted && lookup.media(copy.id)?.gone === false
+      return { text: mark(text), ...(inTree && { link: 'media' as const }) }
     }
   }
 }
@@ -206,17 +224,24 @@ function RecordChanges({
   graph,
   lookup,
   deleted,
+  media,
+  fileLost,
   saving,
 }: {
   copy: HistoryCopy
   graph: TreeGraph
   lookup: NameLookup
   deleted: boolean
+  /** The photos to show with it. */
+  media: readonly HistoryMedia[] | undefined
+  /** It's a photo or document deleted so long ago that its file has gone. */
+  fileLost: boolean
   saving: boolean
 }) {
   const headingId = useId()
   const { tree } = useTree()
   const title = recordTitle(copy, graph, lookup, deleted)
+  const list = useMedia(copy.type === 'media').data?.media
   let body: ReactNode
   if ('unavailable' in copy) {
     body =
@@ -247,22 +272,31 @@ function RecordChanges({
       )
   } else {
     const lines = copyLines(copy, lookup)
-    body =
-      lines.length === 0 ? (
-        <p className="text-quiet">Nothing shown here changed.</p>
-      ) : (
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-ink">
-          {lines.map((line, index) => (
-            <li key={index}>{line}</li>
-          ))}
-        </ul>
-      )
+    // A photo or document added or deleted with no details: its heading says all there is.
+    const hasNoDetails = copy.type === 'media' && lines.length === 0 && !(copy.before && copy.after)
+    body = hasNoDetails ? undefined : lines.length === 0 ? (
+      <p className="text-quiet">Nothing shown here changed.</p>
+    ) : (
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-ink">
+        {lines.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ul>
+    )
   }
   return (
     <section aria-labelledby={headingId} className={CARD}>
       <h2 id={headingId} className="text-lg font-semibold text-ink">
         {title.link === undefined ? (
           title.text
+        ) : title.link === 'media' ? (
+          <Link
+            to="/trees/$treeId/media/$mediaId"
+            params={{ treeId: tree.treeId, mediaId: copy.id }}
+            className={LINK}
+          >
+            {title.text}
+          </Link>
         ) : (
           <Link
             to={
@@ -277,6 +311,13 @@ function RecordChanges({
           </Link>
         )}
       </h2>
+      {'unavailable' in copy ? null : fileLost ? (
+        <p className="text-quiet">
+          Its file has gone. The file of a deleted photo or document is kept for 30 days.
+        </p>
+      ) : (
+        <ChangePhotos media={media} />
+      )}
       {body}
       {/* A person's is on their history page; families and sources have none (#211). */}
       {tree.role === 'owner' && copy.type !== 'person' && !('unavailable' in copy) && (
@@ -288,7 +329,9 @@ function RecordChanges({
           inTree={
             copy.type === 'family'
               ? graph.families.some((family) => family.id === copy.id)
-              : !deleted
+              : copy.type === 'media'
+                ? (list?.some(({ id }) => id === copy.id) ?? !deleted)
+                : !deleted
           }
         />
       )}

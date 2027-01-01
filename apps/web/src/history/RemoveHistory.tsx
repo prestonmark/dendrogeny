@@ -94,6 +94,8 @@ export function RemoveHistory({
             Every change to {name} loses its details, for every member. The history still shows who
             made each change, and when.
           </p>
+          {/* It's only kept to put back what was deleted, which can't be done after this (#243). */}
+          {type === 'media' && !inTree && <p>Its file is deleted too, straight away.</p>}
           <p>
             This can&apos;t be undone. You also won&apos;t be able to undo those changes, or restore
             an earlier version. Backups keep the details for up to 35 days.

@@ -10,6 +10,8 @@ export function usePicture(
   fileId: string,
   version: Exclude<FileVersion, 'original'>,
   atOnce: boolean,
+  /** Told when it can't be shown, as when its file has gone. */
+  onFailed?: () => void,
 ) {
   const links = useFileLinks()
   const image = useRef<HTMLImageElement>(null)
@@ -41,15 +43,19 @@ export function usePicture(
     }
   }, [near])
 
+  const fail = () => {
+    setFailed(true)
+    onFailed?.()
+  }
   const load = () => {
     links.get(fileId, version).then(
       (url) => {
         if (!alive.current) return
-        if (url === undefined) setFailed(true)
+        if (url === undefined) fail()
         else setSrc(url)
       },
       () => {
-        if (alive.current) setFailed(true)
+        if (alive.current) fail()
       },
     )
   }
@@ -63,7 +69,7 @@ export function usePicture(
   const onError = () => {
     links.forget(fileId, version)
     if (retried.current) {
-      setFailed(true)
+      fail()
       return
     }
     // The link may have stopped working, as after the computer slept. Once is enough.
