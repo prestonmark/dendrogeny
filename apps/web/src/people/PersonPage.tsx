@@ -1,8 +1,10 @@
 import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
+import { NOTICE_LINK, SeeChange } from '../history/SeeChange.tsx'
+import { DeletedNotice } from '../photos/DeletedNotice.tsx'
 import { MainPhoto } from '../photos/MainPhoto.tsx'
 import { addedWords } from '../photos/words.ts'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
-import { LINK, Status } from '../ui.tsx'
+import { Status } from '../ui.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { lifeYears } from './life-years.ts'
 import { PersonActions } from './PersonActions.tsx'
@@ -61,14 +63,7 @@ export function PersonPage() {
       {saved === person.id && <Status>Your changes are saved.</Status>}
       {added?.personId === person.id && <Status>{addedWords(added)}</Status>}
       {mainPhoto?.personId === person.id && <Status>The main photo is {mainPhoto.change}.</Status>}
-      {deletedMedia?.personId === person.id && (
-        <div role="status" className="flex flex-col gap-1 text-ink">
-          <p>The {deletedMedia.isPhoto ? 'photo' : 'document'} is deleted.</p>
-          <p>
-            <SeeChange treeId={tree.treeId} entryId={deletedMedia.entryId} />
-          </p>
-        </div>
-      )}
+      {deletedMedia?.personId === person.id && <DeletedNotice {...deletedMedia} />}
       {merged?.personId === person.id && (
         <MergedNotice treeId={tree.treeId} entryId={merged.entryId} />
       )}
@@ -79,29 +74,13 @@ export function PersonPage() {
   )
 }
 
-const NOTICE_LINK = `inline-flex min-h-11 items-center ${LINK}`
-
-/** To a change just made, which can be undone there, or to all of them if it isn't known. */
-function SeeChange({ treeId, entryId }: { treeId: string; entryId: string | undefined }) {
-  const words = 'See what changed, or undo it'
-  return entryId === undefined ? (
-    <Link to="/trees/$treeId/history" params={{ treeId }} className={NOTICE_LINK}>
-      {words}
-    </Link>
-  ) : (
-    <Link to="/trees/$treeId/history/$entryId" params={{ treeId, entryId }} className={NOTICE_LINK}>
-      {words}
-    </Link>
-  )
-}
-
 /** After merging two people (#201): how to undo it, and back to any others. */
 function MergedNotice({ treeId, entryId }: { treeId: string; entryId: string | undefined }) {
   return (
     <div role="status" className="flex flex-col gap-1 text-ink">
       <p>The two are now one person.</p>
       <p className="flex flex-wrap gap-x-6">
-        <SeeChange treeId={treeId} entryId={entryId} />
+        <SeeChange entryId={entryId} />
         <Link to="/trees/$treeId/duplicates" params={{ treeId }} className={NOTICE_LINK}>
           Possible duplicates
         </Link>

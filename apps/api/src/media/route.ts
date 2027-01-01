@@ -19,13 +19,13 @@ export function mediaRoutes(records: RecordRepository, auth: ReturnType<typeof c
     c.header('ETag', etag)
     if (matchesIfNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304)
 
-    const [media, people, families, sources] = await Promise.all([
-      records.list(treeId, 'media'),
+    const [{ media, addedAt }, people, families, sources] = await Promise.all([
+      records.listMedia(treeId),
       records.list(treeId, 'person'),
       records.list(treeId, 'family'),
       records.list(treeId, 'source'),
     ])
-    return c.json(toMediaList(treeVersion, media, { people, families, sources }))
+    return c.json(toMediaList(treeVersion, media, { people, families, sources }, addedAt))
   })
 
   return routes

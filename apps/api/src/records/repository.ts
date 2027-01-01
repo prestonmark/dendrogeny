@@ -113,6 +113,9 @@ export interface RecordRepository {
   /** Every record of one type in the tree, in no particular order. */
   list<T extends RecordType>(treeId: string, type: T): Promise<RecordsByType[T][]>
 
+  /** As `list`, for photos and documents, with when each was added, by its ID. */
+  listMedia(treeId: string): Promise<{ media: Media[]; addedAt: ReadonlyMap<string, string> }>
+
   /**
    * Whether the tree has any person, family, source, photo, document or record kept raw. Imports need an
    * empty tree.

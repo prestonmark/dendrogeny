@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api.ts'
 import { CHILD, PARENT_A, PARENT_B, TREE } from '../testing/fake-api.ts'
-import { ENTRY, MILL, photosApi, RECORDS } from '../testing/photos.ts'
+import { ENTRY, FAIR, LETTER, linkedApi, MILL, photosApi, RECORDS } from '../testing/photos.ts'
 import { renderApp, stubBrowser } from '../testing/render-app.tsx'
 
 // Editing a photo's details and who's in it (#239), in the whole app. Made-up people and files.
@@ -76,14 +76,39 @@ describe('editing a photo', () => {
     ])
   })
 
-  it('keeps at least one person, as it would show on no page', async () => {
+  it('can unlink everyone, as it still shows with all the photos (#242)', async () => {
     const api = photosApi('editor')
     renderApp(EDIT_PAGE, api)
     fireEvent.click(await screen.findByRole('button', { name: 'Unlink Rowan Larkspur' }))
     press('Unlink Ivy Larkspur')
     press('Save')
-    expect((await screen.findByRole('alert')).textContent).toMatch(/at least one person/)
-    expect(api.saveChanges).not.toHaveBeenCalled()
+    await screen.findByText('Your changes are saved.')
+    expect(api.saveChanges.mock.calls[0]?.[2]).toHaveLength(2)
+  })
+
+  it('shows the family or source it is linked to, to unlink or change (#242)', async () => {
+    const api = linkedApi('editor')
+    renderApp(`/trees/${TREE}/media/${FAIR}/edit?from=all`, api)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Unlink Ivy Larkspur and Rowan Larkspur' }),
+    )
+    const input = await screen.findByRole('combobox', { name: 'Link a source' })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'mill' } })
+    fireEvent.click(await screen.findByRole('option', { name: /^Mill register/ }))
+    press('Save')
+    await screen.findByText('Your changes are saved.')
+    expect(screen.getByRole('link', { name: 'Back to all photos and documents' })).toBeDefined()
+    expect(
+      (api.saveChanges.mock.calls[0]?.[2] ?? []).map((change) =>
+        change.action === 'update' && change.type !== 'media'
+          ? [change.type, change.record.media]
+          : change,
+      ),
+    ).toEqual([
+      ['source', [LETTER, FAIR]],
+      ['family', []],
+    ])
   })
 
   it('stops at an impossible date', async () => {

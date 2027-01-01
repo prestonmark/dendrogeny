@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { listOf, NO_NAME } from '../people/relative-words.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
+import { familiesIn, familyWords } from './all-photos.ts'
 
 /** The tree's photos and documents, loaded only once a page has some to show. */
 export function useMedia(enabled = true) {
@@ -42,5 +43,8 @@ export function peopleIn(
 /** What a photo is of, for someone who can't see it. */
 export function photoDescription(photo: MediaSummary, graph: TreeGraph, first?: string): string {
   const names = peopleIn(photo, graph, first).map(({ name }) => name)
-  return names.length > 0 ? `Photo of ${listOf(names)}` : 'Photo'
+  if (names.length > 0) return `Photo of ${listOf(names)}`
+  const [family] = familiesIn(photo, graph)
+  const words = family === undefined ? undefined : familyWords(graph, family)
+  return words === undefined ? 'Photo' : `Photo of the family: ${words}`
 }

@@ -3,7 +3,9 @@ import {
   parseDate,
   parseTypedDate,
   type CheckedFileDetails,
+  type Family,
   type Person,
+  type Source,
 } from '@dendrogeny/domain'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api } from '../api.ts'
@@ -32,8 +34,13 @@ const typed = (details: Partial<PhotoDetailsForm> = {}): PhotoDetailsForm => ({
   place: '',
   note: '',
   others: [],
+  families: [],
+  sources: [],
   ...details,
 })
+
+/** The people to link, as saving takes them. */
+const people = (...ids: string[]) => ids.map((id) => ({ type: 'person', id }) as const)
 
 function recordOf(form: PhotoDetailsForm, prepared: PreparedFile = PHOTO) {
   const result = mediaFrom(form, prepared, PHOTO_ID)
@@ -106,8 +113,13 @@ describe('saving a photo with its links', () => {
   const conflict = () => new ApiError(409, 'conflict', 'conflict')
   const saved = { treeVersion: 5, records: [] }
 
+  const family: Family = { id: id(5), partners: [HAZEL], children: [], media: [id(9)], version: 6 }
+  const source: Source = { id: id(6), title: 'Mill register', version: 7 }
+
   function api(...people: Person[]) {
     return {
+      fetchFamily: vi.fn<Api['fetchFamily']>(() => Promise.resolve(family)),
+      fetchSource: vi.fn<Api['fetchSource']>(() => Promise.resolve(source)),
       fetchPerson: vi.fn<Api['fetchPerson']>((_token, _tree, personId) => {
         const found = people.find((candidate) => candidate.id === personId)
         return found ? Promise.resolve(found) : Promise.reject(new ApiError(404, 'gone'))
@@ -119,7 +131,7 @@ describe('saving a photo with its links', () => {
   it('makes one change of it: the photo, then each person with it last', async () => {
     const hazel = person(HAZEL, 3, { media: [id(9)], notes: ['Kept the records.'] })
     const services = api(hazel, person(ROWAN, 1))
-    await savePhoto(services, TOKEN, TREE, record, [HAZEL, ROWAN])
+    await savePhoto(services, TOKEN, TREE, record, people(HAZEL, ROWAN))
     const { version, ...content } = hazel
     expect(services.saveChanges.mock.calls).toEqual([
       [
@@ -144,13 +156,53 @@ describe('saving a photo with its links', () => {
     ])
   })
 
+  it('links families and sources in the same change (#242)', async () => {
+    const services = api(person(HAZEL, 3))
+    await savePhoto(services, TOKEN, TREE, record, [
+      ...people(HAZEL),
+      { type: 'family', id: family.id },
+      { type: 'source', id: source.id },
+    ])
+    const changes = services.saveChanges.mock.calls[0]?.[2] ?? []
+    expect(changes.map(({ type }) => type)).toEqual(['media', 'person', 'family', 'source'])
+    expect(changes[2]).toEqual({
+      action: 'update',
+      type: 'family',
+      version: 6,
+      record: { id: family.id, partners: [HAZEL], children: [], media: [id(9), PHOTO_ID] },
+    })
+    expect(changes[3]).toEqual({
+      action: 'update',
+      type: 'source',
+      version: 7,
+      record: { id: source.id, title: 'Mill register', media: [PHOTO_ID] },
+    })
+  })
+
+  it('saves one linked to nothing, and knows it when an answer was lost (#242)', async () => {
+    const services = api()
+    await savePhoto(services, TOKEN, TREE, record, [])
+    expect(services.saveChanges.mock.calls[0]?.[2]).toEqual([
+      { action: 'create', type: 'media', record },
+    ])
+    services.saveChanges.mockClear()
+    // Its ID is its own, so one that exists already is the one an earlier try saved.
+    services.saveChanges.mockRejectedValue(
+      new ApiError(409, 'conflict', 'conflict', [
+        { type: 'media', id: PHOTO_ID, reason: 'exists' },
+      ]),
+    )
+    await savePhoto(services, TOKEN, TREE, record, [])
+    expect(services.saveChanges).toHaveBeenCalledTimes(1)
+  })
+
   it('tries again with the latest version when someone else changed a person meanwhile', async () => {
     const services = api()
     services.fetchPerson
       .mockResolvedValueOnce(person(HAZEL, 3))
       .mockResolvedValueOnce(person(HAZEL, 4, { notes: ['Added by someone else.'] }))
     services.saveChanges.mockRejectedValueOnce(conflict())
-    await savePhoto(services, TOKEN, TREE, record, [HAZEL])
+    await savePhoto(services, TOKEN, TREE, record, people(HAZEL))
     expect(services.saveChanges.mock.calls[1]?.[2][1]).toMatchObject({
       version: 4,
       record: { notes: ['Added by someone else.'], media: [PHOTO_ID] },
@@ -160,14 +212,14 @@ describe('saving a photo with its links', () => {
   it('gives up after a few conflicts, and at once on any other failure', async () => {
     const services = api(person(HAZEL, 3))
     services.saveChanges.mockImplementation(() => Promise.reject(conflict()))
-    await expect(savePhoto(services, TOKEN, TREE, record, [HAZEL])).rejects.toMatchObject({
+    await expect(savePhoto(services, TOKEN, TREE, record, people(HAZEL))).rejects.toMatchObject({
       code: 'conflict',
     })
     expect(services.saveChanges).toHaveBeenCalledTimes(3)
 
     services.saveChanges.mockClear()
     services.saveChanges.mockImplementation(() => Promise.reject(new ApiError(403, 'no')))
-    await expect(savePhoto(services, TOKEN, TREE, record, [HAZEL])).rejects.toMatchObject({
+    await expect(savePhoto(services, TOKEN, TREE, record, people(HAZEL))).rejects.toMatchObject({
       status: 403,
     })
     expect(services.saveChanges).toHaveBeenCalledTimes(1)
@@ -179,7 +231,7 @@ describe('saving a photo with its links', () => {
       .mockResolvedValueOnce(person(HAZEL, 3))
       .mockResolvedValueOnce(person(HAZEL, 4, { media: [PHOTO_ID] }))
     services.saveChanges.mockRejectedValueOnce(conflict())
-    await savePhoto(services, TOKEN, TREE, record, [HAZEL])
+    await savePhoto(services, TOKEN, TREE, record, people(HAZEL))
     expect(services.saveChanges).toHaveBeenCalledTimes(1)
   })
 })

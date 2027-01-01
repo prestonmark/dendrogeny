@@ -93,7 +93,7 @@ The 5 GB limit adds up the tree's file items when an upload starts, counting sma
 - **Its address is `/trees/:treeId/media/:mediaId`**, so members can send each other the link. `?person=` says whose page it was opened from: next and previous go through that person's photos, replacing the address, so that one press of Back leaves.
 - **It shows the preview**, at most 2,048 pixels across. The original is fetched with its link and saved under the photo's title, because a link to another site can't name the file it downloads.
 - **Editing** sends one change: the details if they changed, and each person linked or unlinked. If someone else changed a person meanwhile it's tried again, but if they changed the photo, their version is shown first, as for a person.
-- **Someone has to stay linked**, unless a family or source is, or it would show on no page. That can go once a page lists all photos (#242).
+- **Everyone can be unlinked** (#242). Until a page listed all photos, someone had to stay linked, or it would have shown on no page.
 
 ### A main photo (#240)
 
@@ -112,6 +112,16 @@ The 5 GB limit adds up the tree's file items when an upload starts, counting sma
 - **Print and Save as image first fetch the rest.** If some can't be loaded, they go on without them and say how many. Printing from the browser's own menu can't wait, so it has only those already loaded.
 - **Show photos**, in Options, turns them off everywhere in the tree. Turning them off is kept in the browser's storage, which says nothing about anyone. This differs from the choice of view (ADR 0013), which is in the address, as it changes what a link shows.
 - **Dragging moves only the frame around the boxes**, instead of drawing each box again. On a phone-sized screen with its processor slowed six times, in a made-up tree of 10,000 people who all have a photo, usual views drag at full speed. With 766 boxes, 95% of the steps of a drag take at most 50 ms, and took 167 before.
+
+### All photos, families and sources (#242)
+
+- **One page lists everything**, at `/trees/:treeId/media`, for every member. `GET /media` already sends the whole tree's list, so sorting, narrowing and searching happen in the browser and nothing typed is sent. It shows 24 at a time, and each photo loads as it comes near the screen.
+- **Newest added** uses the time its record was created, which `GET /media` now gives as `addedAt`. A cloned tree's were all created at about the same time, so those go by date taken, then title. One put back after being deleted counts as new.
+- **A search finds** the start of any word of its title, its place, the names of the people linked, and the names of the partners in a family linked. Notes aren't in the list, so they aren't searched.
+- **The search, order and number shown stay in memory**, so that coming back from a photo finds the same list, from its top. They're never in the address, as a name typed there would stay in browser history (ADR 0010).
+- **Next and previous follow where it was opened**: `?person=`, with `&family=` or `&source=` for one of those on their page, or `?from=all` for all of them as last listed. Without a list to follow, as from a link, all of them go newest first.
+- **A family's photos show with that family** on each partner's page, and a source's with its citations. They aren't mixed with the person's own, which say who is in them.
+- **Families and sources wait behind a button** when adding and editing, as most photos are only of people. A family is found by the name of anyone in it. The limit of 50 links counts all three kinds together.
 
 ### Viewing (#235)
 

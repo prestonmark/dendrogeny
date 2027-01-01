@@ -293,6 +293,33 @@ export function createDynamoRecordRepository({
     return (await readMeta(treeId))?.version
   }
 
+  /** Every record of one type in the tree, each with the item it's stored in. */
+  async function listItems<T extends RecordType>(
+    treeId: string,
+    type: T,
+  ): Promise<{ record: RecordsByType[T]; item: Item }[]> {
+    const prefix = PREFIXES[type]
+    const found: { record: RecordsByType[T]; item: Item }[] = []
+    let startKey: Item | undefined
+    do {
+      const page = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': prefix },
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      )
+      for (const item of page.Items ?? []) {
+        const id = String(item.SK).slice(prefix.length)
+        found.push({ record: decode(type, id, item), item })
+      }
+      startKey = page.LastEvaluatedKey
+    } while (startKey)
+    return found
+  }
+
   /** Every key under a prefix in the tree, for deleting. */
   async function keysUnder(treeId: string, prefix: string): Promise<Item[]> {
     const keys: Item[] = []
@@ -721,26 +748,19 @@ export function createDynamoRecordRepository({
     },
 
     async list(treeId, type) {
-      const prefix = PREFIXES[type]
-      const found: RecordsByType[typeof type][] = []
-      let startKey: Item | undefined
-      do {
-        const page = await client.send(
-          new QueryCommand({
-            TableName: tableName,
-            KeyConditionExpression: 'PK = :tree AND begins_with(SK, :prefix)',
-            ExpressionAttributeValues: { ':tree': treeKey(treeId), ':prefix': prefix },
-            ConsistentRead: true,
-            ...(startKey && { ExclusiveStartKey: startKey }),
-          }),
-        )
-        for (const item of page.Items ?? []) {
-          const id = String(item.SK).slice(prefix.length)
-          found.push(decode(type, id, item))
-        }
-        startKey = page.LastEvaluatedKey
-      } while (startKey)
-      return found
+      return (await listItems(treeId, type)).map(({ record }) => record)
+    },
+
+    async listMedia(treeId) {
+      const found = await listItems(treeId, 'media')
+      return {
+        media: found.map(({ record }) => record),
+        addedAt: new Map(
+          found.flatMap(({ record, item }) =>
+            typeof item.createdAt === 'string' ? [[record.id, item.createdAt] as const] : [],
+          ),
+        ),
+      }
     },
 
     async hasRecords(treeId) {

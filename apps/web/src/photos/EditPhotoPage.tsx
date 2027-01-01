@@ -4,28 +4,32 @@ import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api.ts'
 import { Loading } from '../brand/Loading.tsx'
+import type { MediaSearch } from '../router.tsx'
 import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { graphKey } from '../shell/queries.ts'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Alert, Button, CARD, LINK } from '../ui.tsx'
 import type { DetailsErrors, DetailsField, PhotoDetailsForm } from './add-form.ts'
+import { familiesIn } from './all-photos.ts'
 import { DetailsFields } from './DetailsFields.tsx'
 import { detailsOf, editedMedia, isMediaConflict, saveEdits, type Edits } from './edit-form.ts'
 import { addFailure } from './failures.ts'
+import { holdersOf, type Holder } from './links.ts'
 import { peopleIn, photoDescription, useMedia } from './media.ts'
 import { MediaNotFound } from './MediaNotFound.tsx'
 import { Picture } from './Picture.tsx'
+import { useHolderName } from './sources.ts'
 
 const route = getRouteApi('/_app/trees/$treeId/media/$mediaId/edit')
 
 /**
- * Editing what's said of a photo or document, and who it's linked to (#239). If someone else
+ * Editing what's said of a photo or document, and what it's linked to (#239, #242). If someone else
  * saved it first, their version is shown and saving again replaces it, as for a person (#90).
  */
 export function EditPhotoPage() {
   const { mediaId } = route.useParams()
-  const { person: from } = route.useSearch()
+  const from = route.useSearch()
   const { api } = useServices()
   const { user } = useSession()
   const { tree } = useTree()
@@ -53,7 +57,7 @@ export function EditPhotoPage() {
     <Link
       to="/trees/$treeId/media/$mediaId"
       params={{ treeId, mediaId }}
-      search={{ person: from }}
+      search={from}
       className={`self-start sm:self-center ${LINK}`}
     >
       {label}
@@ -110,20 +114,29 @@ function EditForm({
 }: {
   summary: MediaSummary
   record: Media
-  from: string | undefined
+  from: MediaSearch
   cancel: ReactNode
 }) {
   const { api } = useServices()
   const { user } = useSession()
   const { tree, graph } = useTree()
   const { treeId } = tree
+  const nameOf = useHolderName()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const prefix = useId()
   const isPhoto = record.format !== 'pdf'
   const kind = isPhoto ? 'photo' : 'document'
-  const [people] = useState(() => peopleIn(summary, graph, from).map(({ id }) => id))
-  const [details, setDetails] = useState<PhotoDetailsForm>(() => detailsOf(record, people))
+  /** What the form started with, which says what was linked and unlinked since. */
+  const [before] = useState<PhotoDetailsForm>(() =>
+    detailsOf(
+      record,
+      peopleIn(summary, graph, from.person).map(({ id }) => id),
+      familiesIn(summary, graph),
+      summary.sources,
+    ),
+  )
+  const [details, setDetails] = useState(before)
   const [errors, setErrors] = useState<DetailsErrors>({})
   const [failure, setFailure] = useState<string>()
   /** Someone else's version, once saving has found it. */
@@ -165,9 +178,9 @@ function EditForm({
       await navigate({
         to: '/trees/$treeId/media/$mediaId',
         params: { treeId, mediaId: record.id },
-        search: { person: from },
+        search: from,
         state: { savedMediaId: record.id },
-        // So that Back from it goes to the person, not to this form.
+        // So that Back from it goes to where it was opened, not to this form.
         replace: true,
       })
     },
@@ -177,7 +190,7 @@ function EditForm({
         return
       }
       setFailure(
-        addFailure(error, (id) => graph.people.find((person) => person.id === id)?.name, {
+        addFailure(error, nameOf, {
           forbidden: 'You can no longer edit photos and documents in this tree.',
           otherwise: NOT_SAVED,
         }),
@@ -195,18 +208,17 @@ function EditForm({
       if (first) focusNext.current = idOf(first)
       return
     }
-    const elsewhere = (summary.families?.length ?? 0) + (summary.sources?.length ?? 0) > 0
-    if (details.others.length === 0 && people.length > 0 && !elsewhere) {
-      setFailure(
-        `Link at least one person, or the ${kind} won't show on any page. To take it out of the tree, delete it instead.`,
-      )
-      return
+    const was = holdersOf(before.others, before)
+    const now = holdersOf(details.others, details)
+    const missingFrom = (others: readonly Holder[]) => {
+      const ids = new Set(others.map(({ id }) => id))
+      return ({ id }: Holder) => !ids.has(id)
     }
     save.mutate({
       base,
       record: result.record,
-      link: details.others.filter((id) => !people.includes(id)),
-      unlink: people.filter((id) => !details.others.includes(id)),
+      link: now.filter(missingFrom(was)),
+      unlink: was.filter(missingFrom(now)),
     })
   }
 
@@ -225,7 +237,7 @@ function EditForm({
             fileId={record.fileId}
             version="small"
             atOnce
-            description={photoDescription(summary, graph, from)}
+            description={photoDescription(summary, graph, from.person)}
             className="h-48"
           />
         )}

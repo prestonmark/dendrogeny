@@ -12,6 +12,7 @@ import { useId, useMemo, type ReactNode } from 'react'
 import { Loading } from '../brand/Loading.tsx'
 import { AcornMark } from '../brand/Marks.tsx'
 import { WithMainPhoto } from '../photos/MainPhoto.tsx'
+import { LinkedMedia } from '../photos/MediaList.tsx'
 import { PersonPhotos } from '../photos/PersonPhotos.tsx'
 import { LoadError } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
@@ -114,7 +115,8 @@ function FamilyPart({
 /**
  * Parents, each partner with their children beneath them, and siblings (#86, #175). Editors
  * and owners add a relative right where they would appear, so every part shows for them,
- * even with no one in it yet. A marriage year shows once the family records have loaded.
+ * even with no one in it yet. A marriage year shows once the family records have loaded, and
+ * so do a family's photos and documents (#242).
  */
 function FamilySection({
   personId,
@@ -128,6 +130,10 @@ function FamilySection({
   const links = useMemo(() => familyLinks(graph, personId), [graph, personId])
   const married = useMemo(
     () => new Map((records ?? []).map((family) => [family.id, marriageYear(family)])),
+    [records],
+  )
+  const mediaOf = useMemo(
+    () => new Map((records ?? []).map((family) => [family.id, family.media])),
     [records],
   )
   const parentsId = useId()
@@ -179,6 +185,15 @@ function FamilySection({
                     ) : (
                       <p className="text-quiet">Partner not recorded</p>
                     )}
+                    <LinkedMedia
+                      label={
+                        partner
+                          ? `Photos and documents with ${partnerName || 'this partner'}`
+                          : 'Photos and documents of this family'
+                      }
+                      mediaIds={mediaOf.get(familyId)}
+                      search={{ person: personId, family: familyId }}
+                    />
                     {(children.length > 0 || canAdd) && (
                       <div className="ml-2 flex flex-col gap-2 border-l-2 border-line pl-4">
                         {children.length > 0 && (
@@ -344,7 +359,15 @@ function FactsSection({ items }: { items: readonly TimelineItem[] }) {
   )
 }
 
-function SourceItem({ cited, source }: { cited: CitedSource; source: SourceState }) {
+function SourceItem({
+  personId,
+  cited,
+  source,
+}: {
+  personId: string
+  cited: CitedSource
+  source: SourceState
+}) {
   const title =
     source.data?.title ?? (source.isPending ? 'Loading source…' : 'Source not available')
   const by = [source.data?.author, source.data?.publication].filter((part) => part !== undefined)
@@ -376,6 +399,11 @@ function SourceItem({ cited, source }: { cited: CitedSource; source: SourceState
           </li>
         ))}
       </ul>
+      <LinkedMedia
+        label={`Photos and documents of ${title}`}
+        mediaIds={source.data?.media}
+        search={{ person: personId, source: cited.sourceId }}
+      />
     </li>
   )
 }
@@ -385,7 +413,7 @@ interface SourceState {
   isPending: boolean
 }
 
-function SourcesSection({ cited }: { cited: readonly CitedSource[] }) {
+function SourcesSection({ personId, cited }: { personId: string; cited: readonly CitedSource[] }) {
   const { api } = useServices()
   const { user } = useSession()
   const { tree, graph } = useTree()
@@ -402,6 +430,7 @@ function SourcesSection({ cited }: { cited: readonly CitedSource[] }) {
         {cited.map((each, index) => (
           <SourceItem
             key={each.sourceId}
+            personId={personId}
             cited={each}
             source={sources[index] ?? { data: undefined, isPending: true }}
           />
@@ -487,7 +516,7 @@ export function PersonDetails({ person }: { person: TreeGraphPerson }) {
               <Notes notes={record.notes} />
             </Section>
           )}
-          <SourcesSection cited={details.sources} />
+          <SourcesSection personId={person.id} cited={details.sources} />
         </>
       )}
     </>

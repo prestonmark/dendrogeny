@@ -15,6 +15,7 @@ import {
   blankDetails,
   FileMissing,
   mediaFrom,
+  NO_DETAILS,
   savePhoto,
   type DetailsErrors,
   type DetailsField,
@@ -23,7 +24,9 @@ import {
 } from './add-form.ts'
 import { addFailure } from './failures.ts'
 import { FileCard, RemoveButton } from './FileCard.tsx'
+import { holdersOf } from './links.ts'
 import { FILE_ACCEPT, prepareFile, type PreparedFile, type PrepareProblem } from './prepare.ts'
+import { useHolderName } from './sources.ts'
 import { uploadFile } from './upload.ts'
 import { PREPARE_PROBLEM_WORDS } from './words.ts'
 
@@ -41,33 +44,14 @@ export function AddPhotosPage() {
   const { tree, graph } = useTree()
   const person = graph.people.find((candidate) => candidate.id === personId)
   usePageTitle(person ? HEADING : 'Person not found')
-  const { treeId } = tree
 
   if (!person) {
     return (
       <>
         <PageHeading>Person not found</PageHeading>
         <p className="text-quiet">No one in this tree has this address.</p>
-        <Link to="/trees/$treeId" params={{ treeId }} className={`self-start ${LINK}`}>
+        <Link to="/trees/$treeId" params={{ treeId: tree.treeId }} className={`self-start ${LINK}`}>
           Back to the tree
-        </Link>
-      </>
-    )
-  }
-
-  if (!hasAtLeastRole(tree.role, 'editor')) {
-    return (
-      <>
-        <PageHeading>{HEADING}</PageHeading>
-        <p className="text-quiet">
-          Only editors and owners can add photos and documents to this tree.
-        </p>
-        <Link
-          to="/trees/$treeId/people/$personId"
-          params={{ treeId, personId }}
-          className={`self-start ${LINK}`}
-        >
-          Back to their page
         </Link>
       </>
     )
@@ -79,9 +63,58 @@ export function AddPhotosPage() {
         <PageHeading>{HEADING}</PageHeading>
         <p className="text-lg text-quiet">{person.name || 'No name recorded'}</p>
       </div>
-      <AddPhotosForm key={personId} personId={personId} />
+      <ForEditors personId={personId} />
     </>
   )
+}
+
+/** Adding them from the page of all photos (#242), linked to no one unless chosen. */
+export function AddTreePhotosPage() {
+  usePageTitle(HEADING)
+  return (
+    <>
+      <PageHeading>{HEADING}</PageHeading>
+      <ForEditors personId={undefined} />
+    </>
+  )
+}
+
+/** Back to where they're being added from: a person's page, or all the tree's photos. */
+function BackLink({
+  personId,
+  label,
+  className,
+}: {
+  personId: string | undefined
+  /** What to say instead of where it goes. */
+  label?: string
+  className: string
+}) {
+  const { treeId } = useTree().tree
+  return personId === undefined ? (
+    <Link to="/trees/$treeId/media" params={{ treeId }} className={className}>
+      {label ?? 'Back to all photos and documents'}
+    </Link>
+  ) : (
+    <Link to="/trees/$treeId/people/$personId" params={{ treeId, personId }} className={className}>
+      {label ?? 'Back to their page'}
+    </Link>
+  )
+}
+
+function ForEditors({ personId }: { personId: string | undefined }) {
+  const { tree } = useTree()
+  if (!hasAtLeastRole(tree.role, 'editor')) {
+    return (
+      <>
+        <p className="text-quiet">
+          Only editors and owners can add photos and documents to this tree.
+        </p>
+        <BackLink personId={personId} className={`self-start ${LINK}`} />
+      </>
+    )
+  }
+  return <AddPhotosForm key={personId} personId={personId} />
 }
 
 /** A file chosen, from being made ready to being saved. */
@@ -122,11 +155,12 @@ function dataUrl(blob: Blob): Promise<string | undefined> {
   })
 }
 
-function AddPhotosForm({ personId }: { personId: string }) {
+function AddPhotosForm({ personId }: { personId: string | undefined }) {
   const { api } = useServices()
   const { user } = useSession()
-  const { tree, graph } = useTree()
+  const { tree } = useTree()
   const { treeId } = tree
+  const nameOf = useHolderName()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const alive = useAlive()
@@ -199,7 +233,7 @@ function AddPhotosForm({ personId }: { personId: string }) {
         name: file.name,
         mediaId: crypto.randomUUID(),
         state: 'preparing',
-        details: { title: '', date: '', place: '', note: '', others: [] },
+        details: NO_DETAILS,
         errors: {},
       })),
     ])
@@ -215,8 +249,6 @@ function AddPhotosForm({ personId }: { personId: string }) {
     setLeftOut(0)
     input.current?.focus()
   }
-
-  const nameOf = (id: string) => graph.people.find((person) => person.id === id)?.name
 
   const addAll = async (batch: readonly { file: ChosenFile; make: MakeRecord }[]) => {
     busy.current = true
@@ -254,7 +286,7 @@ function AddPhotosForm({ personId }: { personId: string }) {
     const sent: Promise<CheckedFileDetails | undefined>[] = []
     for (const { file } of batch) sent.push(send(file, sent[sent.length - SENDING_AT_ONCE]))
 
-    // Saved one at a time, as each changes the same person and would stop the others, and in
+    // Saved one at a time, as each can change the same person and would stop the others, and in
     // the order they were chosen, which is the order they'll show in.
     let saved = 0
     for (const [index, { file, make }] of batch.entries()) {
@@ -263,8 +295,10 @@ function AddPhotosForm({ personId }: { personId: string }) {
       if (!uploaded) continue
       patch(file.key, { progress: 100 })
       try {
-        const people = [personId, ...file.details.others]
-        await savePhoto(api, token.current, treeId, make(uploaded), people)
+        const { others } = file.details
+        const people = personId === undefined ? others : [personId, ...others]
+        const holders = holdersOf(people, file.details)
+        await savePhoto(api, token.current, treeId, make(uploaded), holders)
         saved += 1
         added.current[file.format === 'pdf' ? 'documents' : 'photos'] += 1
         patch(file.key, { state: 'saved', progress: undefined, prepared: undefined })
@@ -290,11 +324,19 @@ function AddPhotosForm({ personId }: { personId: string }) {
     await refresh()
     busy.current = false
     if (!alive()) return
-    await navigate({
-      to: '/trees/$treeId/people/$personId',
-      params: { treeId, personId },
-      state: { addedPhotos: { personId, ...added.current } },
-    })
+    if (personId === undefined) {
+      await navigate({
+        to: '/trees/$treeId/media',
+        params: { treeId },
+        state: { addedPhotos: added.current },
+      })
+    } else {
+      await navigate({
+        to: '/trees/$treeId/people/$personId',
+        params: { treeId, personId },
+        state: { addedPhotos: { personId, ...added.current } },
+      })
+    }
   }
 
   const fieldId = (key: string, field: DetailsField) => `${inputId}-${key}-${field}`
@@ -418,13 +460,11 @@ function AddPhotosForm({ personId }: { personId: string }) {
             {sending ? 'Adding…' : onlyFailed ? `Try ${files(toAdd)} again` : `Add ${files(toAdd)}`}
           </Button>
         )}
-        <Link
-          to="/trees/$treeId/people/$personId"
-          params={{ treeId, personId }}
+        <BackLink
+          personId={personId}
+          {...(savedCount === 0 && { label: 'Cancel' })}
           className={`self-start sm:self-center ${LINK}`}
-        >
-          {savedCount > 0 ? 'Back to their page' : 'Cancel'}
-        </Link>
+        />
       </div>
 
       {leaving.status === 'blocked' && (

@@ -29,6 +29,7 @@ export function unusedRecords(): RecordRepository {
     getTreeVersion: unused,
     get: unused,
     list: unused,
+    listMedia: unused,
     hasRecords: unused,
     write: unused,
     putMany: unused,

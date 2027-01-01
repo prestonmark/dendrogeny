@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api } from '../api.ts'
 import { fakeApi, GRAPH, PARENT_A, PARENT_B, pending, TREE } from '../testing/fake-api.ts'
+import { REGISTER } from '../testing/photos.ts'
 import { renderApp, stubBrowser } from '../testing/render-app.tsx'
 import { prepareFile, type Preparation } from './prepare.ts'
 
@@ -259,6 +260,93 @@ describe('the details of a file', () => {
     press('Add 1 file')
     await screen.findByRole('heading', { level: 1, name: 'Ivy Larkspur' })
     expect(savedBy(api)[0]?.people).toEqual([PARENT_A, PARENT_B])
+  })
+})
+
+describe('families and sources (#242)', () => {
+  const sources = () => Promise.resolve({ sources: [{ id: REGISTER, title: 'Mill register' }] })
+  const link = async (label: string, text: string, option: RegExp) => {
+    const input = await card('mill.jpg').findByRole('combobox', { name: label })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: text } })
+    fireEvent.click(await screen.findByRole('option', { name: option }))
+  }
+  const open = () => {
+    fireEvent.click(card('mill.jpg').getByRole('button', { name: 'Link a family or source' }))
+  }
+
+  it('can be linked too, in the same change', async () => {
+    const api = addApi({
+      fetchSources: sources,
+      fetchSource: () => Promise.resolve({ id: REGISTER, title: 'Mill register', version: 2 }),
+    })
+    renderApp(ADD_PAGE, api)
+    await choose(photo('mill.jpg'))
+    expect(card('mill.jpg').queryByRole('combobox', { name: 'Link a family' })).toBeNull()
+    open()
+    await link('Link a family', 'rowan', /^Ivy Larkspur and Rowan Larkspur/)
+    await link('Link a source', 'regis', /^Mill register/)
+    expect(
+      card('mill.jpg').getByRole('button', { name: 'Unlink Ivy Larkspur and Rowan Larkspur' }),
+    ).toBeDefined()
+    press('Add 1 file')
+    await screen.findByRole('heading', { level: 1, name: 'Ivy Larkspur' })
+    const changes = api.saveChanges.mock.calls[0]?.[2] ?? []
+    expect(changes.map(({ type }) => type)).toEqual(['media', 'person', 'family', 'source'])
+  })
+
+  it('offers no sources in a tree without any', async () => {
+    renderApp(ADD_PAGE, addApi({ fetchSources: () => Promise.resolve({ sources: [] }) }))
+    await choose(photo('mill.jpg'))
+    open()
+    expect(await card('mill.jpg').findByRole('combobox', { name: 'Link a family' })).toBeDefined()
+    expect(card('mill.jpg').queryByRole('combobox', { name: 'Link a source' })).toBeNull()
+  })
+
+  it('takes 50 links in all, of any kind', async () => {
+    const people = Array.from({ length: 49 }, (_, n) => ({
+      id: `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`,
+      sex: 'unknown' as const,
+      name: `Person${String(n).padStart(2, '0')}`,
+    }))
+    const graph = { ...GRAPH, people: [...GRAPH.people, ...people] }
+    renderApp(ADD_PAGE, addApi({ fetchGraph: () => Promise.resolve(graph), fetchSources: sources }))
+    await choose(photo('mill.jpg'))
+    open()
+    await link('Link a family', 'rowan', /^Ivy Larkspur and Rowan Larkspur/)
+    // With Ivy and the family, 48 more are 50.
+    for (const { name } of people.slice(0, 48)) {
+      await link('Who else is in it?', name, new RegExp(name))
+    }
+    expect(card('mill.jpg').getByText(/the most that can be linked/)).toBeDefined()
+    expect(card('mill.jpg').queryByRole('combobox')).toBeNull()
+  })
+})
+
+describe('from the page of all photos (#242)', () => {
+  const ALL = `/trees/${TREE}/media`
+
+  it('links no one unless asked, and goes back there saying what was added', async () => {
+    const api = addApi({
+      fetchMedia: () => Promise.resolve({ treeVersion: 7, media: [] }),
+      fetchSources: () => Promise.resolve({ sources: [] }),
+    })
+    const { history } = renderApp(`${ALL}/new`, api)
+    await screen.findByRole('heading', { level: 1, name: HEADING })
+    await choose(photo('mill.jpg'))
+    press('Add 1 file')
+    await screen.findByRole('heading', { level: 1, name: 'Photos and documents' })
+    expect(history.location.pathname).toBe(ALL)
+    expect(screen.getByText('1 photo added.')).toBeDefined()
+    expect(savedBy(api)).toEqual([{ media: expect.anything() as unknown, people: [] }])
+  })
+
+  it('tells a viewer who can add, and how to get back', async () => {
+    renderApp(`${ALL}/new`, addApi({}, 'viewer'))
+    expect(await screen.findByText(/^Only editors and owners can add/)).toBeDefined()
+    expect(
+      screen.getByRole('link', { name: 'Back to all photos and documents' }).getAttribute('href'),
+    ).toBe(ALL)
   })
 })
 
