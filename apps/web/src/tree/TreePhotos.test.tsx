@@ -275,10 +275,13 @@ describe('printing and saving', () => {
           : picture(address),
     })
     fireEvent.click(within(await openOptions()).getByRole('button', { name: 'Save as image' }))
+    // Not by looking for the message, as searching this large page over and over is slow.
+    await waitFor(() => {
+      expect(files).toHaveLength(1)
+    })
     expect(
       await screen.findByText("2 photos couldn't be loaded, so they were left out."),
     ).toBeDefined()
-    expect(files).toHaveLength(1)
     expect(pictures(printed())).toHaveLength(29)
   })
 
