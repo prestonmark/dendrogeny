@@ -18,6 +18,8 @@ export function fakeApi(overrides: Partial<Api> = {}) {
     uploadToStorage: vi.fn<Api['uploadToStorage']>(overrides.uploadToStorage ?? unused),
     startFileUpload: vi.fn<Api['startFileUpload']>(overrides.startFileUpload ?? unused),
     checkFile: vi.fn<Api['checkFile']>(overrides.checkFile ?? unused),
+    downloadFile: vi.fn<Api['downloadFile']>(overrides.downloadFile ?? unused),
+    fetchMediaRecord: vi.fn<Api['fetchMediaRecord']>(overrides.fetchMediaRecord ?? unused),
     fetchMedia: vi.fn<Api['fetchMedia']>(overrides.fetchMedia ?? unused),
     fetchFileLinks: vi.fn<Api['fetchFileLinks']>(overrides.fetchFileLinks ?? unused),
     fetchImport: vi.fn<Api['fetchImport']>(overrides.fetchImport ?? unused),

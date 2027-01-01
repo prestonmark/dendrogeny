@@ -88,6 +88,13 @@ The 5 GB limit adds up the tree's file items when an upload starts, counting sma
 - **If someone else changes a person meanwhile**, the photo is added to their latest version, up to three times. The record's ID stays the same however often saving is tried, so a save whose answer was lost isn't made twice.
 - **Progress** comes from `XMLHttpRequest`, as `fetch` can't say how much it has sent.
 
+### A page for each (#239)
+
+- **Its address is `/trees/:treeId/media/:mediaId`**, so members can send each other the link. `?person=` says whose page it was opened from: next and previous go through that person's photos, replacing the address, so that one press of Back leaves.
+- **It shows the preview**, at most 2,048 pixels across. The original is fetched with its link and saved under the photo's title, because a link to another site can't name the file it downloads.
+- **Editing** sends one change: the details if they changed, and each person linked or unlinked. If someone else changed a person meanwhile it's tried again, but if they changed the photo, their version is shown first, as for a person.
+- **Someone has to stay linked**, unless a family or source is, or it would show on no page. That can go once a page lists all photos (#242).
+
 ### Viewing (#235)
 
 - **`POST /file-links`** gives presigned links for up to 100 of a tree's files, for any member. Each lasts 15 minutes. The key is built from the tree in the address, whose membership was checked, so a link can't reach another tree. Files the tree doesn't have, or that have gone, are left out of the answer.

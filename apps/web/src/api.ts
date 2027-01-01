@@ -20,6 +20,7 @@ import {
   historyPageSchema,
   recordHistoryPageSchema,
   mediaListSchema,
+  mediaSchema,
   memberListSchema,
   memberSchema,
   displayNameSchema,
@@ -68,6 +69,7 @@ import {
   type DisplayName,
   type DuplicatesResponse,
   type Me,
+  type Media,
   type MediaList,
   type Member,
   type Person,
@@ -131,6 +133,10 @@ export interface Api {
   ): Promise<StartFileUploadResponse>
   /** Has what was uploaded checked, and kept if it may be. */
   checkFile(accessToken: string, treeId: string, fileId: string): Promise<CheckedFileDetails>
+  /** One photo's or document's whole record, with its notes. */
+  fetchMediaRecord(accessToken: string, treeId: string, mediaId: string): Promise<Media>
+  /** Downloads a file with a link fetchFileLinks gave. */
+  downloadFile(url: string): Promise<Blob>
   /** Every photo and document in the tree. As fetchGraph, asks whether a copy is still current. */
   fetchMedia(accessToken: string, treeId: string, known?: MediaList): Promise<MediaList>
   /** Links to view up to 100 files, for 15 minutes. Leaves out any the tree doesn't have. */
@@ -446,6 +452,18 @@ export function createApi(
         checkedFileSchema,
         { method: 'POST' },
       ),
+
+    fetchMediaRecord: (accessToken, treeId, mediaId) =>
+      call(treePath(treeId, `media/${encodeURIComponent(mediaId)}`), accessToken, mediaSchema),
+
+    async downloadFile(url) {
+      // Straight from storage. Never the access token.
+      const response = await fetchFn(url)
+      if (!response.ok) {
+        throw new ApiError(response.status, `Download: ${String(response.status)}`)
+      }
+      return response.blob()
+    },
 
     fetchMedia: (accessToken, treeId, known) =>
       call(treePath(treeId, 'media'), accessToken, mediaListSchema, {

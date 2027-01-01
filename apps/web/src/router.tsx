@@ -53,6 +53,9 @@ export const relationshipSearchSchema = z.object({ a: personParam, b: personPara
 /** Merging two people (#201): the other record, once chosen. */
 export const mergeSearchSchema = z.object({ with: personParam })
 
+/** One photo or document (#239): the person it was opened from, to go on to their next. */
+export const mediaSearchSchema = z.object({ person: personParam })
+
 function PrivacyPage() {
   const { siteName, contactEmail } = useServices()
   usePageTitle('Privacy')
@@ -217,6 +220,21 @@ const addPhotosRoute = createRoute({
   component: lazyRouteComponent(() => import('./photos/AddPhotosPage.tsx'), 'AddPhotosPage'),
 })
 
+const photoRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'media/$mediaId',
+  validateSearch: mediaSearchSchema,
+  // Loads only when opened (ADR 0010).
+  component: lazyRouteComponent(() => import('./photos/PhotoPage.tsx'), 'PhotoPage'),
+})
+
+const editPhotoRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'media/$mediaId/edit',
+  validateSearch: mediaSearchSchema,
+  component: lazyRouteComponent(() => import('./photos/EditPhotoPage.tsx'), 'EditPhotoPage'),
+})
+
 const mergeRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'people/$personId/merge',
@@ -323,6 +341,8 @@ const routeTree = rootRoute.addChildren([
       editPersonRoute,
       familyLinksRoute,
       addPhotosRoute,
+      photoRoute,
+      editPhotoRoute,
       mergeRoute,
       duplicatesRoute,
       relationshipRoute,
@@ -364,6 +384,10 @@ declare module '@tanstack/react-router' {
     savedPersonId?: string
     /** What was just added to a person, for their page's notice (#238). */
     addedPhotos?: { personId: string; photos: number; documents: number }
+    /** The photo or document just edited, for its page's notice (#239). */
+    savedMediaId?: string
+    /** What was just deleted from a person's photos, for their page's notice (#239). */
+    deletedMedia?: { personId: string; isPhoto: boolean; entryId?: string }
     /** The person two were just merged into, for their page's notice (#201). */
     merged?: { personId: string; entryId?: string }
     /** The name of the person just deleted, for the tree page's notice (#90). */

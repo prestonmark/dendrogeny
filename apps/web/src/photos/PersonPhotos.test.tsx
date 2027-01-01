@@ -199,6 +199,13 @@ describe('photos on the person page', () => {
     expect(api.fetchFileLinks).toHaveBeenCalledTimes(2)
   })
 
+  it('open their own page, which goes on to the next of this person', async () => {
+    renderApp(PAGE, photosApi())
+    const link = await within(await section()).findByRole('link', { name: /Outside the mill/ })
+    expect(within(link).getByRole('img')).toBeDefined()
+    expect(link.getAttribute('href')).toBe(`/trees/${TREE}/media/${MILL}?person=${PARENT_A}`)
+  })
+
   it("aren't asked for when the person has none", async () => {
     const api = photosApi('viewer', { fetchPerson: () => Promise.resolve(ivy()) })
     renderApp(PAGE, api)
@@ -227,6 +234,14 @@ describe('documents on the person page', () => {
     expect(documents.textContent).toContain('1899')
     expect(documents.textContent).toContain('2.4 MB')
     expect((await letter()).textContent).toContain('opens in a new tab')
+  })
+
+  it('have a page with their details', async () => {
+    renderApp(PAGE, photosApi())
+    const link = await within(await section()).findByRole('link', {
+      name: 'Details of Letter from the mill',
+    })
+    expect(link.getAttribute('href')).toBe(`/trees/${TREE}/media/${LETTER}?person=${PARENT_A}`)
   })
 
   it('open in a tab made at once, so that it is not blocked, with a link made when pressed', async () => {

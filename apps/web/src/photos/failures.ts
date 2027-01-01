@@ -6,7 +6,14 @@ import { FileMissing, TooManyPhotos } from './add-form.ts'
 const TRY_AGAIN = "This couldn't be added. Check your connection, then try again."
 
 /** Why sending or saving a file failed, and what to do. */
-export function addFailure(error: unknown, nameOf: (personId: string) => string | undefined) {
+export function addFailure(
+  error: unknown,
+  nameOf: (personId: string) => string | undefined,
+  messages = {
+    forbidden: 'You can no longer add photos and documents to this tree.',
+    otherwise: TRY_AGAIN,
+  },
+): string {
   if (error instanceof TooManyPhotos) {
     const name = nameOf(error.personId) || 'Someone linked to this'
     return `${name} already has ${String(MAX_MEDIA_PER_RECORD)} photos and documents, the most a person can have.`
@@ -27,8 +34,5 @@ export function addFailure(error: unknown, nameOf: (personId: string) => string 
         return 'Someone else is changing the same people. Wait a moment, then try again.'
     }
   }
-  return saveFailure(error, {
-    forbidden: 'You can no longer add photos and documents to this tree.',
-    otherwise: TRY_AGAIN,
-  })
+  return saveFailure(error, messages)
 }

@@ -17,7 +17,6 @@ import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { LINK } from '../ui.tsx'
 import { familyLinks, type Relative } from './family-links.ts'
-import { lifeYears } from './life-years.ts'
 import {
   citedSources,
   facts,
@@ -28,6 +27,7 @@ import {
   type CitedSource,
   type TimelineItem,
 } from './person-details.ts'
+import { PersonLink } from './PersonLink.tsx'
 import { Section } from './Section.tsx'
 
 /*
@@ -51,23 +51,6 @@ function Notes({ notes }: { notes: readonly string[] }) {
       {note}
     </p>
   ))
-}
-
-/** A link to someone's page, by name, with their life years unless left out. */
-function PersonLink({ personId, years = true }: { personId: string; years?: boolean }) {
-  const { tree, graph } = useTree()
-  const person = graph.people.find((candidate) => candidate.id === personId)
-  const span = years && person ? lifeYears(person) : undefined
-  return (
-    <Link
-      to="/trees/$treeId/people/$personId"
-      params={{ treeId: tree.treeId, personId }}
-      className={LINK}
-    >
-      {person?.name || 'No name recorded'}
-      {span !== undefined && <span className="font-normal text-quiet">, {span}</span>}
-    </Link>
-  )
 }
 
 function RelativeItem({ relative }: { relative: Relative }) {

@@ -2,40 +2,20 @@ import {
   formatDate,
   hasAtLeastRole,
   type GenealogicalDate,
-  type MediaList,
   type MediaSummary,
 } from '@dendrogeny/domain'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useId, useRef, useState } from 'react'
-import { ApiError } from '../api.ts'
+import { useId } from 'react'
 import { Loading } from '../brand/Loading.tsx'
 import { AcornMark } from '../brand/Marks.tsx'
-import { listOf, NO_NAME } from '../people/relative-words.ts'
 import { Section } from '../people/Section.tsx'
 import { LoadError } from '../shell/page.tsx'
-import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { Alert, LINK, SESSION_ENDED } from '../ui.tsx'
-import { useFileLinks } from './file-links.ts'
+import { Alert, LINK } from '../ui.tsx'
+import { photoDescription, useMedia } from './media.ts'
+import { Picture } from './Picture.tsx'
+import { useOpenDocument } from './use-open-document.ts'
 import { sizeWords } from './words.ts'
-
-/** The tree's photos and documents, loaded only once a page has some to show. */
-function useMedia(enabled: boolean) {
-  const { api } = useServices()
-  const { user } = useSession()
-  const { tree, graph } = useTree()
-  const queryClient = useQueryClient()
-  const queryKey = ['media', tree.treeId, graph.treeVersion]
-  return useQuery({
-    queryKey,
-    queryFn: () =>
-      api.fetchMedia(user.accessToken, tree.treeId, queryClient.getQueryData<MediaList>(queryKey)),
-    // Those already shown stay while a change is loaded.
-    placeholderData: keepPreviousData,
-    enabled,
-  })
-}
 
 /**
  * A person's photos and documents (#238), in the order their record has them. Editors and
@@ -93,7 +73,7 @@ export function PersonPhotos({
           </h3>
           <ul aria-labelledby={documentsId} className="flex flex-col gap-3">
             {documents.map((document) => (
-              <DocumentItem key={document.id} document={document} />
+              <DocumentItem key={document.id} document={document} personId={personId} />
             ))}
           </ul>
         </>
@@ -114,153 +94,65 @@ export function PersonPhotos({
 
 const dateWords = (date: GenealogicalDate | undefined) => (date ? formatDate(date) : undefined)
 
-/** A photo, small, with its title and date. */
+/** A photo, small, with its title and date, leading to its page. */
 function PhotoItem({ photo, personId }: { photo: MediaSummary; personId: string }) {
-  const { graph } = useTree()
-  const names = new Map(graph.people.map(({ id, name }) => [id, name]))
-  // Whoever's page this is comes first, then the others by name.
-  const nameOf = (id: string) => names.get(id) || NO_NAME
-  const others = (photo.people ?? []).filter((id) => id !== personId).map(nameOf)
-  const who = [nameOf(personId), ...others.sort((a, b) => a.localeCompare(b))]
+  const { tree, graph } = useTree()
   const date = dateWords(photo.date)
   return (
-    <li className="flex min-w-0 flex-col gap-1">
-      <Picture fileId={photo.fileId} description={`Photo of ${listOf(who)}`} />
-      {photo.title !== undefined && (
-        <p className="text-sm font-semibold break-words text-ink">{photo.title}</p>
-      )}
-      {date !== undefined && <p className="text-sm text-quiet">{date}</p>}
+    <li className="min-w-0">
+      <Link
+        to="/trees/$treeId/media/$mediaId"
+        params={{ treeId: tree.treeId, mediaId: photo.id }}
+        search={{ person: personId }}
+        className="group flex flex-col gap-1 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      >
+        <Picture
+          fileId={photo.fileId}
+          version="small"
+          description={photoDescription(photo, graph, personId)}
+          className="aspect-square"
+        />
+        {photo.title !== undefined && (
+          <span className="text-sm font-semibold break-words text-ink group-hover:underline">
+            {photo.title}
+          </span>
+        )}
+        {date !== undefined && <span className="text-sm text-quiet">{date}</span>}
+      </Link>
     </li>
   )
 }
 
-/** Loads the small version as it comes near the screen, so a long list costs little. */
-function Picture({ fileId, description }: { fileId: string; description: string }) {
-  const links = useFileLinks()
-  const image = useRef<HTMLImageElement>(null)
-  const alive = useRef(true)
-  const retried = useRef(false)
-  const [near, setNear] = useState(false)
-  const [src, setSrc] = useState<string>()
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-
-  useEffect(() => {
-    const element = image.current
-    if (!element || near) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some(({ isIntersecting }) => isIntersecting)) setNear(true)
-      },
-      { rootMargin: '300px' },
-    )
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-    }
-  }, [near])
-
-  const load = () => {
-    links.get(fileId, 'small').then(
-      (url) => {
-        if (!alive.current) return
-        if (url === undefined) setFailed(true)
-        else setSrc(url)
-      },
-      () => {
-        if (alive.current) setFailed(true)
-      },
-    )
-  }
-  // Once it has a picture, a new link, as after signing in again, isn't a reason to load another.
-  const wanted = near && src === undefined && !failed
-  useEffect(() => {
-    if (wanted) load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it's first wanted
-  }, [wanted])
-
-  const frame =
-    'flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-highlight'
-  if (failed) {
-    return (
-      <div className={`${frame} p-3 text-center text-sm text-ink`}>
-        <span className="sr-only">{description}. </span>
-        <span>This photo couldn&apos;t be shown.</span>
-      </div>
-    )
-  }
-  return (
-    <div className={frame}>
-      <img
-        ref={image}
-        src={src}
-        alt={description}
-        decoding="async"
-        onError={() => {
-          links.forget(fileId, 'small')
-          if (retried.current) {
-            setFailed(true)
-            return
-          }
-          // The link may have stopped working, as after the computer slept. Once is enough.
-          retried.current = true
-          load()
-        }}
-        className="size-full object-contain text-transparent"
-      />
-    </div>
-  )
-}
-
-/** A PDF, opened in a new tab with a link made when it's asked for. */
-function DocumentItem({ document }: { document: MediaSummary }) {
-  const links = useFileLinks()
-  const [failure, setFailure] = useState<string>()
+/** A PDF, opened in a new tab, or its page with its details. */
+function DocumentItem({ document, personId }: { document: MediaSummary; personId: string }) {
+  const { tree } = useTree()
+  const { open, failure } = useOpenDocument(document.fileId)
+  const title = document.title ?? 'Document'
   const details = [dateWords(document.date), 'PDF', sizeWords(document.size)].filter(
     (part) => part !== undefined,
   )
-
-  const open = async () => {
-    setFailure(undefined)
-    // Opened at once: a browser blocks a tab opened later than the press.
-    const tab = window.open('', '_blank')
-    if (!tab) {
-      setFailure('Your browser blocked the new tab. Allow this site to open tabs, then try again.')
-      return
-    }
-    // The document's tab mustn't be able to reach this one.
-    tab.opener = null
-    try {
-      const url = await links.get(document.fileId, 'original')
-      if (url === undefined) throw new Error('No such file')
-      tab.location.replace(url)
-    } catch (error) {
-      tab.close()
-      setFailure(
-        error instanceof ApiError && error.status === 401
-          ? SESSION_ENDED
-          : "We couldn't open this document. Please try again.",
-      )
-    }
-  }
-
   return (
-    <li className="flex flex-col gap-1">
+    <li className="flex flex-col">
       <button
         type="button"
-        onClick={() => void open()}
+        onClick={open}
         className={`min-h-11 cursor-pointer self-start text-left break-words ${LINK}`}
       >
-        {document.title ?? 'Document'}
+        {title}
         <span className="text-sm font-normal"> (opens in a new tab)</span>
       </button>
-      <p className="text-sm text-quiet">{details.join(', ')}</p>
+      <p className="flex flex-wrap items-center gap-x-4 text-sm text-quiet">
+        {details.join(', ')}
+        <Link
+          to="/trees/$treeId/media/$mediaId"
+          params={{ treeId: tree.treeId, mediaId: document.id }}
+          search={{ person: personId }}
+          aria-label={`Details of ${title}`}
+          className={`inline-flex min-h-11 items-center ${LINK}`}
+        >
+          Details
+        </Link>
+      </p>
       {failure !== undefined && <Alert>{failure}</Alert>}
     </li>
   )
