@@ -2,13 +2,16 @@ import type {
   ChangeAbout,
   HistoryActor,
   HistoryCounts,
+  HistoryEditEntry,
   HistoryEntry,
+  HistoryMedia,
   HistoryMember,
   HistoryRecord,
   Role,
   TreeGraph,
 } from '@dendrogeny/domain'
 import { NO_NAME } from '../people/relative-words.ts'
+import { countWords } from '../photos/words.ts'
 
 /**
  * What the history says of each entry (#197): who made it, when, and a summary in plain
@@ -148,8 +151,100 @@ const VERBS: Record<HistoryRecord['action'], string> = {
   delete: 'Deleted',
 }
 
+/** What an entry says of a photo or document. Those made before #243 don't say which it was. */
+type MediaSaid = Pick<HistoryMedia, 'id' | 'change'> & { format?: HistoryMedia['format'] }
+
+const MEDIA_CHANGES = { create: 'added', update: 'edited', delete: 'deleted' } as const
+
+function mediaSaid({ media, records }: HistoryEditEntry): readonly MediaSaid[] {
+  return (
+    media ??
+    records
+      .filter(({ type }) => type === 'media')
+      .map(({ id, action }) => ({ id, change: MEDIA_CHANGES[action] }))
+  )
+}
+
+/** "a photo", "2 photos and 1 document", or "a photo or document" where it isn't known which. */
+function mediaWords(media: readonly MediaSaid[]): string {
+  if (media.some(({ format }) => format === undefined)) {
+    return media.length === 1
+      ? `a ${RECORD_NOUNS.media}`
+      : `${String(media.length)} photos or documents`
+  }
+  const documents = media.filter(({ format }) => format === 'pdf').length
+  if (media.length === 1) return documents === 1 ? 'a document' : 'a photo'
+  return countWords({ photos: media.length - documents, documents })
+}
+
+/** Who or what an edit linked or unlinked: people if there are any, then families, then sources. */
+function holderParts(records: readonly HistoryRecord[], graph: TreeGraph): SummaryPart[] {
+  const ids = (type: HistoryRecord['type']) =>
+    records.filter((each) => each.type === type && each.action !== 'delete').map(({ id }) => id)
+  const people = ids('person')
+  if (people.length > 0) return peopleParts(graph, people)
+  const families = ids('family')
+  if (families.length > 1) return [count(families.length, 'family', 'families')]
+  if (families.length === 1) {
+    const family = graph.families.find(({ id }) => id === families[0])
+    return family && family.partners.length > 0
+      ? ['the family of ', ...peopleParts(graph, family.partners)]
+      : ['a family']
+  }
+  const sources = ids('source')
+  if (sources.length === 0) return []
+  return [sources.length === 1 ? 'a source' : count(sources.length, 'source', 'sources')]
+}
+
+/**
+ * What an edit did to photos and documents (#243), or undid, if that's what it was about. An
+ * undo's entry has the opposite of what it undid: undoing a deletion adds the photo again.
+ */
+function mediaSummary(
+  entry: HistoryEditEntry,
+  graph: TreeGraph,
+  undid: boolean,
+): SummaryPart[] | undefined {
+  const media = mediaSaid(entry)
+  const of = (change: HistoryMedia['change']) => media.filter((each) => each.change === change)
+  const withHolders = (words: string, link: string): SummaryPart[] => {
+    const holders = holderParts(entry.records, graph)
+    return holders.length > 0 ? [`${words} ${link} `, ...holders] : [words]
+  }
+
+  const added = of('added')
+  if (added.length > 0) {
+    const words = mediaWords(added)
+    return undid ? [`Undid deleting ${words}`] : withHolders(`Added ${words}`, 'to')
+  }
+  const deleted = of('deleted')
+  if (deleted.length > 0) return [`${undid ? 'Undid adding' : 'Deleted'} ${mediaWords(deleted)}`]
+  const edited = of('edited')
+  if (edited.length > 0) return [`${undid ? 'Undid a change to' : 'Edited'} ${mediaWords(edited)}`]
+
+  const [linked, unlinked] = [of('linked'), of('unlinked')]
+  if (linked.length > 0 && unlinked.length > 0) {
+    const each = [...new Map([...linked, ...unlinked].map((said) => [said.id, said])).values()]
+    return [`${undid ? 'Undid a change to' : 'Changed'} the links of ${mediaWords(each)}`]
+  }
+  if (linked.length > 0) {
+    const words = mediaWords(linked)
+    return undid
+      ? withHolders(`Undid unlinking ${words}`, 'from')
+      : withHolders(`Linked ${words}`, 'to')
+  }
+  if (unlinked.length > 0) {
+    const words = mediaWords(unlinked)
+    return undid
+      ? withHolders(`Undid linking ${words}`, 'to')
+      : withHolders(`Unlinked ${words}`, 'from')
+  }
+  return undefined
+}
+
 /** An edit's summary, from the records it wrote, most telling first. */
-function editSummary(records: readonly HistoryRecord[], graph: TreeGraph): SummaryPart[] {
+function editSummary(entry: HistoryEditEntry, graph: TreeGraph): SummaryPart[] {
+  const { records } = entry
   const ids = (type: HistoryRecord['type'], action?: HistoryRecord['action']) =>
     records
       .filter(
@@ -177,6 +272,9 @@ function editSummary(records: readonly HistoryRecord[], graph: TreeGraph): Summa
         : `Deleted ${count(deleted.length, 'person', 'people')}`,
     ]
   }
+  // Ahead of whoever it was linked to, whose own details are as they were.
+  const media = mediaSummary(entry, graph, false)
+  if (media) return media
   if (updated.length > 0) return ['Edited ', ...peopleParts(graph, updated)]
   if (families.length > 1) return [`Changed ${count(families.length, 'family', 'families')}`]
   if (families.length === 1) {
@@ -194,23 +292,16 @@ function editSummary(records: readonly HistoryRecord[], graph: TreeGraph): Summa
         : `${verb} ${count(sources.length, 'source', 'sources')}`,
     ]
   }
-  const media = records.filter((record) => record.type === 'media')
-  if (media[0]) {
-    return [
-      media.length === 1
-        ? `${VERBS[media[0].action]} a ${RECORD_NOUNS.media}`
-        : `${VERBS[media[0].action]} ${String(media.length)} photos or documents`,
-    ]
-  }
   return ['Changed the tree']
 }
 
 /** The summary of an edit that put something back (#198). */
 function putBackSummary(
   about: Exclude<ChangeAbout, { kind: 'merge' }>,
-  records: readonly HistoryRecord[],
+  entry: HistoryEditEntry,
   graph: TreeGraph,
 ): SummaryPart[] {
+  const { records } = entry
   if (about.kind === 'restore') {
     return [
       'Restored an earlier version of ',
@@ -218,6 +309,10 @@ function putBackSummary(
     ]
   }
   const people = records.filter((record) => record.type === 'person')
+  const media = people.every((record) => record.action === 'update')
+    ? mediaSummary(entry, graph, true)
+    : undefined
+  if (media) return media
   const back = people.filter((record) => record.action !== 'delete')
   if (back.length > 0) {
     return [
@@ -247,13 +342,6 @@ function putBackSummary(
       : ['Undid a change to a family']
   }
   const sources = records.filter((record) => record.type === 'source')
-  if (sources.length === 0) {
-    return [
-      records.length === 1
-        ? `Undid a change to a ${RECORD_NOUNS.media}`
-        : `Undid a change to ${String(records.length)} photos or documents`,
-    ]
-  }
   return [
     sources.length === 1
       ? 'Undid a change to a source'
@@ -268,9 +356,7 @@ export function entrySummary(entry: HistoryEntry, graph: TreeGraph): SummaryPart
       if (entry.about?.kind === 'merge') {
         return ['Merged two records of ', personPart(graph, entry.about.kept)]
       }
-      return entry.about
-        ? putBackSummary(entry.about, entry.records, graph)
-        : editSummary(entry.records, graph)
+      return entry.about ? putBackSummary(entry.about, entry, graph) : editSummary(entry, graph)
     case 'home_person':
       return entry.personId === undefined
         ? ['Cleared the home person']

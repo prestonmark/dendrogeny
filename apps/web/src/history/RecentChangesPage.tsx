@@ -5,6 +5,7 @@ import { LoadError, PageHeading, usePageTitle } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
 import { Button, LINK } from '../ui.tsx'
+import { ChangePhotos } from './ChangePhotos.tsx'
 import { Summary } from './Summary.tsx'
 import { actorWords, entrySummary, formatWhen } from './words.ts'
 
@@ -58,6 +59,7 @@ export function RecentChangesPage() {
                 <p className="text-ink">
                   <Summary treeId={tree.treeId} parts={entrySummary(entry, graph)} />
                 </p>
+                {entry.kind === 'edit' && <ChangePhotos media={entry.media} />}
                 <p className="text-sm">
                   <Link
                     to="/trees/$treeId/history/$entryId"

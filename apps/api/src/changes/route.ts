@@ -1,8 +1,10 @@
 import {
+  MAX_HISTORY_MEDIA,
   parseChangesRequest,
   type Change,
   type ChangeAbout,
   type Family,
+  type Media,
   type RecordType,
   type ValidationIssue,
 } from '@dendrogeny/domain'
@@ -20,7 +22,13 @@ import {
   type RecordRepository,
   type TypedRecord,
 } from '../records/repository.ts'
-import { planChanges, recordsToRead, storedRecordsNeeded, type StoredRecords } from './plan.ts'
+import {
+  planChanges,
+  recordsToRead,
+  storedRecordsNeeded,
+  unlinkedMedia,
+  type StoredRecords,
+} from './plan.ts'
 
 /** The largest JSON request body (ADR 0009). */
 const MAX_BODY_BYTES = 1_000_000
@@ -90,6 +98,17 @@ export function changeRoutes(
     return undefined
   }
 
+  /** The media the changes take off records, as the history names them by file (#243). */
+  async function readUnlinked(
+    treeId: string,
+    changes: readonly Change[],
+    current: readonly TypedRecord[],
+  ): Promise<Media[]> {
+    const ids = unlinkedMedia(changes, current).slice(0, MAX_HISTORY_MEDIA)
+    const found = await Promise.all(ids.map((id) => records.get(treeId, 'media', id)))
+    return found.filter((record) => record !== undefined)
+  }
+
   /** One stored record with its type, or undefined when the tree has none with that ID. */
   async function readTyped(
     treeId: string,
@@ -144,7 +163,7 @@ export function changeRoutes(
           needed.people ? records.list(treeId, 'person') : [],
           needed.families ? records.list(treeId, 'family') : [],
           needed.sources ? records.list(treeId, 'source') : [],
-          needed.media ? records.list(treeId, 'media') : [],
+          needed.media ? records.list(treeId, 'media') : readUnlinked(treeId, changes, current),
         ])
         const stored: StoredRecords = { people, families, sources, media, current }
 
@@ -174,6 +193,7 @@ export function changeRoutes(
           const result = await records.write(treeId, plan.writes, {
             requireExisting: plan.requireExisting,
             ...(plan.files.length > 0 && { files: plan.files }),
+            ...(plan.media.length > 0 && { media: plan.media }),
             ...(plan.pinned && { treeVersion }),
             by: c.get('userId'),
             ...(about && { about }),

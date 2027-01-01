@@ -17,11 +17,13 @@ import {
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { AuthEnv, createAuth } from '../auth/middleware.ts'
+import type { FileRepository } from '../media/repository.ts'
 import type { MembershipRepository } from '../members/repository.ts'
 import type { NameRepository } from '../names/repository.ts'
 import { InvalidCursorError } from '../paging.ts'
 import type { RecordRepository } from '../records/repository.ts'
 import { busyError } from '../running-job.ts'
+import { filesInHistory } from './files.ts'
 import type { HistoryRepository, StoredHistoryEntry } from './repository.ts'
 
 /**
@@ -45,6 +47,8 @@ export interface HistoryRouteDependencies {
   /** Read only to tell whether a record is this tree's. */
   records: Pick<RecordRepository, 'get'>
   history: HistoryRepository
+  /** Only to delete the files of photos whose history is removed (#243). */
+  files: Pick<FileRepository, 'deleteUnused'>
   memberships: MembershipRepository
   names: NameRepository
 }
@@ -56,7 +60,7 @@ export interface HistoryRouteDependencies {
  * no longer a member shows as a former member.
  */
 export function historyRoutes(
-  { records, history, memberships, names }: HistoryRouteDependencies,
+  { records, history, files, memberships, names }: HistoryRouteDependencies,
   auth: ReturnType<typeof createAuth>,
 ) {
   const routes = new Hono<AuthEnv>()
@@ -265,8 +269,11 @@ export function historyRoutes(
         }
         const treeId = c.req.param('treeId')
         const key = { type, id }
+        // Before the copies that name them go.
+        const fileIds = await filesInHistory(history, treeId, key)
         // In the tree now, or in its history: another tree's record is neither.
         const known =
+          fileIds.length > 0 ||
           (await records.get(treeId, type, id)) !== undefined ||
           (await history.listCopies(treeId, key, { limit: 1, maxBytes: 0 })).copies.length > 0
         if (!known) return c.json({ error: 'not_found' }, 404)
@@ -274,6 +281,8 @@ export function historyRoutes(
         const outcome = await history.removeCopies(treeId, key, { userId: c.var.userId })
         if (outcome === 'no_tree') return c.json({ error: 'not_found' }, 404)
         if (outcome !== 'removed') return c.json({ error: busyError(outcome) }, 409)
+        // A deleted photo's file is only kept to put it back, which can't be done now.
+        await files.deleteUnused(treeId, fileIds)
         return c.body(null, 204)
       },
     )

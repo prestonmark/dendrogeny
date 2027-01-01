@@ -9,7 +9,7 @@ import {
   type Person,
   type Source,
 } from './records.ts'
-import { restoreRequest, undoRequest, withoutLostMainPhotos } from './undo.ts'
+import { restoreRequest, undoRequest, withoutLostPhotos } from './undo.ts'
 
 // Building the changes that undo an entry or restore a version (ADR 0014, #198), from the copies
 // the history kept. Made-up people only.
@@ -239,18 +239,25 @@ describe('undoRequest: a deleted photo', () => {
   })
 })
 
-// A replaced or removed main photo's file goes after 30 days (#240). That mustn't stop an older
-// change from being undone, so the person comes back without it.
-describe('withoutLostMainPhotos', () => {
-  const mainPhoto = { fileId: id(301), size: 30_000, mediaId: id(302) }
-  const withPhoto = (personId: string) => ({
+// A replaced or removed main photo's file goes after 30 days (#240), and a deleted photo with it.
+// Neither may stop an older version from coming back, so it comes back without them (#243).
+describe('withoutLostPhotos', () => {
+  const [MILL, FAIR] = [id(302), id(303)]
+  const mainPhoto = { fileId: id(301), size: 30_000, mediaId: MILL }
+  const withPhotos = (personId: string, media?: string[]) => ({
     ...content(person(personId, 'Ada', 1)),
     mainPhoto,
+    ...(media && { media }),
   })
   const request: ChangesRequest = {
     changes: [
-      { action: 'create', type: 'person', deletedVersion: 3, record: withPhoto(ADA) },
-      { action: 'update', type: 'person', version: 2, record: withPhoto(BEA) },
+      {
+        action: 'create',
+        type: 'person',
+        deletedVersion: 3,
+        record: withPhotos(ADA, [MILL, FAIR]),
+      },
+      { action: 'update', type: 'person', version: 2, record: withPhotos(BEA) },
       { action: 'delete', type: 'person', id: CAL, version: 1 },
     ],
     about: { kind: 'undo', entryId: ENTRY },
@@ -260,30 +267,75 @@ describe('withoutLostMainPhotos', () => {
     id: personId,
     reason: 'file_missing',
   })
+  const gone = (mediaId: string): Conflict => ({ type: 'media', id: mediaId, reason: 'missing' })
 
-  it('leaves out only those whose files have gone', () => {
-    const next = withoutLostMainPhotos(request, [lost(ADA)])
+  it('leaves out only the main photos whose files have gone', () => {
+    const next = withoutLostPhotos(request, [lost(ADA)])
     expect(next).toEqual({
-      ...request,
-      changes: [
-        {
-          action: 'create',
-          type: 'person',
-          deletedVersion: 3,
-          record: content(person(ADA, 'Ada', 1)),
-        },
-        ...request.changes.slice(1),
-      ],
+      request: {
+        ...request,
+        changes: [
+          {
+            action: 'create',
+            type: 'person',
+            deletedVersion: 3,
+            record: { ...content(person(ADA, 'Ada', 1)), media: [MILL, FAIR] },
+          },
+          ...request.changes.slice(1),
+        ],
+      },
+      leftOut: { media: 0, mainPhotos: 1 },
     })
     // What it was given is as it was.
     expect(request.changes[0]).toMatchObject({ record: { mainPhoto } })
   })
 
-  it('has nothing to offer when anything else is wrong too, such as a lost photo', () => {
+  it('leaves deleted photos out of a person, family or source that comes back', () => {
+    const union = { ...content(family(UNION, [ADA], 1)), media: [MILL] }
+    const register = { id: REGISTER, title: 'Register', media: [FAIR, MILL] }
+    const next = withoutLostPhotos(
+      {
+        ...request,
+        changes: [
+          ...request.changes,
+          { action: 'create', type: 'family', deletedVersion: 1, record: union },
+          { action: 'create', type: 'source', deletedVersion: 1, record: register },
+        ],
+      },
+      [gone(MILL)],
+    )
+    expect(next?.leftOut).toEqual({ media: 1, mainPhotos: 0 })
+    expect(next?.request.changes[0]).toMatchObject({ record: { media: [FAIR], mainPhoto } })
+    expect(next?.request.changes[3]).not.toHaveProperty('record.media')
+    expect(next?.request.changes[4]).toMatchObject({ record: { media: [FAIR] } })
+  })
+
+  it('leaves them out of an earlier version being restored', () => {
+    const copy: Person = { ...person(ADA, 'Ada', 1), media: [MILL, FAIR] }
+    const restore = restoreRequest(ENTRY, 'person', copy, { version: 4 })
+    expect(withoutLostPhotos(restore, [gone(MILL), gone(FAIR)])).toEqual({
+      request: restoreRequest(ENTRY, 'person', person(ADA, 'Ada', 1), { version: 4 }),
+      leftOut: { media: 2, mainPhotos: 0 },
+    })
+  })
+
+  it("has nothing to offer for undoing an unlinking, as the link is all there'd be to put back", () => {
+    const unlinked: ChangesRequest = {
+      changes: [
+        { action: 'update', type: 'person', version: 2, record: withPhotos(ADA, [MILL, FAIR]) },
+      ],
+      about: { kind: 'undo', entryId: ENTRY },
+    }
+    expect(withoutLostPhotos(unlinked, [gone(MILL)])).toBeUndefined()
+  })
+
+  it('has nothing to offer when anything else is wrong too, such as a lost file', () => {
     const changed: Conflict = { type: 'person', id: BEA, reason: 'changed', currentVersion: 4 }
-    const photo: Conflict = { type: 'media', id: id(302), reason: 'file_missing' }
-    expect(withoutLostMainPhotos(request, [lost(ADA), changed])).toBeUndefined()
-    expect(withoutLostMainPhotos(request, [photo])).toBeUndefined()
-    expect(withoutLostMainPhotos(request, [])).toBeUndefined()
+    const source: Conflict = { type: 'source', id: REGISTER, reason: 'missing' }
+    const photo: Conflict = { type: 'media', id: MILL, reason: 'file_missing' }
+    expect(withoutLostPhotos(request, [lost(ADA), changed])).toBeUndefined()
+    expect(withoutLostPhotos(request, [gone(MILL), source])).toBeUndefined()
+    expect(withoutLostPhotos(request, [photo])).toBeUndefined()
+    expect(withoutLostPhotos(request, [])).toBeUndefined()
   })
 })

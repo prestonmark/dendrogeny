@@ -11,13 +11,17 @@ export const PREPARE_PROBLEM_WORDS: Record<PrepareProblem, string> = {
 
 const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`
 
-/** Says what was just added, such as "2 photos and 1 document added." */
-export function addedWords({ photos, documents }: { photos: number; documents: number }): string {
-  const parts = [
+/** Such as "2 photos and 1 document". */
+export function countWords({ photos, documents }: { photos: number; documents: number }): string {
+  return [
     ...(photos > 0 ? [count(photos, 'photo')] : []),
     ...(documents > 0 ? [count(documents, 'document')] : []),
-  ]
-  return `${parts.join(' and ')} added.`
+  ].join(' and ')
+}
+
+/** Says what was just added, such as "2 photos and 1 document added." */
+export function addedWords(added: { photos: number; documents: number }): string {
+  return `${countWords(added)} added.`
 }
 
 /** A file's size in MB, or in KB when it's small. */

@@ -56,6 +56,7 @@ History has its own partition, `HIST#<treeId>`. So the graph, export and clear, 
 #### Entries (#195)
 
 - **Every changes request writes one entry in its own transaction.** It holds the caller's user ID, the time, the tree version the edit made, and the request's records (type, ID, action and version), cascades included. A deletion names the version deleted; the others, the version written. The transaction now has room for 98 records, checks and member links, besides the entry and the tree's version. A request that fails writes no entry. The answer gives the entry's ID, so the web app can offer to undo it.
+- **An entry also says what the edit did to photos and documents** (#243), as `media`: each one's ID, file ID and format, and whether it was added, edited, deleted, linked or unlinked, up to 100 of them. Lists of changes can then say "Linked a photo to…" and show its small version, without reading copies. To tell what was unlinked, the API reads the stored copy of every record an edit updates. Entries made before this have no `media`, so they say less.
 - **Each record written carries the entry's ID** as `changeId`, so the history function (below) can join copies to the entry. A write without an entry, which only tests make, takes `changeId` off what it updates, so a later write is never joined to an older entry.
 - **The changes request gains an optional `about`**, which labels the entry: `{ kind: 'merge', kept, merged }`, `{ kind: 'undo', entryId }` or `{ kind: 'restore', entryId, type, id }`. It's a label only: the records in the entry come from the plan, as now. The API checks that an undo or restore names an edit in this tree's history, and that a restored record is one the edit changed; otherwise it answers 400 `invalid_request`.
 - **Other actions write one summary entry** (#209), in the same transaction as the change, so a refused change writes none. Each has a `kind`; the edits above are `edit`.
@@ -151,15 +152,16 @@ Owners and editors put things back through the changes endpoint. The web app bui
 
 #### Removing one record's history (#211)
 
-A request to remove someone's details covers the history too. `DELETE /api/trees/:treeId/{people,families,sources}/:id/history`, for owners, removes every copy kept of one record, in the tree or deleted from it.
+A request to remove someone's details covers the history too. `DELETE /api/trees/:treeId/{people,families,sources,media}/:id/history`, for owners, removes every copy kept of one record, in the tree or deleted from it.
 
 - **Entries stay**, so the history still shows who changed what and when. Each copy is replaced by an item with the same key that says `removed` and holds only IDs, so the record's own history still lists its changes, and entries say `removed` rather than `not_kept`.
 - **A mark comes first**, `REMOVED#<type>#<id>`, in one transaction with a `history_removed` entry. It holds the removal's entry ID. The history function saves a copy only if the record has no mark or the edit's entry is later than the mark, so copies still on their way are never saved; it leaves the `removed` item instead.
 - **Not atomic**, as a record can have any number of copies. If it fails partway, the owner is told, and doing it again removes the rest. Each entry's copies go in one transaction.
+- **Files only its copies needed go too** (#243): a deleted photo's, or a person's earlier main photos (ADR 0015).
 - **Later edits keep copies again**, and the first holds the record as it was before that edit. So to remove someone completely, delete them first, then remove their history. The dialog says so.
 - **Changes with a removed copy can't be undone**, not even for the other records in them.
 - **Other records' copies aren't touched**, such as a note about the person on a relative.
-- **In the web app** it's on the person's History page. Families and sources have no history page, so it's in their sections of a change's page.
+- **In the web app** it's on the person's History page. Families, sources and photos have no history page, so it's in their sections of a change's page.
 - Backups keep removed copies for up to 35 days, so a restore brings them back: the restore runbook has a step to remove them again.
 
 ### Cloning a tree (#199)

@@ -3,6 +3,7 @@ import {
   type ChangesRequest,
   type Conflict,
   type HistoryEntryDetail,
+  type LeftOut,
   type UndoRefusal,
 } from '@dendrogeny/domain'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -30,6 +31,20 @@ const REFUSALS: Record<Exclude<UndoRefusal, 'summary'>, string> = {
   too_many: TOO_LARGE,
 }
 
+/** Why deleted photos and documents can't come back, given the files that have gone (#243). */
+function lostFileWords({ changes }: ChangesRequest, lost: ReadonlySet<string>): string {
+  const formats = changes.flatMap((change) =>
+    change.action === 'create' && change.type === 'media' && lost.has(change.record.id)
+      ? [change.record.format]
+      : [],
+  )
+  const files =
+    formats.length > 1
+      ? 'the files of some photos or documents have gone'
+      : `the ${formats[0] === 'pdf' ? 'document' : 'photo'}'s file has gone`
+  return `This change can't be undone, because ${files}.`
+}
+
 /** What a record is called in a message, by its type and ID. */
 type NameOf = (record: Pick<Conflict, 'type' | 'id'>) => string
 
@@ -37,11 +52,24 @@ type NameOf = (record: Pick<Conflict, 'type' | 'id'>) => string
  * Undoing a whole change (#198), for owners and editors: a button, or why it can't be. The
  * changes are built from the entry's copies and pass the same checks as any edit (ADR 0014).
  */
-export function UndoChange({ detail, nameOf }: { detail: HistoryEntryDetail; nameOf: NameOf }) {
+export function UndoChange({
+  detail,
+  nameOf,
+  lostFiles,
+}: {
+  detail: HistoryEntryDetail
+  nameOf: NameOf
+  /** The photos and documents it deleted whose files have gone; undefined until that's known. */
+  lostFiles: ReadonlySet<string> | undefined
+}) {
   const [open, setOpen] = useState(false)
   const undo = undoRequest(detail)
   if (!undo.ok) {
     return undo.reason === 'summary' ? null : <p className="text-quiet">{REFUSALS[undo.reason]}</p>
+  }
+  if (!lostFiles) return null
+  if (lostFiles.size > 0) {
+    return <p className="text-quiet">{lostFileWords(undo.request, lostFiles)}</p>
   }
   return (
     <>
@@ -92,7 +120,7 @@ function UndoDialog({
 
   const undo = useMutation({
     mutationFn: () => putBack(api, user.accessToken, treeId, request),
-    onSuccess: async ({ entryId }) => {
+    onSuccess: async ({ saved: { entryId }, leftOut }) => {
       // The API removed the links to anyone deleted.
       for (const link of ['homePersonId', 'personId'] as const) {
         const linked = tree[link]
@@ -103,7 +131,11 @@ function UndoDialog({
       if (entryId === undefined) {
         await navigate({ to: '/trees/$treeId/history', params: { treeId } })
       } else {
-        await navigate({ to: '/trees/$treeId/history/$entryId', params: { treeId, entryId } })
+        await navigate({
+          to: '/trees/$treeId/history/$entryId',
+          params: { treeId, entryId },
+          ...(isAnythingLeftOut(leftOut) && { state: { leftOut: { entryId, ...leftOut } } }),
+        })
       }
     },
   })
@@ -114,7 +146,11 @@ function UndoDialog({
       confirm="Undo this change"
       pending="Undoing…"
       isPending={undo.isPending}
-      failure={undo.isError ? <UndoFailure error={undo.error} nameOf={nameOf} /> : undefined}
+      failure={
+        undo.isError ? (
+          <UndoFailure error={undo.error} request={request} nameOf={nameOf} />
+        ) : undefined
+      }
       onConfirm={() => {
         undo.mutate()
       }}
@@ -140,8 +176,22 @@ function UndoDialog({
   )
 }
 
-function UndoFailure({ error, nameOf }: { error: Error; nameOf: NameOf }) {
+const isAnythingLeftOut = ({ media, mainPhotos }: LeftOut) => media + mainPhotos > 0
+
+function UndoFailure({
+  error,
+  request,
+  nameOf,
+}: {
+  error: Error
+  request: ChangesRequest
+  nameOf: NameOf
+}) {
   if (isConflict(error) && error instanceof ApiError) {
+    const lost = error.conflicts.flatMap(({ type, id, reason }) =>
+      type === 'media' && reason === 'file_missing' ? [id] : [],
+    )
+    if (lost.length > 0) return lostFileWords(request, new Set(lost))
     const since = error.conflicts.filter((conflict) => conflict.reason !== 'missing')
     if (since.length > 0) {
       return `This change can't be undone, because these have changed since: ${listOf(since.map(nameOf))}.`

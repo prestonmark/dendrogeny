@@ -25,6 +25,11 @@ export interface FileRepository {
    * item has gone since, as when the tree is cleared, or something uses the file already.
    */
   finish(treeId: string, file: CheckedFileDetails): Promise<boolean>
+  /**
+   * Deletes those of these files that are to go, instead of waiting until they do (#243). Any in
+   * use, and any the tree doesn't have, are left alone.
+   */
+  deleteUnused(treeId: string, fileIds: readonly string[]): Promise<void>
   /** Every file in use in the tree, which excludes those that are to go. */
   listInUse(treeId: string): Promise<FileInUse[]>
   /** Says a tree being filled has these files, in use already. Stops at the stop time. */

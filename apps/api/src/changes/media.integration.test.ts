@@ -3,6 +3,7 @@ import {
   apiErrorSchema,
   changesResponseSchema,
   historyEntryDetailSchema,
+  historyPageSchema,
   undoRequest,
   type Media,
   type Person,
@@ -413,5 +414,49 @@ describe('the history', () => {
       { type: 'media', id: photo.id, reason: 'file_missing' },
     ])
     expect(await mediaIn(world, photo.id)).toBeUndefined()
+  })
+
+  // For the lists of changes, which read no copies (#243).
+  it('says in its lists what happened to each photo, by ID', async () => {
+    const world = await seedWorld(table)
+    const photo = await addPhoto(world, { title: 'The mill' })
+    const { id, fileId, format } = photo
+    const ada = newPerson()
+    const union = { id: randomUUID(), partners: [ada.id], children: [], media: [id] }
+    const register = { id: randomUUID(), title: 'Register' }
+    await ok(
+      await post(world, [
+        create('person', ada),
+        create('family', { ...union, media: [] }),
+        create('source', register),
+      ]),
+    )
+    await ok(await post(world, [update('media', { ...photo, title: 'The old mill' })]))
+    await ok(await post(world, [update('person', { ...ada, media: [id] })]))
+    await ok(await post(world, [update('family', union)]))
+    await ok(await post(world, [update('source', { ...register, media: [id] })]))
+    await ok(await post(world, [update('person', ada, 2)]))
+    await ok(await post(world, [update('family', { ...union, media: [] }, 2)]))
+    await ok(await post(world, [update('source', register, 2)]))
+    await ok(await post(world, [remove('media', id, 2)]))
+
+    const response = await callAs(app, world, 'viewer', `/api/trees/${world.tree.treeId}/history`)
+    const text = await response.text()
+    const { entries } = historyPageSchema.parse(JSON.parse(text))
+    const said = entries.map((entry) => entry.kind === 'edit' && entry.media)
+    expect(said).toEqual([
+      [{ id, change: 'deleted', fileId, format }],
+      [{ id, change: 'unlinked', fileId, format }],
+      [{ id, change: 'unlinked', fileId, format }],
+      [{ id, change: 'unlinked', fileId, format }],
+      [{ id, change: 'linked', fileId, format }],
+      [{ id, change: 'linked', fileId, format }],
+      [{ id, change: 'linked', fileId, format }],
+      [{ id, change: 'edited', fileId, format }],
+      // Adding the three records changed no photo.
+      undefined,
+      [{ id, change: 'added', fileId, format }],
+    ])
+    expect(text).not.toContain('mill')
   })
 })

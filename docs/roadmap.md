@@ -180,7 +180,7 @@ Done when owners and editors can add photos and PDFs to people, families and sou
 - [x] Choose a person's main photo (#240)
 - [x] Main photos in the tree, in print and in the saved image (#241)
 - [x] All of a tree's photos, and photos of families and sources (#242)
-- [ ] Photos in the history: what changed, undo and restore (#243)
+- [x] Photos in the history: what changed, undo and restore (#243)
 - [ ] Photos in GEDCOM files, and on the help and privacy pages (#244)
 
 **Likely next:**

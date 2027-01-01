@@ -1,4 +1,4 @@
-import { RELATIVE_KINDS, recordIdSchema } from '@dendrogeny/domain'
+import { RELATIVE_KINDS, recordIdSchema, type LeftOut } from '@dendrogeny/domain'
 import {
   createRootRoute,
   createRoute,
@@ -427,6 +427,8 @@ declare module '@tanstack/react-router' {
     savedMediaId?: string
     /** What was just deleted from a person's photos, or the tree's, for that page's notice. */
     deletedMedia?: { personId?: string; isPhoto: boolean; entryId?: string }
+    /** What a change just undone came back without, for the new change's page (#243). */
+    leftOut?: LeftOut & { entryId: string }
     /** The person two were just merged into, for their page's notice (#201). */
     merged?: { personId: string; entryId?: string }
     /** The name of the person just deleted, for the tree page's notice (#90). */

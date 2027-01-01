@@ -383,7 +383,11 @@ describe('restoring a version', () => {
     renderApp(pageOf(PARENT_A), api)
     fireEvent.click(await screen.findByRole('button', RESTORE))
     confirm()
-    expect(await screen.findByText('The earlier version is now the current one.')).toBeDefined()
+    expect(
+      await screen.findByText(
+        'The earlier version is now the current one. The main photo was left out, because its file has gone.',
+      ),
+    ).toBeDefined()
     expect(api.saveChanges.mock.calls[0]?.[2][0]).toMatchObject({ record: { mainPhoto } })
     expect(api.saveChanges.mock.calls[1]?.[2]).toEqual([
       { action: 'update', type: 'person', version: 2, record: content(ivy({ version: 1 })) },

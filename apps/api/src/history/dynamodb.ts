@@ -5,6 +5,7 @@ import {
   RECORD_TYPES,
   IMPORT_FAILURES,
   changeAboutSchema,
+  historyMediaSchema,
   historyRecordSchema,
   roleSchema,
 } from '@dendrogeny/domain'
@@ -115,6 +116,7 @@ const storedEditSchema = z.object({
   kind: z.literal('edit'),
   treeVersion: z.number().int().min(0),
   records: z.array(historyRecordSchema),
+  media: z.array(historyMediaSchema).optional(),
   about: changeAboutSchema.optional(),
 })
 

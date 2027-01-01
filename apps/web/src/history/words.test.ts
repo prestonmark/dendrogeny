@@ -1,4 +1,4 @@
-import type { HistoryEntry, HistoryRecord, TreeGraph } from '@dendrogeny/domain'
+import type { HistoryEntry, HistoryMedia, HistoryRecord, TreeGraph } from '@dendrogeny/domain'
 import { describe, expect, it } from 'vitest'
 import { actorWords, entrySummary, formatWhen, memberWords, summaryText } from './words.ts'
 
@@ -254,7 +254,7 @@ describe('an edit that put something back', () => {
       'Undid a change to the family of Ivy Larkspur and Rowan Larkspur',
     )
     expect(undo([record('source', SOURCE, 'update')])).toBe('Undid a change to a source')
-    expect(undo([record('media', id(301), 'delete')])).toBe('Undid a change to a photo or document')
+    expect(undo([record('media', id(301), 'delete')])).toBe('Undid adding a photo or document')
   })
 
   it('says when undoing took someone out of the tree', () => {
@@ -274,6 +274,89 @@ describe('an edit that put something back', () => {
     )
     expect(summaryText(parts)).toBe('Restored an earlier version of Ivy Larkspur')
     expect(parts).toContainEqual({ personId: IVY, name: 'Ivy Larkspur' })
+  })
+})
+
+// Photos and documents (#243). An entry says what happened to each, by ID and format.
+
+describe('an edit that changed photos or documents', () => {
+  const [PHOTO, OTHER, DEED] = [id(301), id(302), id(303)]
+  const said = (
+    change: HistoryMedia['change'],
+    mediaId = PHOTO,
+    format: HistoryMedia['format'] = 'jpeg',
+  ): HistoryMedia => ({ id: mediaId, change, fileId: mediaId, format })
+  const ivy = record('person', IVY, 'update')
+  const entry = (records: HistoryRecord[], media: HistoryMedia[], about?: 'undo') =>
+    ({
+      ...edit(records),
+      media,
+      ...(about && { about: { kind: 'undo', entryId: ENTRY } }),
+    }) as HistoryEntry
+
+  it('says what was added and to whom, linking to them', () => {
+    const added = entry([record('media', PHOTO, 'create'), ivy], [said('added')])
+    expect(text(added)).toBe('Added a photo to Ivy Larkspur')
+    expect(entrySummary(added, GRAPH)).toContainEqual({ personId: IVY, name: 'Ivy Larkspur' })
+    expect(text(entry([], [said('added')]))).toBe('Added a photo')
+  })
+
+  it('counts photos and documents apart', () => {
+    const three = [said('added'), said('added', OTHER, 'png'), said('added', DEED, 'pdf')]
+    expect(text(entry([ivy], three))).toBe('Added 2 photos and 1 document to Ivy Larkspur')
+    expect(text(entry([ivy], three.slice(2)))).toBe('Added a document to Ivy Larkspur')
+  })
+
+  it('says what was edited or deleted, whoever it was linked to', () => {
+    expect(text(entry([record('media', PHOTO, 'update')], [said('edited')]))).toBe('Edited a photo')
+    expect(text(entry([record('media', PHOTO, 'delete'), ivy], [said('deleted')]))).toBe(
+      'Deleted a photo',
+    )
+  })
+
+  it('says what was linked and unlinked: people first, then a family, then a source', () => {
+    const family = record('family', FAMILY, 'update')
+    const source = record('source', SOURCE, 'update')
+    expect(text(entry([ivy, family, source], [said('linked')]))).toBe(
+      'Linked a photo to Ivy Larkspur',
+    )
+    expect(text(entry([family, source], [said('linked')]))).toBe(
+      'Linked a photo to the family of Ivy Larkspur and Rowan Larkspur',
+    )
+    expect(text(entry([source], [said('unlinked', DEED, 'pdf')]))).toBe(
+      'Unlinked a document from a source',
+    )
+    expect(text(entry([ivy], [said('unlinked')]))).toBe('Unlinked a photo from Ivy Larkspur')
+    const moved = [said('linked'), said('unlinked')]
+    expect(text(entry([ivy, record('person', ROWAN, 'update')], moved))).toBe(
+      'Changed the links of a photo',
+    )
+  })
+
+  it('still leads with a person added or deleted', () => {
+    expect(text(entry([record('person', WREN, 'create')], [said('added')]))).toBe(
+      'Added Wren Larkspur',
+    )
+    expect(text(entry([record('person', GONE, 'delete')], [said('deleted')]))).toBe(
+      'Deleted a person',
+    )
+  })
+
+  it('says what was undone', () => {
+    const words = (change: HistoryMedia['change'], ...records: HistoryRecord[]) =>
+      text(entry(records, [said(change)], 'undo'))
+    expect(words('added', record('media', PHOTO, 'create'), ivy)).toBe('Undid deleting a photo')
+    expect(words('deleted', record('media', PHOTO, 'delete'), ivy)).toBe('Undid adding a photo')
+    expect(words('edited', record('media', PHOTO, 'update'))).toBe('Undid a change to a photo')
+    expect(words('linked', ivy)).toBe('Undid unlinking a photo from Ivy Larkspur')
+    expect(words('unlinked', ivy)).toBe('Undid linking a photo to Ivy Larkspur')
+  })
+
+  it('says as much as it can of changes made before entries said so', () => {
+    expect(text(edit([record('media', PHOTO, 'create'), ivy]))).toBe(
+      'Added a photo or document to Ivy Larkspur',
+    )
+    expect(text(edit([record('media', PHOTO, 'delete'), ivy]))).toBe('Deleted a photo or document')
   })
 })
 

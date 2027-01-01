@@ -23,7 +23,9 @@ export function MissingRecords({ what, missing }: { what: string; missing: reado
       queryFn: () =>
         type === 'source'
           ? api.fetchSourceHistory(user.accessToken, treeId, id)
-          : api.fetchPersonHistory(user.accessToken, treeId, id),
+          : type === 'media'
+            ? api.fetchMediaHistory(user.accessToken, treeId, id)
+            : api.fetchPersonHistory(user.accessToken, treeId, id),
       staleTime: 0,
     })),
   })

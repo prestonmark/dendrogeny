@@ -2,6 +2,7 @@ import type {
   ChangeAbout,
   ClearCounts,
   Family,
+  HistoryMedia,
   ImportPlan,
   Media,
   MediaFormat,
@@ -81,6 +82,8 @@ export interface WriteOptions {
    * `by`. A merge's writes must delete `merged` and leave `kept`.
    */
   about?: ChangeAbout
+  /** What the edit does to photos and documents, for its entry (#243). Only with `by`. */
+  media?: readonly HistoryMedia[]
 }
 
 /** What a successful write did: the new tree version, and each record's new version. */

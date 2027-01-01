@@ -265,4 +265,20 @@ describe('the history of a photo', () => {
     const page = { changes: [{ entry, after: photo }] }
     expect(recordHistoryPageSchema.parse(page)).toEqual(page)
   })
+
+  // What the lists of changes say of photos, without reading any copies (#243).
+  it('says what happened to each photo in an entry, by IDs and format only', () => {
+    const media = [
+      { id: photo.id, change: 'unlinked', fileId: photo.fileId, format: 'jpeg' },
+      { id: PERSON, change: 'linked', fileId: photo.id, format: 'pdf' },
+    ]
+    expect(historyEntrySchema.parse({ ...entry, media })).toEqual({ ...entry, media })
+    const titled = [{ ...media[0], title: 'The mill' }]
+    expect(historyEntrySchema.parse({ ...entry, media: titled })).toEqual({
+      ...entry,
+      media: media.slice(0, 1),
+    })
+    const unknown = [{ ...media[0], change: 'seen' }]
+    expect(historyEntrySchema.safeParse({ ...entry, media: unknown }).success).toBe(false)
+  })
 })

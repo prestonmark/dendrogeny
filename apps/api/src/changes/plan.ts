@@ -1,8 +1,10 @@
 import {
+  MAX_HISTORY_MEDIA,
   MAX_LINKS_PER_MEDIA,
   type Change,
   type Citation,
   type Family,
+  type HistoryMedia,
   type MainPhoto,
   type Media,
   type Person,
@@ -31,6 +33,7 @@ export interface StoredRecords {
   people: readonly Person[]
   families: readonly Family[]
   sources: readonly Source[]
+  /** With those `unlinkedMedia` names, whether or not the others are needed. */
   media: readonly Media[]
   /** Those `recordsToRead` names, as far as they exist. */
   current: readonly TypedRecord[]
@@ -42,6 +45,8 @@ export type Plan =
       writes: RecordWrite[]
       requireExisting: RecordKey[]
       files: FileChange[]
+      /** What the history says happened to photos and documents (#243). */
+      media: HistoryMedia[]
       /** Worked out from every stored record of a kind, so only right at the tree version read. */
       pinned: boolean
     }
@@ -81,19 +86,22 @@ const keyOf = (change: Change): RecordKey => ({
 
 /**
  * The stored copies a plan compares the request with: media changed, for their files, people
- * updated or deleted, for their main photos, and other records updated that list media, for which
- * links are new.
+ * updated or deleted, for their main photos, and every other record updated, for the media it's
+ * linked to and unlinked from.
  */
 export function recordsToRead(changes: readonly Change[]): RecordKey[] {
   return changes
     .filter(
-      (change) => isCompared(change) || (change.action !== 'create' && change.type === 'person'),
+      ({ action, type }) =>
+        action === 'update' || (action === 'delete' && (type === 'media' || type === 'person')),
     )
     .map(keyOf)
 }
 
 interface MediaLink {
   mediaId: string
+  /** Whether the record linked to it is being created or updated. */
+  action: 'create' | 'update'
   path: Path
 }
 
@@ -113,9 +121,65 @@ function newMediaLinks(
         : undefined
     const had = new Set(stored && 'media' in stored ? stored.media : [])
     return mediaOf(change.record).flatMap((mediaId, at) =>
-      had.has(mediaId) ? [] : [{ mediaId, path: ['changes', index, 'record', 'media', at] }],
+      had.has(mediaId)
+        ? []
+        : [{ mediaId, action: change.action, path: ['changes', index, 'record', 'media', at] }],
     )
   })
+}
+
+/** The media each updated record is no longer linked to, once each. */
+export function unlinkedMedia(
+  changes: readonly Change[],
+  current: readonly TypedRecord[],
+): string[] {
+  const stored = byKey(current)
+  const ids = changes.flatMap((change) => {
+    if (change.action !== 'update' || change.type === 'media') return []
+    const record = stored.get(keyText(change.type, change.record.id))?.record
+    const kept = new Set(mediaOf(change.record))
+    return record && 'media' in record ? mediaOf(record).filter((id) => !kept.has(id)) : []
+  })
+  return [...new Set(ids)]
+}
+
+/**
+ * What the history says happened to photos and documents (#243): those the request changes
+ * itself, then links made and taken away by updating a record. Someone added or deleted with
+ * photos says enough on their own.
+ */
+function mediaChanges(
+  changes: readonly Change[],
+  links: readonly MediaLink[],
+  { current, media }: StoredRecords,
+): HistoryMedia[] {
+  const known = new Map(media.map((record) => [record.id, record]))
+  for (const { type, record } of current) if (type === 'media') known.set(record.id, record)
+
+  const said: HistoryMedia[] = []
+  const say = (
+    change: HistoryMedia['change'],
+    record: Pick<Media, 'id' | 'fileId' | 'format'> | undefined,
+  ) => {
+    if (!record || said.length >= MAX_HISTORY_MEDIA) return
+    said.push({ id: record.id, change, fileId: record.fileId, format: record.format })
+  }
+  const changed = new Set<string>()
+  for (const change of changes) {
+    if (change.type !== 'media') continue
+    const { id } = keyOf(change)
+    changed.add(id)
+    if (change.action === 'create') say('added', change.record)
+    else say(change.action === 'update' ? 'edited' : 'deleted', known.get(id))
+  }
+  const linked = new Set(
+    links.flatMap(({ mediaId, action }) => (action === 'update' ? [mediaId] : [])),
+  )
+  for (const id of linked) if (!changed.has(id)) say('linked', known.get(id))
+  for (const id of unlinkedMedia(changes, current)) {
+    if (!changed.has(id)) say('unlinked', known.get(id))
+  }
+  return said
 }
 
 const byKey = (records: readonly TypedRecord[]) =>
@@ -495,6 +559,7 @@ export function planChanges(changes: readonly Change[], stored: StoredRecords): 
     writes: [...changes, ...cascaded],
     requireExisting: [...required.values()],
     files,
+    media: mediaChanges(changes, links, stored),
     pinned:
       deletedPeople.size > 0 ||
       deletedSources.size > 0 ||
