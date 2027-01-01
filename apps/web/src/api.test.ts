@@ -961,6 +961,23 @@ describe('photos and documents', () => {
     expect(requestOf(unchanged).init.headers).toMatchObject({ 'If-None-Match': 'W/"4"' })
   })
 
+  it('gives the whole record of one photo or document', async () => {
+    const record = { id: JOB, fileId: FILE, format: 'pdf' as const, size: 9, version: 2 }
+    const fetchFn = fakeFetch(Response.json(record))
+    expect(await createApi(fetchFn).fetchMediaRecord('token-1', TREE, JOB)).toEqual(record)
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/media/${JOB}`)
+  })
+
+  it('downloads a file from storage with its link, without the access token', async () => {
+    const fetchFn = fakeFetch(new Response('photo'), new Response(null, { status: 403 }))
+    const api = createApi(fetchFn)
+    expect(await (await api.downloadFile('https://media.example.com/a')).text()).toBe('photo')
+    expect(fetchFn.mock.calls[0]).toEqual(['https://media.example.com/a'])
+    await expect(api.downloadFile('https://media.example.com/a')).rejects.toMatchObject({
+      status: 403,
+    })
+  })
+
   it('asks for links to view files', async () => {
     const files = [{ fileId: FILE, version: 'small' as const }]
     const answer = {

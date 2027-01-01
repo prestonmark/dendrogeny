@@ -20,6 +20,7 @@ export function PersonPage() {
   usePageTitle(person ? 'Person' : 'Person not found')
   const saved = useLocation({ select: (location) => location.state.savedPersonId })
   const added = useLocation({ select: (location) => location.state.addedPhotos })
+  const deletedMedia = useLocation({ select: (location) => location.state.deletedMedia })
   const merged = useLocation({ select: (location) => location.state.merged })
 
   if (!person) {
@@ -47,6 +48,14 @@ export function PersonPage() {
       </div>
       {saved === person.id && <Status>Your changes are saved.</Status>}
       {added?.personId === person.id && <Status>{addedWords(added)}</Status>}
+      {deletedMedia?.personId === person.id && (
+        <div role="status" className="flex flex-col gap-1 text-ink">
+          <p>The {deletedMedia.isPhoto ? 'photo' : 'document'} is deleted.</p>
+          <p>
+            <SeeChange treeId={tree.treeId} entryId={deletedMedia.entryId} />
+          </p>
+        </div>
+      )}
       {merged?.personId === person.id && (
         <MergedNotice treeId={tree.treeId} entryId={merged.entryId} />
       )}
@@ -59,26 +68,27 @@ export function PersonPage() {
 
 const NOTICE_LINK = `inline-flex min-h-11 items-center ${LINK}`
 
+/** To a change just made, which can be undone there, or to all of them if it isn't known. */
+function SeeChange({ treeId, entryId }: { treeId: string; entryId: string | undefined }) {
+  const words = 'See what changed, or undo it'
+  return entryId === undefined ? (
+    <Link to="/trees/$treeId/history" params={{ treeId }} className={NOTICE_LINK}>
+      {words}
+    </Link>
+  ) : (
+    <Link to="/trees/$treeId/history/$entryId" params={{ treeId, entryId }} className={NOTICE_LINK}>
+      {words}
+    </Link>
+  )
+}
+
 /** After merging two people (#201): how to undo it, and back to any others. */
 function MergedNotice({ treeId, entryId }: { treeId: string; entryId: string | undefined }) {
-  const seeChange = 'See what changed, or undo it'
   return (
     <div role="status" className="flex flex-col gap-1 text-ink">
       <p>The two are now one person.</p>
       <p className="flex flex-wrap gap-x-6">
-        {entryId === undefined ? (
-          <Link to="/trees/$treeId/history" params={{ treeId }} className={NOTICE_LINK}>
-            {seeChange}
-          </Link>
-        ) : (
-          <Link
-            to="/trees/$treeId/history/$entryId"
-            params={{ treeId, entryId }}
-            className={NOTICE_LINK}
-          >
-            {seeChange}
-          </Link>
-        )}
+        <SeeChange treeId={treeId} entryId={entryId} />
         <Link to="/trees/$treeId/duplicates" params={{ treeId }} className={NOTICE_LINK}>
           Possible duplicates
         </Link>

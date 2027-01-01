@@ -1,0 +1,119 @@
+import {
+  parseDate,
+  type FileLinksResponse,
+  type Media,
+  type MediaSummary,
+  type Person,
+  type Role,
+} from '@dendrogeny/domain'
+import { ApiError, type Api } from '../api.ts'
+import { CHILD, fakeApi, GRAPH, PARENT_A, PARENT_B, TREE } from './fake-api.ts'
+
+// For component tests only: a made-up tree with three photos and a PDF.
+
+const id = (n: number) => `55555555-5555-4555-8555-${String(n).padStart(12, '0')}`
+export const [MILL, FAIR, LETTER, HARVEST] = [id(1), id(2), id(3), id(4)] as const
+/** Each file's ID is its record's, starting with 6s. */
+export const fileOf = (mediaId: string) => mediaId.replace(/^5+/, '66666666')
+
+const photo = (mediaId: string) =>
+  ({
+    id: mediaId,
+    fileId: fileOf(mediaId),
+    format: 'jpeg',
+    size: 9,
+    width: 300,
+    height: 200,
+  }) as const
+
+export const RECORDS: Record<string, Media> = {
+  [MILL]: {
+    ...photo(MILL),
+    title: 'Outside the mill',
+    date: parseDate('ABT 1890').date,
+    place: { name: 'Little Fenwick' },
+    notes: ['By the wheel.'],
+    version: 3,
+  },
+  [FAIR]: { ...photo(FAIR), version: 1 },
+  [HARVEST]: { ...photo(HARVEST), title: 'Harvest', version: 1 },
+  [LETTER]: {
+    id: LETTER,
+    fileId: fileOf(LETTER),
+    format: 'pdf',
+    size: 2_400_000,
+    title: 'Letter from the mill',
+    version: 1,
+  },
+}
+
+/** Ivy has them all, with the PDF second. Rowan is in the first too. */
+const PEOPLE: Record<string, Person> = {
+  [PARENT_A]: {
+    id: PARENT_A,
+    sex: 'female',
+    names: [{ given: 'Ivy', surname: 'Larkspur' }],
+    media: [MILL, LETTER, FAIR, HARVEST],
+    version: 1,
+  },
+  [PARENT_B]: {
+    id: PARENT_B,
+    sex: 'male',
+    names: [{ given: 'Rowan', surname: 'Larkspur' }],
+    media: [MILL],
+    version: 1,
+  },
+  [CHILD]: { id: CHILD, sex: 'unknown', names: [{ given: 'Wren' }], version: 1 },
+}
+
+const gone = () => Promise.reject(new ApiError(404, 'gone'))
+
+export function photosApi(role: Role = 'viewer', overrides: Partial<Api> = {}) {
+  const media = Object.values(RECORDS).map(
+    ({ id, fileId, format, size, width, height, title, date, place }): MediaSummary => ({
+      id,
+      fileId,
+      format,
+      size,
+      ...(width !== undefined && { width }),
+      ...(height !== undefined && { height }),
+      ...(title !== undefined && { title }),
+      ...(date && { date }),
+      ...(place && { place: place.name }),
+      people: Object.values(PEOPLE).flatMap((person) =>
+        person.media?.includes(id) ? [person.id] : [],
+      ),
+    }),
+  )
+  return fakeApi({
+    fetchMe: () =>
+      Promise.resolve({
+        userId: 'user-1',
+        trees: [{ treeId: TREE, name: 'Larkspur Family', role }],
+      }),
+    fetchGraph: () => Promise.resolve(GRAPH),
+    fetchPerson: (_token, _tree, personId) => {
+      const person = PEOPLE[personId]
+      return person ? Promise.resolve(person) : gone()
+    },
+    fetchFamily: (_token, _tree, familyId) =>
+      Promise.resolve({ id: familyId, partners: [PARENT_A, PARENT_B], children: [], version: 1 }),
+    fetchMedia: () => Promise.resolve({ treeVersion: GRAPH.treeVersion, media }),
+    fetchMediaRecord: (_token, _tree, mediaId) => {
+      const record = RECORDS[mediaId]
+      return record ? Promise.resolve(record) : gone()
+    },
+    fetchFileLinks: (_token, _tree, files) =>
+      Promise.resolve<FileLinksResponse>({
+        links: files.map(({ fileId, version }) => ({
+          fileId,
+          version,
+          url: `https://media.example.com/${fileId}/${version}`,
+        })),
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      }),
+    saveChanges: () => Promise.resolve({ treeVersion: 8, entryId: id(900), records: [] }),
+    ...overrides,
+  })
+}
+export const ENTRY = id(900)

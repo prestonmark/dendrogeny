@@ -58,39 +58,60 @@ const FIELD_OF: Readonly<Record<string, DetailsField>> = {
   notes: 'note',
 }
 
+/** The record's own words for what the form says, which stay as they are if nothing was typed. */
+export type Described = Pick<MediaContent, 'title' | 'date' | 'place' | 'notes'>
+
+/** A record's notes as the form shows them, in one box. */
+export const noteText = (notes: readonly string[] | undefined) => (notes ?? []).join('\n\n')
+
+/** What the form says, and what's wrong with its date. What matches `known` is kept as it was. */
+export function describedBy(
+  form: PhotoDetailsForm,
+  known: Described,
+): { about: Described; errors: DetailsErrors } {
+  const [title, date, place, note] = [form.title, form.date, form.place, form.note].map((text) =>
+    text.trim(),
+  )
+  const errors: DetailsErrors = {}
+  const about: Described = {}
+  if (title) about.title = title
+  if (date) {
+    if (known.date && date === formatDate(known.date).trim()) about.date = known.date
+    else {
+      const typed = parseTypedDate(date)
+      if (typed.warning === 'impossible-date') errors.date = IMPOSSIBLE_DATE
+      about.date = typed.date
+    }
+  }
+  if (place) about.place = known.place && place === known.place.name ? known.place : { name: place }
+  if (note) about.notes = known.notes && note === noteText(known.notes) ? known.notes : [note]
+  return { about, errors }
+}
+
+/** Adds to `errors` the fields of a record that are too long. */
+export function checkLengths(record: MediaContent, errors: DetailsErrors): void {
+  for (const { path } of mediaContentSchema.safeParse(record).error?.issues ?? []) {
+    const field = FIELD_OF[String(path[0])]
+    if (field) errors[field] ??= TOO_LONG[field]
+  }
+}
+
 /** What's wrong with the form, or else how to make its record once the file has been checked. */
 export function mediaFrom(
   form: PhotoDetailsForm,
   prepared: PreparedFile,
   mediaId: string,
 ): { errors: DetailsErrors } | { record: (file: CheckedFileDetails) => MediaContent } {
-  const [title, date, place, note] = [form.title, form.date, form.place, form.note].map((text) =>
-    text.trim(),
-  )
-  const errors: DetailsErrors = {}
-  const about: Partial<MediaContent> = {}
-  if (prepared.format !== 'pdf') {
-    about.width = prepared.width
-    about.height = prepared.height
-  }
-  if (title) about.title = title
-  if (date) {
-    const typed = parseTypedDate(date)
-    if (typed.warning === 'impossible-date') errors.date = IMPOSSIBLE_DATE
-    const taken = 'date' in prepared && date === takenOn(prepared) ? prepared.date : undefined
-    about.date = taken ?? typed.date
-  }
-  if (place) about.place = { name: place }
-  if (note) about.notes = [note]
-
-  const record = (file: CheckedFileDetails): MediaContent => ({ id: mediaId, ...file, ...about })
-  const checked = mediaContentSchema.safeParse(
-    record({ fileId: mediaId, format: prepared.format, size: 1 }),
-  )
-  for (const { path } of checked.error?.issues ?? []) {
-    const field = FIELD_OF[String(path[0])]
-    if (field) errors[field] ??= TOO_LONG[field]
-  }
+  const taken = 'date' in prepared ? prepared.date : undefined
+  const { about, errors } = describedBy(form, taken ? { date: taken } : {})
+  const pixels = prepared.format === 'pdf' ? {} : { width: prepared.width, height: prepared.height }
+  const record = (file: CheckedFileDetails): MediaContent => ({
+    id: mediaId,
+    ...file,
+    ...pixels,
+    ...about,
+  })
+  checkLengths(record({ fileId: mediaId, format: prepared.format, size: 1 }), errors)
   return Object.keys(errors).length > 0 ? { errors } : { record }
 }
 
