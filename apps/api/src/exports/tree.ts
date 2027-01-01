@@ -1,4 +1,4 @@
-import type { Family, Person, RawGedcom, Source } from '@dendrogeny/domain'
+import type { Family, Media, Person, RawGedcom, Source } from '@dendrogeny/domain'
 import type { TreeToWrite } from '@dendrogeny/gedcom'
 
 interface StoredTree {
@@ -6,6 +6,7 @@ interface StoredTree {
   families: Family[]
   sources: Source[]
   rawRecords: RawGedcom[]
+  media: Media[]
 }
 
 // One collator for every comparison: `localeCompare` with options builds a new one each time,
@@ -28,11 +29,18 @@ function inFileOrder<T extends { id: string; gedcomId?: string | undefined }>(re
 }
 
 /** The stored tree as `writeGedcom` takes it. Records kept raw are already in file order. */
-export function treeToWrite({ people, families, sources, rawRecords }: StoredTree): TreeToWrite {
+export function treeToWrite({
+  people,
+  families,
+  sources,
+  rawRecords,
+  media,
+}: StoredTree): TreeToWrite {
   return {
     people: inFileOrder(people),
     families: inFileOrder(families),
     sources: inFileOrder(sources),
     otherRecords: rawRecords,
+    media: inFileOrder(media),
   }
 }

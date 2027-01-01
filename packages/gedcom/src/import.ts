@@ -10,6 +10,7 @@ import {
   type TargetKind,
 } from './import-context.ts'
 import { readPeopleAndFamilies } from './import-people.ts'
+import { withoutOwnMedia } from './import-media.ts'
 import { buildImportReport, walk, type ImportReport } from './import-report.ts'
 import { readSource } from './import-sources.ts'
 import type { GedcomFile, GedcomNode } from './read.ts'
@@ -55,11 +56,12 @@ const KINDS: Record<string, TargetKind> = {
 
 export function importGedcom(file: GedcomFile, options: ImportOptions): ImportedTree {
   const context = newContext(options)
+  const records = withoutOwnMedia(file.records, options.ownMedia)
 
   // Records get their IDs first, so links can point forwards: their own from `_UID` where
   // they have one (#194), otherwise a new one.
   const uidIds = new Set<string>()
-  for (const record of file.records) {
+  for (const record of records) {
     const kind = KINDS[record.tag] ?? 'OTHER'
     const id =
       kind === 'INDI' || kind === 'FAM' || kind === 'SOUR'
@@ -74,9 +76,9 @@ export function importGedcom(file: GedcomFile, options: ImportOptions): Imported
     if (kind === 'NOTE') context.sharedNotes.set(record.xref, { copied: false })
   }
 
-  const { people, families } = readPeopleAndFamilies(file.records, context)
+  const { people, families } = readPeopleAndFamilies(records, context)
   const sources: Source[] = []
-  for (const record of file.records) {
+  for (const record of records) {
     const id = context.recordIds.get(record)
     if (id === undefined || record.tag !== 'SOUR') continue
     context.record = record.xref
@@ -85,7 +87,7 @@ export function importGedcom(file: GedcomFile, options: ImportOptions): Imported
   context.record = undefined
   sources.push(...context.createdSources)
 
-  const { otherRecords, unusedSharedNotes } = keepOtherRecords(file.records, context, [
+  const { otherRecords, unusedSharedNotes } = keepOtherRecords(records, context, [
     people,
     families,
     sources,
@@ -99,7 +101,7 @@ export function importGedcom(file: GedcomFile, options: ImportOptions): Imported
     warnings,
     problems: file.problems,
     unusedSharedNotes,
-    restrictedRecords: file.records.filter((record) => contains(record, 'RESN')).length,
+    restrictedRecords: records.filter((record) => contains(record, 'RESN')).length,
     droppedChangeStamps: context.droppedChangeStamps,
   })
   return { people, families, sources, otherRecords, warnings, report }

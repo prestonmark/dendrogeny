@@ -38,6 +38,11 @@ export interface ImportWarning {
 export interface ImportOptions {
   /** Makes a new record ID; the import job passes a random UUID generator. */
   newId: () => string
+  /**
+   * The IDs of the photos and documents the tree has already, when its own download may be
+   * coming back (#244): the file's records of them, and links to them, are left out.
+   */
+  ownMedia?: ReadonlySet<string>
 }
 
 /** What a pointer can point to. Shared notes are `NOTE` records in 5.5.1 and `SNOTE` in 7.0. */

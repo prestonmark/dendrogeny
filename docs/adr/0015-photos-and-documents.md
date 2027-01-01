@@ -168,8 +168,8 @@ A table restored to an earlier moment can name files that have been deleted sinc
 
 ### GEDCOM (#244)
 
-- **A download has an `OBJE` record** for each photo and document, linked from its people, families and sources. It has the title, date, place, notes and `_UID`, and names the file `media/<fileId>.<format>`, as the later ZIP will. A person's main photo comes first and is marked `_PRIM Y`, which some other programs read.
-- **Importing a download into the same tree** matches each `OBJE` record by its `_UID` and changes nothing.
+- **A download has an `OBJE` record** for each photo and document, linked from its people, families and sources. It has the title, date, place, notes and `_UID`, and names the file `media/<fileId>.jpg`, or `.png`, `.webp` or `.pdf`, as the later ZIP will. GEDCOM 5.5.1 has no tags for a photo's date and place, so they are `_DATE`, which Gramps reads, and `_PLAC`. The photo a person's main photo was cropped from comes first and is marked `_PRIM Y`, which some other programs read. None is marked if that photo has been deleted or taken off the person since.
+- **Importing a download into the same tree** matches each `OBJE` record by its `_UID` and changes nothing. The record and every link to it are left out as the file is read, so the tree's own details and links stand, even if the file was edited in another program.
 - **Importing into another tree**, or after a clear, keeps `OBJE` records raw, as today, because there's no file to show.
 
 ### Permissions

@@ -130,6 +130,35 @@ export function HelpPage() {
         </p>
       </Section>
 
+      <Section title="Photos and documents">
+        <p>
+          Editors and owners can add photos and PDFs, up to 25 MB each. On someone&apos;s page,
+          choose Add photos or documents. You can give each one a title, a date, a place and notes.
+          If someone else is in a photo, type their name under Who else is in it? and it shows on
+          their page too. To show one with a couple, or with a source such as a parish register,
+          choose Link a family or source.
+        </p>
+        <p>
+          To give someone a main photo, use Choose a main photo on their page: pick one of their
+          photos and move the square over their face. It shows beside their name and in the tree.
+        </p>
+        <p>
+          To see every photo and document in the tree, choose Tree at the top, then Photos and
+          documents. Open one to see it in full or download it. Editors and owners can also choose
+          Edit, to change its details or who is linked to it, or Delete, which takes it off everyone
+          it&apos;s linked to. Owners and editors can put it back for 30 days: open the change under
+          Recent changes and choose Undo this change. After that the file is gone.
+        </p>
+        <p>
+          A photo&apos;s hidden details, including where it was taken, are removed before it&apos;s
+          sent, except the date it was taken. A PDF is added as it is, so it may have hidden details
+          of its own, such as its author.
+        </p>
+        <p>
+          Please keep your originals. This tree shouldn&apos;t be the only place they&apos;re kept.
+        </p>
+      </Section>
+
       <Section title="Merging someone entered twice">
         <p>
           Editors and owners can make two records of one person into one. Choose Tree at the top,
@@ -171,9 +200,9 @@ export function HelpPage() {
         <p>
           If someone asks for their details to be removed, an owner can also remove them from the
           history: open the person&apos;s History and choose Remove this history. Delete the person
-          first, or the deletion will keep a copy of them. Families and sources have the same button
-          on the page of a change to them. The history still shows who made each change, and when,
-          but those changes can no longer be undone.
+          first, or the deletion will keep a copy of them. Families, sources, photos and documents
+          have the same button on the page of a change to them. The history still shows who made
+          each change, and when, but those changes can no longer be undone.
         </p>
       </Section>
 
@@ -181,6 +210,10 @@ export function HelpPage() {
         <p>
           Anyone in the tree can download it as a GEDCOM file, which other genealogy programs can
           open: choose Tree at the top, then Download as GEDCOM. It&apos;s also a good backup.
+        </p>
+        <p>
+          The file names the tree&apos;s photos and documents, but doesn&apos;t hold them. To keep a
+          copy of one, open it and choose Download.
         </p>
         <p>
           The file holds living relatives&apos; names, dates and places, so share it only with
@@ -211,6 +244,10 @@ export function HelpPage() {
           until you have said who is the same person and applied it. People you match gain what the
           file adds, and anyone else is added as new. Where facts differ, the tree&apos;s stay, and
           the report lists them.
+        </p>
+        <p>
+          Importing a file doesn&apos;t add any photos, as a GEDCOM file only names them. Add them
+          on people&apos;s pages.
         </p>
       </Section>
 

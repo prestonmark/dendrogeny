@@ -27,6 +27,7 @@ import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { DeadlineReachedError, type RecordRepository } from '../records/repository.ts'
 import { accessCases, type Caller } from '../testing/callers.ts'
 import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/dynamodb.ts'
+import { addFile, newPhoto } from '../testing/files.ts'
 import { importSampleFamily, type ImportedSample } from '../testing/sample.ts'
 import { createDynamoImportRepository } from './dynamodb.ts'
 import type { ImportStepRequest } from './event.ts'
@@ -448,6 +449,97 @@ describe('applying', () => {
     })
     expect(await everything(world.tree.treeId)).toEqual(before)
     expect(kept(world, importId)).toEqual([])
+  })
+
+  /** A photo of two of the sample's people, a family and a source, and the main photo of one. */
+  async function addPhoto(world: SampleWorld) {
+    const { treeId } = world.tree
+    const { sample } = world
+    const photo = newPhoto({ title: 'Outside the mill', notes: ['By the wheel.'] })
+    const main = { fileId: randomUUID(), size: 900, mediaId: photo.id }
+    await addFile(table, treeId, photo)
+    await addFile(table, treeId, { ...main, format: 'jpeg' })
+    const linked = async (type: 'person' | 'family' | 'source', id: string, rest: object = {}) => {
+      const { version, ...record } = (await records.get(treeId, type, id)) ?? { version: 0 }
+      const now = { ...record, ...rest, media: [photo.id] }
+      return { action: 'update', type, record: now, version }
+    }
+    await records.write(treeId, [
+      { action: 'create', type: 'media', record: photo },
+      await linked('person', sample.idOf('I1'), { mainPhoto: main }),
+      await linked('person', sample.idOf('I2')),
+      await linked('family', sample.idOf('F1')),
+      await linked('source', sample.sourceIds[0] ?? ''),
+    ] as Parameters<typeof records.write>[1])
+    return photo
+  }
+
+  /** Imports a file, accepting everyone it's sure of. */
+  async function merged(world: TestWorld, file: Uint8Array) {
+    const { importId, job, proposal } = await reviewing(world, file)
+    await apply(world, importId, { treeVersion: job.treeVersion, accept: accepting(proposal) })
+    return (await jobIn(world, importId, 'done')).report
+  }
+  const countOf = (report: { keptRaw: { tag: string; count: number }[] }, wanted: string) =>
+    report.keptRaw.find(({ tag }) => tag === wanted)?.count ?? 0
+
+  it('writes nothing for an unchanged download of a tree with photos (#244)', async () => {
+    const world = await seedSample()
+    const { treeId } = world.tree
+    const without = countOf(await merged(world, await download(world)), 'OBJE')
+    const photo = await addPhoto(world)
+    const before = await everything(treeId)
+    const media = await records.list(treeId, 'media')
+    const file = await download(world)
+    expect(text(file)).toContain(`1 FILE media/${photo.fileId}.jpg`)
+
+    const report = await merged(world, file)
+    expect(report.merge).toMatchObject({
+      added: { people: 0, families: 0, sources: 0 },
+      changed: { people: 0, families: 0, sources: 0 },
+      conflictCount: 0,
+    })
+    expect(await everything(treeId)).toEqual(before)
+    expect(await records.list(treeId, 'media')).toEqual(media)
+    // The report doesn't say they were kept as GEDCOM.
+    expect(countOf(report, 'OBJE')).toBe(without)
+  })
+
+  it("leaves the tree's photos and links as they are when the file's differ (#244)", async () => {
+    const world = await seedSample()
+    const photo = await addPhoto(world)
+    const file = await download(world)
+    const { treeId } = world.tree
+    const id = world.sample.idOf('I2')
+    const { version, ...record } = (await records.get(treeId, 'person', id)) as Person
+    // Taken off one of the two people since.
+    const without = { ...record, media: undefined }
+    await records.write(treeId, [{ action: 'update', type: 'person', record: without, version }])
+    const before = await everything(treeId)
+
+    await merged(world, bytes(text(file).replace('Outside the mill', 'Another title')))
+    expect(await everything(treeId)).toEqual(before)
+    expect(await records.list(treeId, 'media')).toMatchObject([{ ...photo, version: 1 }])
+  })
+
+  it('keeps the photos of another tree as GEDCOM, adding none (#244)', async () => {
+    const from = await seedSample()
+    await addPhoto(from)
+    const file = await download(from)
+    const world = await seedSample()
+    await addPerson(world)
+    const before = await everything(world.tree.treeId)
+
+    await merged(world, file)
+    const now = await everything(world.tree.treeId)
+    expect(now.raw.length).toBeGreaterThan(before.raw.length)
+    expect(JSON.stringify(now.raw)).toContain('Outside the mill')
+    expect(await records.list(world.tree.treeId, 'media')).toEqual([])
+    expect(now.people.some((person) => 'media' in person)).toBe(false)
+    expect(text(await download(world))).toContain('2 TITL Outside the mill')
+    // Once more adds nothing.
+    await merged(world, file)
+    expect(await everything(world.tree.treeId)).toEqual(now)
   })
 
   it('adds three new people and reports one changed date', async () => {

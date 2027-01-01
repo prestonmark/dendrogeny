@@ -1,4 +1,4 @@
-import { formatDate, type Change, type Media, type MediaFormat } from '@dendrogeny/domain'
+import { formatDate, MEDIA_ENDINGS, type Change, type Media } from '@dendrogeny/domain'
 import { ApiError, type Api } from '../api.ts'
 import { isConflict } from '../people/failures.ts'
 import {
@@ -58,7 +58,6 @@ export function editedMedia(
   return Object.keys(errors).length > 0 ? { errors } : { record }
 }
 
-const ENDINGS: Record<MediaFormat, string> = { jpeg: 'jpg', png: 'png', webp: 'webp', pdf: 'pdf' }
 const MAX_NAME = 120
 
 /** What to call a file when it's downloaded: its title, as far as a file name allows. */
@@ -71,7 +70,7 @@ export function downloadName({ title = '', format }: Pick<Media, 'title' | 'form
   )
     .slice(0, MAX_NAME)
     .join('')
-  return `${name || (format === 'pdf' ? 'document' : 'photo')}.${ENDINGS[format]}`
+  return `${name || (format === 'pdf' ? 'document' : 'photo')}.${MEDIA_ENDINGS[format]}`
 }
 
 export interface Edits {

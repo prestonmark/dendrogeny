@@ -22,6 +22,10 @@ export function DownloadPage() {
           A GEDCOM 5.5.1 file with everyone in the tree, for other genealogy programs or as a
           backup.
         </p>
+        <p className="text-ink">
+          It names the tree&apos;s photos and documents, with their titles, dates and places, but
+          doesn&apos;t hold the files themselves. Keep your originals.
+        </p>
         <p className="text-quiet">
           It holds living relatives&apos; names, dates and places, so share it only with people you
           trust, and don&apos;t upload it to public family tree sites.

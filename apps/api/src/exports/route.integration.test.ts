@@ -8,6 +8,7 @@ import { contentDisposition } from './names.ts'
 import { createDynamoRecordRepository } from '../records/dynamodb.ts'
 import { accessCases, type Caller } from '../testing/callers.ts'
 import { callAs, createTestTable, seedWorld, type TestWorld } from '../testing/dynamodb.ts'
+import { addFile, newPhoto } from '../testing/files.ts'
 import { importSampleFamily } from '../testing/sample.ts'
 
 const table = await createTestTable()
@@ -141,6 +142,54 @@ describe('exporting', () => {
     expect(again.people.at(-1)?.names).toEqual([{ given: 'Ada', surname: 'Fernsby' }])
   })
 
+  /** Ada, added with a photo of her in the same change, and the photo's title. */
+  async function addWithPhoto(world: TestWorld) {
+    const { treeId } = world.tree
+    const photo = newPhoto({
+      title: 'Outside the mill',
+      date: parseDate('ABT 1890').date,
+      place: { name: 'Little Fenwick' },
+      notes: ['By the wheel.'],
+    })
+    await addFile(table, treeId, photo)
+    const ada = {
+      id: randomUUID(),
+      sex: 'female' as const,
+      names: [{ given: 'Ada', surname: 'Fernsby' }],
+      media: [photo.id],
+    }
+    await records.write(treeId, [
+      { action: 'create', type: 'media', record: photo },
+      { action: 'create', type: 'person', record: ada },
+    ])
+    return { photo, ada }
+  }
+
+  it('names each photo, with its details and its people, without the file itself (#244)', async () => {
+    const { world } = await sampleWorld()
+    const { photo, ada } = await addWithPhoto(world)
+    // A photo of another tree never shows in this one's.
+    const { photo: elsewhere } = await addWithPhoto(await seedWorld(table))
+
+    const text = new TextDecoder().decode((await exported(world)).file.bytes)
+    const uid = (id: string) => id.replaceAll('-', '').toUpperCase()
+    const record = text.split(/^(?=0 )/m).find((each) => each.includes(uid(photo.id))) ?? ''
+    const xref = /^0 (@M\d+@) OBJE$/m.exec(record)?.[1] ?? ''
+    expect(record.trimEnd().split('\n')).toEqual([
+      `0 ${xref} OBJE`,
+      `1 FILE media/${photo.fileId}.jpg`,
+      '2 FORM jpg',
+      '2 TITL Outside the mill',
+      '1 _DATE ABT 1890',
+      '1 _PLAC Little Fenwick',
+      '1 NOTE By the wheel.',
+      `1 _UID ${uid(photo.id)}`,
+    ])
+    const person = text.split(/^(?=0 )/m).find((each) => each.includes(uid(ada.id)))
+    expect(person).toContain(`1 OBJE ${xref}\n`)
+    expect(text).not.toContain(uid(elsewhere.id))
+  })
+
   it('exports an empty tree as a file other programs can read', async () => {
     const world = await seedWorld(table)
     const again = reimport((await exported(world)).file.bytes)
@@ -185,12 +234,16 @@ describe('exporting', () => {
       })
     }
     const { world, sample } = await sampleWorld()
+    await addWithPhoto(world)
     const { body } = await exported(world)
 
     const text = logged.join('\n')
     expect(text).toContain(body.exportId)
-    expect(text).toContain('"people":40')
-    expect(text).not.toContain('Test tree')
+    expect(text).toContain('"people":41')
+    expect(text).toContain('"media":1')
+    for (const secret of ['Test tree', 'mill', 'Fenwick', 'wheel']) {
+      expect(text).not.toContain(secret)
+    }
     const words = sample.imported.people
       .flatMap((person) => person.names.flatMap((name) => [name.given, name.surname]))
       .filter((word): word is string => word !== undefined && word.length >= 4)
