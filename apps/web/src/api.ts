@@ -30,6 +30,7 @@ import {
   personLinkSchema,
   personSchema,
   renamedTreeSchema,
+  sourceListSchema,
   sourceSchema,
   startedCloneSchema,
   startFileUploadResponseSchema,
@@ -77,6 +78,7 @@ import {
   type RenamedTree,
   type Role,
   type Source,
+  type SourceList,
   type StartedClone,
   type StartImportResponse,
   type TreeSummary,
@@ -208,6 +210,8 @@ export interface Api {
   fetchPerson(accessToken: string, treeId: string, personId: string): Promise<Person>
   fetchFamily(accessToken: string, treeId: string, familyId: string): Promise<Family>
   fetchSource(accessToken: string, treeId: string, sourceId: string): Promise<Source>
+  /** Every source in the tree, by title, to choose from (#242). */
+  fetchSources(accessToken: string, treeId: string): Promise<SourceList>
   /** Links the caller to their own person in the tree ("This is me"), or unlinks with null. */
   setMyPerson(accessToken: string, treeId: string, personId: string | null): Promise<PersonLink>
   /** Sets the tree's home person, or clears it with null. Owners only. */
@@ -585,6 +589,9 @@ export function createApi(
 
     fetchSource: (accessToken, treeId, sourceId) =>
       call(treePath(treeId, `sources/${encodeURIComponent(sourceId)}`), accessToken, sourceSchema),
+
+    fetchSources: (accessToken, treeId) =>
+      call(treePath(treeId, 'sources'), accessToken, sourceListSchema),
 
     setMyPerson: (accessToken, treeId, personId) =>
       call(treePath(treeId, 'my-person'), accessToken, personLinkSchema, {

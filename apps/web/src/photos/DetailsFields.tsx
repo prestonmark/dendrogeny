@@ -1,9 +1,6 @@
-import { MAX_LINKS_PER_MEDIA } from '@dendrogeny/domain'
-import { useId, useRef, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { DateReadBack, ERROR_TEXT, HINT, SMALL_BUTTON } from '../people/form-parts.tsx'
 import { IMPOSSIBLE_DATE, readBack } from '../people/person-form.ts'
-import { PersonField } from '../search/PersonField.tsx'
-import { useTree } from '../trees/tree-context.tsx'
 import { FIELD, LABEL } from '../ui.tsx'
 import {
   todayText,
@@ -11,8 +8,9 @@ import {
   type DetailsField,
   type PhotoDetailsForm,
 } from './add-form.ts'
+import { LinkFields } from './LinkFields.tsx'
 
-/** What's said of a photo or document, and who's in it: for adding (#238) and editing (#239). */
+/** What's said of a photo or document, and what it's linked to: for adding (#238) and editing (#239). */
 export function DetailsFields({
   isPhoto,
   always,
@@ -67,14 +65,7 @@ export function DetailsFields({
           onChange({ note })
         }}
       />
-      <LinkedPeople
-        isPhoto={isPhoto}
-        always={always}
-        others={details.others}
-        onChange={(others) => {
-          onChange({ others })
-        }}
-      />
+      <LinkFields isPhoto={isPhoto} always={always} details={details} onChange={onChange} />
     </>
   )
 }
@@ -167,78 +158,6 @@ function DateField({
         >
           Today
         </button>
-      )}
-    </div>
-  )
-}
-
-/** Who it's linked to, and a box to link others. */
-function LinkedPeople({
-  isPhoto,
-  always,
-  others,
-  onChange,
-}: {
-  isPhoto: boolean
-  /** Someone who can't be unlinked: whose page it's added from. */
-  always: string | undefined
-  others: readonly string[]
-  onChange: (others: string[]) => void
-}) {
-  const { graph } = useTree()
-  const headingId = useId()
-  const heading = useRef<HTMLParagraphElement>(null)
-  const [said, setSaid] = useState('')
-  const nameOf = (id: string) =>
-    graph.people.find((person) => person.id === id)?.name || 'No name recorded'
-
-  return (
-    <div className="flex flex-col gap-2">
-      <p ref={heading} id={headingId} tabIndex={-1} className={`${LABEL} focus:outline-none`}>
-        {isPhoto ? 'In this photo' : 'About'}
-      </p>
-      <ul aria-labelledby={headingId} className="flex flex-col gap-2">
-        {always !== undefined && <li className="text-ink">{nameOf(always)}</li>}
-        {others.map((id) => (
-          <li key={id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink">
-            {nameOf(id)}
-            <button
-              type="button"
-              aria-label={`Unlink ${nameOf(id)}`}
-              onClick={() => {
-                onChange(others.filter((other) => other !== id))
-                setSaid(`${nameOf(id)} unlinked.`)
-                heading.current?.focus()
-              }}
-              className={SMALL_BUTTON}
-            >
-              Unlink
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p role="status" className="sr-only">
-        {said}
-      </p>
-      {others.length + (always === undefined ? 0 : 1) >= MAX_LINKS_PER_MEDIA ? (
-        <p className={HINT}>
-          That&apos;s {MAX_LINKS_PER_MEDIA} people, the most that can be linked.
-        </p>
-      ) : (
-        <PersonField
-          graph={graph}
-          label={isPhoto ? 'Who else is in it?' : 'Who else is it about?'}
-          personId={undefined}
-          afterPick="clear"
-          onPick={(id) => {
-            if (id === always || others.includes(id)) {
-              setSaid(`${nameOf(id)} is already linked.`)
-              return
-            }
-            onChange([...others, id])
-            setSaid(`${nameOf(id)} linked.`)
-          }}
-        />
       )}
     </div>
   )

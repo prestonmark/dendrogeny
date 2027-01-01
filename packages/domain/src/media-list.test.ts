@@ -90,6 +90,14 @@ describe('toMediaList', () => {
   })
 })
 
+it('says when each was added, if that is known, to sort by (#242)', () => {
+  const addedAt = new Map([[PHOTO, '2026-12-30T10:00:00.000Z']])
+  const none = { people: [], families: [], sources: [] }
+  const list = toMediaList(1, [photo, pdf], none, addedAt)
+  expect(list.media.map((item) => item.addedAt)).toEqual(['2026-12-30T10:00:00.000Z', undefined])
+  expect(mediaListSchema.parse(list)).toEqual(list)
+})
+
 it('says whose main photo came from a photo, still linked to it or not (#240)', () => {
   const main = { fileId: id(50), size: 30_000, mediaId: PHOTO }
   const list = toMediaList(1, [photo, pdf], {

@@ -16,6 +16,7 @@ export function Picture({
 }: {
   fileId: string
   version: Exclude<FileVersion, 'original'>
+  /** Empty when its words are beside it. */
   description: string
   /** Loads it without waiting for it to be near the screen. */
   atOnce?: boolean
@@ -29,7 +30,7 @@ export function Picture({
   if (failed) {
     return (
       <span className={`${frame} p-3 text-center text-sm text-ink`} style={style}>
-        <span className="sr-only">{description}. </span>
+        {description !== '' && <span className="sr-only">{description}. </span>}
         <span>This photo couldn&apos;t be shown.</span>
       </span>
     )

@@ -186,6 +186,7 @@ describe('the Tree menu', () => {
       'Your trees',
       'Manage this tree',
       'Members',
+      'Photos and documents',
       'Recent changes',
       'Possible duplicates',
       'Download as GEDCOM',
@@ -218,10 +219,15 @@ describe('the Tree menu', () => {
     )
   })
 
-  it('gives a viewer in one tree Recent changes, Download as GEDCOM and Leave this tree (#193, #197)', async () => {
+  it('gives a viewer in one tree Photos and documents, Recent changes, Download as GEDCOM and Leave this tree (#193, #197)', async () => {
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([BIRCH]))
     const menu = await openTree()
-    expect(itemsOf(menu)).toEqual(['Recent changes', 'Download as GEDCOM', 'Leave this tree'])
+    expect(itemsOf(menu)).toEqual([
+      'Photos and documents',
+      'Recent changes',
+      'Download as GEDCOM',
+      'Leave this tree',
+    ])
     expect(
       within(menu as HTMLElement)
         .getByRole('link', { name: 'Download as GEDCOM' })
@@ -233,6 +239,7 @@ describe('the Tree menu', () => {
     const tree = { ...BIRCH, role: 'editor' as const }
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([tree]))
     expect(itemsOf(await openTree())).toEqual([
+      'Photos and documents',
       'Recent changes',
       'Possible duplicates',
       'Download as GEDCOM',
@@ -244,6 +251,7 @@ describe('the Tree menu', () => {
     await renderPage(`/trees/${BIRCH.treeId}`, meWith([BIRCH, CEDAR]))
     expect(itemsOf(await openTree())).toEqual([
       'Your trees',
+      'Photos and documents',
       'Recent changes',
       'Download as GEDCOM',
       'Clone this tree',

@@ -210,6 +210,7 @@ export {
   type PartnerFamilyEffect,
   type PersonDeletionEffects,
 } from './deletion-effects.ts'
+export { wordsOf } from './folding.ts'
 export {
   SEARCH_LIMIT,
   indexPeople,

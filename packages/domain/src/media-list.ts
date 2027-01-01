@@ -28,6 +28,8 @@ export const mediaSummarySchema = z.object({
   date: genealogicalDateSchema.optional(),
   /** The place's name. */
   place: z.string().optional(),
+  /** When it was added, to show the newest first. */
+  addedAt: z.iso.datetime().optional(),
   /** The records linked to it, absent when there are none of a kind. */
   people: linksSchema,
   families: linksSchema,
@@ -74,11 +76,12 @@ function mainPhotosByMedia(people: readonly Person[]): Map<string, string[]> {
   )
 }
 
-/** The compact list of a tree's media, at a tree version. */
+/** The compact list of a tree's media, at a tree version, with when each was added, by its ID. */
 export function toMediaList(
   treeVersion: number,
   media: readonly Media[],
   holders: MediaHolders,
+  addedAt: ReadonlyMap<string, string> = new Map(),
 ): MediaList {
   const people = linksByMedia(holders.people)
   const families = linksByMedia(holders.families)
@@ -93,6 +96,7 @@ export function toMediaList(
         sources,
         mainPhotos,
       ].map((links) => links.get(item.id))
+      const added = addedAt.get(item.id)
       return {
         id: item.id,
         fileId: item.fileId,
@@ -103,6 +107,7 @@ export function toMediaList(
         ...(item.title !== undefined && { title: item.title }),
         ...(item.date && { date: item.date }),
         ...(item.place && { place: item.place.name }),
+        ...(added !== undefined && { addedAt: added }),
         ...(byPeople && { people: byPeople }),
         ...(byFamilies && { families: byFamilies }),
         ...(bySources && { sources: bySources }),

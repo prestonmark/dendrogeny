@@ -3,7 +3,16 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api.ts'
 import { PARENT_A, PARENT_B, pending, TREE } from '../testing/fake-api.ts'
-import { ENTRY, FAIR, fileOf, LETTER, MILL, photosApi, withMainPhoto } from '../testing/photos.ts'
+import {
+  ENTRY,
+  FAIR,
+  fileOf,
+  LETTER,
+  linkedApi,
+  MILL,
+  photosApi,
+  withMainPhoto,
+} from '../testing/photos.ts'
 import { renderApp, stubBrowser } from '../testing/render-app.tsx'
 
 // The page of one photo or document (#239), in the whole app. Made-up people and files.
@@ -50,6 +59,23 @@ describe('the page of a photo', () => {
       [expect.stringContaining('Ivy Larkspur'), PERSON_PAGE],
       [expect.stringContaining('Rowan Larkspur'), `/trees/${TREE}/people/${PARENT_B}`],
     ])
+  })
+
+  it('says which families and sources it is linked to (#242)', async () => {
+    renderApp(page(FAIR), linkedApi())
+    const families = within(await screen.findByRole('list', { name: 'Families' }))
+    expect(families.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      PERSON_PAGE,
+      `/trees/${TREE}/people/${PARENT_B}`,
+    ])
+    expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull()
+    cleanup()
+
+    renderApp(page(LETTER), linkedApi())
+    const sources = await screen.findByRole('list', { name: 'Sources' })
+    await waitFor(() => {
+      expect(sources.textContent).toBe('Mill register')
+    })
   })
 
   it("never puts its title in the browser's tab, which its history keeps", async () => {
@@ -249,6 +275,15 @@ describe('deleting it', () => {
     expect(dialog.getByText(/30 days/)).toBeDefined()
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
     expect(api.saveChanges).not.toHaveBeenCalled()
+  })
+
+  it('says which families and sources it leaves (#242)', async () => {
+    renderApp(page(FAIR), linkedApi('editor'))
+    expect(
+      (await ask()).getByText(
+        'It will no longer be with the family of Ivy Larkspur and Rowan Larkspur.',
+      ),
+    ).toBeDefined()
   })
 
   it('says first that a main photo cropped from it stays (#240)', async () => {

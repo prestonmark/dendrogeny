@@ -53,8 +53,19 @@ export const relationshipSearchSchema = z.object({ a: personParam, b: personPara
 /** Merging two people (#201): the other record, once chosen. */
 export const mergeSearchSchema = z.object({ with: personParam })
 
-/** One photo or document (#239): the person it was opened from, to go on to their next. */
-export const mediaSearchSchema = z.object({ person: personParam })
+/**
+ * One photo or document (#239): where it was opened from, to go back there and on to the next.
+ * That's a person's page, with the family or source on it that has the photo (#242), or the page
+ * of them all.
+ */
+export const mediaSearchSchema = z.object({
+  person: personParam,
+  family: personParam,
+  source: personParam,
+  from: z.literal('all').optional().catch(undefined),
+})
+
+export type MediaSearch = z.infer<typeof mediaSearchSchema>
 
 /** A person's main photo (#240): the photo to crop it from, once chosen. */
 export const mainPhotoSearchSchema = z.object({ photo: personParam })
@@ -230,6 +241,19 @@ const mainPhotoRoute = createRoute({
   component: lazyRouteComponent(() => import('./photos/MainPhotoPage.tsx'), 'MainPhotoPage'),
 })
 
+const allPhotosRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'media',
+  // Loads only when opened (ADR 0010).
+  component: lazyRouteComponent(() => import('./photos/AllPhotosPage.tsx'), 'AllPhotosPage'),
+})
+
+const addTreePhotosRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'media/new',
+  component: lazyRouteComponent(() => import('./photos/AddPhotosPage.tsx'), 'AddTreePhotosPage'),
+})
+
 const photoRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'media/$mediaId',
@@ -352,6 +376,8 @@ const routeTree = rootRoute.addChildren([
       familyLinksRoute,
       addPhotosRoute,
       mainPhotoRoute,
+      allPhotosRoute,
+      addTreePhotosRoute,
       photoRoute,
       editPhotoRoute,
       mergeRoute,
@@ -393,14 +419,14 @@ declare module '@tanstack/react-router' {
     leftTreeName?: string
     /** The person just edited, for their page's notice (#90). */
     savedPersonId?: string
-    /** What was just added to a person, for their page's notice (#238). */
-    addedPhotos?: { personId: string; photos: number; documents: number }
+    /** What was just added to a person, or to the tree (#242), for that page's notice (#238). */
+    addedPhotos?: { personId?: string; photos: number; documents: number }
     /** What was just done to a person's main photo, for their page's notice (#240). */
     mainPhoto?: { personId: string; change: 'saved' | 'removed' }
     /** The photo or document just edited, for its page's notice (#239). */
     savedMediaId?: string
-    /** What was just deleted from a person's photos, for their page's notice (#239). */
-    deletedMedia?: { personId: string; isPhoto: boolean; entryId?: string }
+    /** What was just deleted from a person's photos, or the tree's, for that page's notice. */
+    deletedMedia?: { personId?: string; isPhoto: boolean; entryId?: string }
     /** The person two were just merged into, for their page's notice (#201). */
     merged?: { personId: string; entryId?: string }
     /** The name of the person just deleted, for the tree page's notice (#90). */

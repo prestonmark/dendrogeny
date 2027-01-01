@@ -1,7 +1,6 @@
 import {
   formatDate,
   LONG_TEXT,
-  MAX_MEDIA_PER_RECORD,
   mediaContentSchema,
   parseTypedDate,
   SHORT_TEXT,
@@ -12,6 +11,7 @@ import type { Api } from '../api.ts'
 import { ApiError } from '../api.ts'
 import { isConflict } from '../people/failures.ts'
 import { IMPOSSIBLE_DATE } from '../people/person-form.ts'
+import { fetchHolder, isLinked, linkChange, type Holder, type HolderApi } from './links.ts'
 import type { PreparedFile } from './prepare.ts'
 
 /* What a member says about a photo or document, and saving it with its links (#238). */
@@ -25,17 +25,31 @@ export interface PhotoDetailsForm {
   note: string
   /** The people linked besides the one whose page it's added from. */
   others: string[]
+  families: string[]
+  sources: string[]
 }
 
-export type DetailsField = Exclude<keyof PhotoDetailsForm, 'others'>
+/** The form's parts that say what it's linked to. */
+export type LinkedPart = 'others' | 'families' | 'sources'
+export type DetailsField = Exclude<keyof PhotoDetailsForm, LinkedPart>
 export type DetailsErrors = Partial<Record<DetailsField, string>>
 
 const takenOn = (prepared: PreparedFile) =>
   'date' in prepared && prepared.date ? formatDate(prepared.date) : ''
 
+export const NO_DETAILS: PhotoDetailsForm = {
+  title: '',
+  date: '',
+  place: '',
+  note: '',
+  others: [],
+  families: [],
+  sources: [],
+}
+
 /** The form for a file just chosen, with the date a photo was taken. */
 export function blankDetails(prepared: PreparedFile): PhotoDetailsForm {
-  return { title: '', date: takenOn(prepared), place: '', note: '', others: [] }
+  return { ...NO_DETAILS, date: takenOn(prepared) }
 }
 
 /** Today, where the member is, as a date is typed. */
@@ -115,54 +129,42 @@ export function mediaFrom(
   return Object.keys(errors).length > 0 ? { errors } : { record }
 }
 
-/** Someone linked already has as many photos and documents as they can. */
-export class TooManyPhotos extends Error {
-  readonly personId: string
-  constructor(personId: string) {
-    super('Too many photos and documents')
-    this.personId = personId
-  }
-}
-
 /** The file is no longer kept, as when it wasn't used within a day, and has to be sent again. */
 export class FileMissing extends Error {}
 
 const MAX_TRIES = 3
 
 /**
- * Saves a photo or document and links it to each person, last among theirs, in one change. If
- * someone else changes one of them meanwhile, it's added to their latest version instead.
+ * Saves a photo or document and links it to each person, family and source, last among theirs,
+ * in one change. If someone else changes one of them meanwhile, it's added to their latest
+ * version instead.
  */
 export async function savePhoto(
-  api: Pick<Api, 'fetchPerson' | 'saveChanges'>,
+  api: HolderApi & Pick<Api, 'saveChanges'>,
   accessToken: string,
   treeId: string,
   record: MediaContent,
-  personIds: readonly string[],
+  holders: readonly Holder[],
 ): Promise<void> {
   for (let tries = 1; ; tries += 1) {
-    const people = await Promise.all(
-      personIds.map((personId) => api.fetchPerson(accessToken, treeId, personId)),
+    const found = await Promise.all(
+      holders.map((holder) => fetchHolder(api, accessToken, treeId, holder)),
     )
     // Saved by an earlier try whose answer was lost. It was one change, so all of it was.
-    if (people.some(({ media }) => media?.includes(record.id))) return
-    const full = people.find(({ media }) => (media?.length ?? 0) >= MAX_MEDIA_PER_RECORD)
-    if (full) throw new TooManyPhotos(full.id)
+    if (found.some((holder) => isLinked(holder, record.id))) return
+    const links = found.map((holder) => linkChange(holder, record.id))
     try {
       await api.saveChanges(accessToken, treeId, [
         { action: 'create', type: 'media', record },
-        ...people.map(({ version, ...person }): Change => ({
-          action: 'update',
-          type: 'person',
-          version,
-          record: { ...person, media: [...(person.media ?? []), record.id] },
-        })),
+        ...links,
       ])
       return
     } catch (error) {
       if (!isConflict(error)) throw error
       const { conflicts } = error as ApiError
       if (conflicts.some(({ reason }) => reason === 'file_missing')) throw new FileMissing()
+      // Its ID is its own, so one in the tree already was saved by an earlier try, as above.
+      if (conflicts.some(({ id, reason }) => id === record.id && reason === 'exists')) return
       if (tries === MAX_TRIES) throw error
     }
   }

@@ -14,8 +14,8 @@ export function FileCard({
   onRemove,
 }: {
   file: ChosenFile
-  /** Whose page it's added from, so always linked. */
-  personId: string
+  /** Whose page it's added from, if anyone's, so always linked. */
+  personId: string | undefined
   /** Any file is being added, so nothing can change. */
   sending: boolean
   idOf: (field: DetailsField) => string
@@ -73,7 +73,7 @@ export function FileCard({
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <DetailsFields
             isPhoto={file.format !== 'pdf'}
-            always={personId}
+            {...(personId !== undefined && { always: personId })}
             details={details}
             errors={file.errors}
             idOf={idOf}

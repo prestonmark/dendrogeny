@@ -48,9 +48,36 @@ describe('GET /api/trees/:treeId/media', () => {
     expect(list.media).toHaveLength(2)
     const { notes, ...summary } = photo
     expect(notes).toHaveLength(1)
+    const addedAt = expect.any(String) as unknown
     expect(list.media).toEqual(
-      expect.arrayContaining([{ ...summary, people: [ada.id], sources: [register.id] }, unused]),
+      expect.arrayContaining([
+        { ...summary, people: [ada.id], sources: [register.id], addedAt },
+        { ...unused, addedAt },
+      ]),
     )
+  })
+
+  it('says when each was added, which editing it does not change (#242)', async () => {
+    const own = await seedWorld(table)
+    const path = listPath(own.tree.treeId)
+    const before = new Date().toISOString()
+    const first = newPhoto()
+    await records.write(own.tree.treeId, [{ action: 'create', type: 'media', record: first }])
+    const second = newPhoto()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await records.write(own.tree.treeId, [{ action: 'create', type: 'media', record: second }])
+    const added = async () => {
+      const { media } = await listOf(await callAs(app, own, 'viewer', path))
+      return new Map(media.map(({ id, addedAt }) => [id, addedAt ?? '']))
+    }
+    const times = await added()
+    expect((times.get(first.id) ?? '') >= before).toBe(true)
+    expect((times.get(second.id) ?? '') > (times.get(first.id) ?? '')).toBe(true)
+
+    await records.write(own.tree.treeId, [
+      { action: 'update', type: 'media', version: 1, record: { ...first, title: 'The mill' } },
+    ])
+    expect(await added()).toEqual(times)
   })
 
   it('answers 304 until the tree changes', async () => {

@@ -30,6 +30,7 @@ function fakeRecords(
     getTreeVersion: () => Promise.resolve(treeVersion),
     list: (_treeId, type) =>
       Promise.resolve((type === 'person' ? people : type === 'family' ? families : []) as never),
+    listMedia: unused,
     get: unused,
     hasRecords: unused,
     write: unused,

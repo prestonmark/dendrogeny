@@ -77,7 +77,7 @@ function AdminLinks({ close }: { close: () => void }) {
 
 /**
  * The tree being looked at (#172): your trees when you have several, Manage this tree and
- * Members for owners, Recent changes (#197) for everyone, Possible duplicates (#201) for owners
+ * Members for owners, Photos and documents (#242) and Recent changes (#197) for everyone, Possible duplicates (#201) for owners
  * and editors, Download as GEDCOM (#193) for everyone, Clone this tree (#219) and Create a tree for anyone who owns one, and Leave this tree.
  */
 function TreeMenu({ tree }: { tree: TreeSummary }) {
@@ -122,6 +122,16 @@ function TreeMenu({ tree }: { tree: TreeSummary }) {
                 </li>
               </>
             )}
+            <li>
+              <Link
+                to="/trees/$treeId/media"
+                params={{ treeId: tree.treeId }}
+                onClick={close}
+                className={MENU_ITEM}
+              >
+                Photos and documents
+              </Link>
+            </li>
             <li>
               <Link
                 to="/trees/$treeId/history"
