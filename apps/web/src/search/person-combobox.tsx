@@ -1,6 +1,7 @@
 import type { SearchResult, TreeGraph, TreeGraphPerson } from '@dendrogeny/domain'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { lifeYears } from '../people/life-years.ts'
+import { MainPhoto } from '../photos/MainPhoto.tsx'
 import { peopleIndex } from './people-index.ts'
 
 /**
@@ -148,7 +149,7 @@ export function usePersonCombobox({
   }
 }
 
-/** The matches, as a listbox of options with name, life years and a hint. */
+/** The matches, as a listbox of options with name, life years, a hint and any main photo. */
 export function PersonOptions({
   listId,
   label,
@@ -186,20 +187,26 @@ export function PersonOptions({
             onClick={() => {
               onPick(result.personId)
             }}
-            className="cursor-pointer rounded-xl px-3 py-2 text-ink hover:bg-highlight aria-selected:bg-highlight aria-selected:outline-2 aria-selected:outline-focus"
+            className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-ink hover:bg-highlight aria-selected:bg-highlight aria-selected:outline-2 aria-selected:outline-focus"
           >
-            <strong className="block font-semibold">{person?.name || 'No name recorded'}</strong>
-            {years !== undefined && (
-              <span className="block text-sm text-quiet">
-                <span className="sr-only">, </span>
-                {years}
-              </span>
-            )}
-            {hint !== undefined && (
-              <span className="block text-sm text-quiet">
-                <span className="sr-only">, </span>
-                {hint}
-              </span>
+            <span className="min-w-0 flex-1">
+              <strong className="block font-semibold">{person?.name || 'No name recorded'}</strong>
+              {years !== undefined && (
+                <span className="block text-sm text-quiet">
+                  <span className="sr-only">, </span>
+                  {years}
+                </span>
+              )}
+              {hint !== undefined && (
+                <span className="block text-sm text-quiet">
+                  <span className="sr-only">, </span>
+                  {hint}
+                </span>
+              )}
+            </span>
+            {/* On the right, so that names line up whether or not each has one. */}
+            {person?.mainPhoto !== undefined && (
+              <MainPhoto key={person.mainPhoto} fileId={person.mainPhoto} className="size-11" />
             )}
           </li>
         )

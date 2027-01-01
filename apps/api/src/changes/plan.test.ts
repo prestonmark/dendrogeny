@@ -371,33 +371,37 @@ const linked = (count: number, mediaId: string) =>
   Array.from({ length: count }, () => person({ media: [mediaId] }))
 
 describe('recordsToRead: the stored copies a plan compares with', () => {
-  it('names media changed, and other records updated that list some', () => {
+  it('names media changed, and families and sources updated that list some', () => {
     const [edited, gone] = [photo(), photo()]
-    const ada = person({ media: [randomUUID()] })
     const union = { ...family([]), media: [randomUUID()] }
     expect(
       recordsToRead([
         update('media', unversioned(edited)),
         remove('media', gone.id),
-        update('person', unversioned(ada)),
         update('family', unversioned(union)),
       ]),
     ).toEqual([
       { type: 'media', id: edited.id },
       { type: 'media', id: gone.id },
-      { type: 'person', id: ada.id },
       { type: 'family', id: union.id },
     ])
   })
 
-  it('names nothing for records created, deleted, or updated with no media', () => {
+  it('names every person updated or deleted, for the main photo they have (#240)', () => {
+    const [ada, goneId] = [person(), randomUUID()]
+    expect(recordsToRead([update('person', unversioned(ada)), remove('person', goneId)])).toEqual([
+      { type: 'person', id: ada.id },
+      { type: 'person', id: goneId },
+    ])
+  })
+
+  it('names nothing for records created, or families updated or deleted with no media', () => {
     expect(
       recordsToRead([
         create('media', unversioned(photo())),
         create('person', unversioned(person({ media: [randomUUID()] }))),
-        update('person', unversioned(person())),
         update('family', { ...unversioned(family([])), media: [] } as { id: string }),
-        remove('person', randomUUID()),
+        remove('family', randomUUID()),
       ]),
     ).toEqual([])
   })
@@ -444,7 +448,13 @@ describe('planChanges: adding a photo', () => {
       writes: [{ action: 'create', type: 'media', record: unversioned(added) }],
       requireExisting: [],
       files: [
-        { action: 'use', mediaId: added.id, fileId: added.fileId, format: 'jpeg', size: 1_000 },
+        {
+          action: 'use',
+          usedBy: { type: 'media', id: added.id },
+          fileId: added.fileId,
+          format: 'jpeg',
+          size: 1_000,
+        },
       ],
       pinned: false,
     })
@@ -600,7 +610,9 @@ describe('planChanges: deleting a photo', () => {
       current: [{ type: 'media', record: gone }],
     })
     expect(plan.pinned).toBe(true)
-    expect(plan.files).toEqual([{ action: 'release', mediaId: gone.id, fileId: gone.fileId }])
+    expect(plan.files).toEqual([
+      { action: 'release', usedBy: { type: 'media', id: gone.id }, fileId: gone.fileId },
+    ])
     expect(plan.writes).toEqual([
       { action: 'delete', type: 'media', id: gone.id, version: 2 },
       {
@@ -677,5 +689,119 @@ describe('planChanges: deleting a photo', () => {
     const plan = planned([remove('person', randomUUID())], { families: [] })
     expect(plan.writes).toHaveLength(1)
     expect(plan.files).toEqual([])
+  })
+})
+
+// A main photo is a file of its own on the person (ADR 0015, #240).
+describe('planChanges: main photos', () => {
+  type Main = NonNullable<Person['mainPhoto']>
+  const main = (overrides: Partial<Main> = {}): Main => ({
+    fileId: randomUUID(),
+    size: 30_000,
+    mediaId: randomUUID(),
+    ...overrides,
+  })
+  const use = (by: Person, { fileId, size }: Main) => ({
+    action: 'use',
+    usedBy: { type: 'person', id: by.id },
+    fileId,
+    format: 'jpeg',
+    size,
+  })
+  const release = (by: Person, { fileId }: Main) => ({
+    action: 'release',
+    usedBy: { type: 'person', id: by.id },
+    fileId,
+  })
+  const current = (...people: Person[]) => ({
+    current: people.map((record) => ({ type: 'person' as const, record })),
+  })
+
+  it('starts using one, for someone new or already there', () => {
+    const [first, second] = [main(), main()]
+    const [ada, bea] = [person({ mainPhoto: first }), person()]
+    const changes = [
+      create('person', unversioned(ada)),
+      update('person', { ...unversioned(bea), mainPhoto: second } as { id: string }),
+    ]
+    const plan = planned(changes, current(bea))
+    expect(plan.files).toEqual([use(ada, first), use(bea, second)])
+    // Nothing else is read for it, so adding one is quick in a large tree.
+    expect(plan.pinned).toBe(false)
+    expect(plan.requireExisting).toEqual([])
+  })
+
+  it('stops using one replaced, removed, or deleted with its person', () => {
+    const [old, next] = [main(), main()]
+    const ada = person({ mainPhoto: old })
+    const without = unversioned({ ...ada, mainPhoto: undefined })
+    expect(
+      planned([update('person', { ...unversioned(ada), mainPhoto: next } as Person)], current(ada))
+        .files,
+    ).toEqual([use(ada, next), release(ada, old)])
+    expect(planned([update('person', without)], current(ada)).files).toEqual([release(ada, old)])
+    expect(planned([remove('person', ada.id)], current(ada)).files).toEqual([release(ada, old)])
+  })
+
+  it('leaves the file alone when something else about them changes', () => {
+    const ada = person({ mainPhoto: main() })
+    const renamed = { ...unversioned(ada), names: [{ given: 'Ada' }] }
+    expect(planned([update('person', renamed)], current(ada)).files).toEqual([])
+  })
+
+  it('moves one between two people in a request, as merging does, without touching its file', () => {
+    const theirs = main()
+    const [ada, again] = [person(), person({ mainPhoto: theirs })]
+    const merging = [
+      update('person', { ...unversioned(ada), mainPhoto: theirs } as { id: string }),
+      remove('person', again.id),
+    ]
+    expect(planned(merging, current(ada, again)).files).toEqual([])
+  })
+
+  it('stops using the merged person’s when the kept person has their own', () => {
+    const [ada, again] = [person({ mainPhoto: main() }), person({ mainPhoto: main() })]
+    const merging = [update('person', unversioned(ada)), remove('person', again.id)]
+    expect(planned(merging, current(ada, again)).files).toEqual([
+      release(again, again.mainPhoto as Main),
+    ])
+  })
+
+  it('keeps it when the photo it came from is deleted or unlinked', () => {
+    const mill = photo()
+    const ada = person({ media: [mill.id], mainPhoto: main({ mediaId: mill.id }) })
+    const plan = planned([remove('media', mill.id)], {
+      people: [ada],
+      current: [{ type: 'media', record: mill }],
+    })
+    expect(plan.writes[1]).toMatchObject({ record: { id: ada.id, mainPhoto: ada.mainPhoto } })
+    expect(plan.files.map(({ fileId }) => fileId)).toEqual([mill.fileId])
+  })
+
+  it('refuses one file for two people, or for a person and a photo', () => {
+    const shared = main()
+    const [ada, bea] = [person({ mainPhoto: shared }), person({ mainPhoto: shared })]
+    const issue = {
+      path: ['changes', 1, 'record', 'mainPhoto', 'fileId'],
+      code: 'invalid_reference',
+    }
+    expect(
+      issuesOf(
+        [ada, bea].map((each) => create('person', unversioned(each))),
+        {},
+      ),
+    ).toEqual([issue])
+    const mill = photo({ fileId: shared.fileId })
+    expect(
+      issuesOf([create('media', unversioned(mill)), create('person', unversioned(ada))], {}),
+    ).toEqual([issue])
+  })
+
+  it('refuses another size for the file they have, as a file never changes', () => {
+    const ada = person({ mainPhoto: main() })
+    const resized = { ...unversioned(ada), mainPhoto: { ...(ada.mainPhoto as Main), size: 9 } }
+    expect(issuesOf([update('person', resized)], current(ada))).toEqual([
+      { path: ['changes', 0, 'record', 'mainPhoto', 'size'], code: 'file_changed' },
+    ])
   })
 })

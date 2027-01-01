@@ -28,7 +28,10 @@ function fakeRecords(people: Person[] = [], families: Family[] = []) {
     list: vi.fn((_treeId: string, type: string) =>
       Promise.resolve(type === 'person' ? people : type === 'family' ? families : []),
     ),
-    get: vi.fn(() => Promise.reject(new Error('Not used'))),
+    // Read for the main photo of someone updated or deleted (#240).
+    get: vi.fn((_treeId: string, _type: string, id: string) =>
+      Promise.resolve(people.find((person) => person.id === id)),
+    ),
     write: vi.fn<RecordRepository['write']>(() => Promise.resolve(ok)),
     putMany: vi.fn(() => Promise.reject(new Error('Not used'))),
     deleteMany: vi.fn(() => Promise.reject(new Error('Not used'))),

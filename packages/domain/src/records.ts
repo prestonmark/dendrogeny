@@ -99,6 +99,19 @@ const mediaLinksSchema = z
   })
   .optional()
 
+/** The largest main photo: the same as the small version of any photo. */
+export const MAX_MAIN_PHOTO_BYTES = 500_000
+
+/**
+ * A person's main photo (ADR 0015): a small square JPEG with a file of its own, and the photo it
+ * was cropped from, which may have been deleted since.
+ */
+const mainPhotoSchema = z.object({
+  fileId: recordIdSchema,
+  size: z.number().int().min(1).max(MAX_MAIN_PHOTO_BYTES),
+  mediaId: recordIdSchema,
+})
+
 // --- Names ---
 
 export const NAME_TYPES = ['birth', 'married', 'aka', 'other'] as const
@@ -202,6 +215,7 @@ export const personSchema = z.object({
   events: z.array(personEventSchema).optional(),
   attributes: z.array(attributeSchema).optional(),
   media: mediaLinksSchema,
+  mainPhoto: mainPhotoSchema.optional(),
   ...annotations,
   version: versionSchema,
 })
@@ -343,6 +357,7 @@ export type PersonEvent = z.infer<typeof personEventSchema>
 export type FamilyEvent = z.infer<typeof familyEventSchema>
 export type Attribute = z.infer<typeof attributeSchema>
 export type Person = z.infer<typeof personSchema>
+export type MainPhoto = z.infer<typeof mainPhotoSchema>
 export type FamilyChild = z.infer<typeof familyChildSchema>
 export type ChildRelationship = (typeof CHILD_RELATIONSHIPS)[number]
 export type Family = z.infer<typeof familySchema>

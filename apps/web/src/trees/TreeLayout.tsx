@@ -52,7 +52,11 @@ export function TreeLayout() {
           </Link>
         }
       >
-        {graph.data && <HeaderSearch graph={graph.data} treeId={treeId} />}
+        {graph.data && (
+          <TreeContext.Provider value={{ tree, graph: graph.data }}>
+            <HeaderSearch graph={graph.data} treeId={treeId} />
+          </TreeContext.Provider>
+        )}
       </Header>
       <Main wide={onTree}>
         {graph.data ? (

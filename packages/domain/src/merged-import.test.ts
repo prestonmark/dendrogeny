@@ -579,6 +579,17 @@ describe('planImport: GEDCOM IDs and records kept raw', () => {
     expect(updates.people).toEqual([{ ...into.people[1], gedcomId: 'I2' }])
   })
 
+  it("leaves a matched person's photos and main photo as they are (#240)", () => {
+    const photos = {
+      media: [treeId(301)],
+      mainPhoto: { fileId: treeId(302), size: 30_000, mediaId: treeId(301) },
+    }
+    const into = tree({ people: [person(HUGH, 'Hugh /Larch/', {}, photos)] })
+    const from = file({ people: [person(HUGH_2, 'Hugh /Larch/', { born: '1850' })] })
+    const { updates } = plan(from, into, [[HUGH_2, HUGH]])
+    expect(updates.people).toMatchObject([{ id: HUGH, ...photos }])
+  })
+
   it('adds records kept raw once, under a free ID, and links follow', () => {
     const photo = (xref: string, title: string) =>
       raw('OBJE', { xref, children: [raw('TITL', { value: title })] })

@@ -95,6 +95,15 @@ The 5 GB limit adds up the tree's file items when an upload starts, counting sma
 - **Editing** sends one change: the details if they changed, and each person linked or unlinked. If someone else changed a person meanwhile it's tried again, but if they changed the photo, their version is shown first, as for a person.
 - **Someone has to stay linked**, unless a family or source is, or it would show on no page. That can go once a page lists all photos (#242).
 
+### A main photo (#240)
+
+- **It's a file like any other**, so uploading, checking, viewing, cloning, clearing and restoring need no rules of their own. It's at most 400 pixels across, so the one small JPEG is sent as all three versions. A person's record has its file, its size and the photo it came from, which isn't checked, as that photo may be deleted later.
+- **It's cut out in the browser**, from the preview if that has enough pixels in the square to be sharp. If not, as for a small face in a large photo, the original is fetched.
+- **Dragging is never the only way** to place the square: arrow keys, a button for each direction and a slider do the same.
+- **The change decides what happens to the files.** It compares the main photos of the people it names before and after. One that's new is kept, and one that's gone expires in 30 days. One that moves between two of them, as when they're merged or that's undone, isn't touched. So each person updated or deleted is read first, and the write is refused if they've changed since.
+- **Undoing or restoring after its file has gone** brings the person back without it. Otherwise an old main photo would stop a deleted person from ever coming back.
+- **The graph gives only its file**, which adds about 0.5 MB, uncompressed, to a tree of 10,000 people who all have one. `GET /media` says whose main photo came from each photo, for the warning before deleting one.
+
 ### Viewing (#235)
 
 - **`POST /file-links`** gives presigned links for up to 100 of a tree's files, for any member. Each lasts 15 minutes. The key is built from the tree in the address, whose membership was checked, so a link can't reach another tree. Files the tree doesn't have, or that have gone, are left out of the answer.

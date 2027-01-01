@@ -48,7 +48,7 @@ export const RECORDS: Record<string, Media> = {
 }
 
 /** Ivy has them all, with the PDF second. Rowan is in the first too. */
-const PEOPLE: Record<string, Person> = {
+export const PEOPLE: Record<string, Person> = {
   [PARENT_A]: {
     id: PARENT_A,
     sex: 'female',
@@ -67,6 +67,37 @@ const PEOPLE: Record<string, Person> = {
 }
 
 const gone = () => Promise.reject(new ApiError(404, 'gone'))
+
+/** Ivy's main photo (#240), cropped from the one of the mill. */
+export const MAIN = { fileId: id(800), size: 30_000, mediaId: MILL }
+
+/** The same tree, where Ivy has a main photo. */
+export function withMainPhoto(role: Role = 'viewer', overrides: Partial<Api> = {}) {
+  const ivy = PEOPLE[PARENT_A]
+  return photosApi(role, {
+    fetchGraph: () =>
+      Promise.resolve({
+        ...GRAPH,
+        people: GRAPH.people.map((person) =>
+          person.id === PARENT_A ? { ...person, mainPhoto: MAIN.fileId } : person,
+        ),
+      }),
+    fetchPerson: (_token, _tree, personId) => {
+      const person = personId === PARENT_A && ivy ? { ...ivy, mainPhoto: MAIN } : PEOPLE[personId]
+      return person ? Promise.resolve(person) : gone()
+    },
+    fetchMedia: async () => {
+      const list = await photosApi().fetchMedia('', TREE)
+      return {
+        ...list,
+        media: list.media.map((each) =>
+          each.id === MILL ? { ...each, mainPhotoOf: [PARENT_A] } : each,
+        ),
+      }
+    },
+    ...overrides,
+  })
+}
 
 export function photosApi(role: Role = 'viewer', overrides: Partial<Api> = {}) {
   const media = Object.values(RECORDS).map(

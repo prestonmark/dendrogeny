@@ -10,6 +10,7 @@ import {
   type GenealogicalDate,
   type MediaFormat,
 } from '@dendrogeny/domain'
+import type { Crop, PhotoSize } from './crop.ts'
 
 /*
  * Getting a photo or PDF ready to upload (ADR 0015, #237), in the browser, so that a photo's
@@ -57,9 +58,9 @@ export interface Picture {
   height: number
   /**
    * Draws it as a JPEG at most this many pixels across and down, or at its own size. Undefined
-   * if the browser can't, as when it has too many pixels.
+   * if the browser can't, as when it has too many pixels. Given a square of it, only that.
    */
-  draw(maxPixels: number | undefined, quality: number): Promise<Blob | undefined>
+  draw(maxPixels: number | undefined, quality: number, square?: Crop): Promise<Blob | undefined>
   /** Frees the memory it takes, which can be hundreds of megabytes. */
   close(): void
 }
@@ -118,6 +119,37 @@ async function prepareHeic(
   }
 }
 
+/**
+ * Cuts a square out of a photo already in the tree, for a main photo (#240). `version` is the
+ * photo or its preview, and `photo` the size the square was chosen at. It's small enough to be
+ * every version of itself. Undefined if the browser can't open or draw it.
+ */
+export async function prepareCrop(
+  version: Blob,
+  crop: Crop,
+  photo: PhotoSize,
+  openPicture: OpenPicture = openInBrowser,
+): Promise<PreparedFile | undefined> {
+  const picture = await openPicture(version)
+  if (!picture) return undefined
+  try {
+    const scale = picture.width / photo.width
+    const square = { x: crop.x * scale, y: crop.y * scale, size: crop.size * scale }
+    const drawn = await drawSmaller(picture, 'small', square)
+    if (!drawn) return undefined
+    const side = Math.min(FILE_VERSION_LIMITS.small.pixels, Math.max(1, Math.round(square.size)))
+    return {
+      ok: true,
+      format: 'jpeg',
+      width: side,
+      height: side,
+      versions: { original: drawn, preview: drawn, small: drawn },
+    }
+  } finally {
+    picture.close()
+  }
+}
+
 type Photo = Extract<ReturnType<typeof cleanPhoto>, { ok: true }>
 
 async function withSmaller(photo: Photo, picture: Picture): Promise<Preparation> {
@@ -141,10 +173,13 @@ async function withSmaller(photo: Photo, picture: Picture): Promise<Preparation>
 async function drawSmaller(
   picture: Picture,
   version: Exclude<FileVersion, 'original'>,
+  square?: Crop,
 ): Promise<Blob | undefined> {
   const limit = FILE_VERSION_LIMITS[version]
   for (const quality of DRAWN_QUALITIES) {
-    const drawn = await picture.draw(limit.pixels, quality)
+    const drawn = await (square
+      ? picture.draw(limit.pixels, quality, square)
+      : picture.draw(limit.pixels, quality))
     // Safari writes details of its own in what it draws.
     const cleaned = drawn && (await cleanBlob(drawn))
     if (!cleaned) return undefined
@@ -187,8 +222,11 @@ const openInBrowser: OpenPicture = async (file) => {
   return {
     width,
     height,
-    async draw(maxPixels, quality) {
-      const size = maxPixels === undefined ? { width, height } : fitWithin(bitmap, maxPixels)
+    async draw(maxPixels, quality, square) {
+      const from = square
+        ? { x: square.x, y: square.y, width: square.size, height: square.size }
+        : { x: 0, y: 0, width, height }
+      const size = maxPixels === undefined ? from : fitWithin(from, maxPixels)
       // In the wider range of colors that phones take photos in, or bright ones turn dull.
       const canvas = document.createElement('canvas')
       canvas.width = size.width
@@ -199,7 +237,17 @@ const openInBrowser: OpenPicture = async (file) => {
       context.fillStyle = '#fff'
       context.fillRect(0, 0, size.width, size.height)
       context.imageSmoothingQuality = 'high'
-      context.drawImage(bitmap, 0, 0, size.width, size.height)
+      context.drawImage(
+        bitmap,
+        from.x,
+        from.y,
+        from.width,
+        from.height,
+        0,
+        0,
+        size.width,
+        size.height,
+      )
       const drawn = await new Promise<Blob | null>((done) => {
         canvas.toBlob(done, 'image/jpeg', quality)
       })

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { importUploadSchema } from './imports.ts'
-import { MAX_FILE_BYTES, MEDIA_FORMATS, recordIdSchema } from './records.ts'
+import { MAX_FILE_BYTES, MAX_MAIN_PHOTO_BYTES, MEDIA_FORMATS, recordIdSchema } from './records.ts'
 
 /*
  * Uploading and viewing photos and PDFs (ADR 0015):
@@ -17,7 +17,7 @@ export const FILE_VERSIONS = ['original', 'preview', 'small'] as const
 export const FILE_VERSION_LIMITS = {
   original: { bytes: MAX_FILE_BYTES },
   preview: { bytes: 5_000_000, pixels: 2048 },
-  small: { bytes: 500_000, pixels: 400 },
+  small: { bytes: MAX_MAIN_PHOTO_BYTES, pixels: 400 },
 } as const satisfies Record<FileVersion, { bytes: number; pixels?: number }>
 
 /** The most a tree's files may take up, counting every version. */

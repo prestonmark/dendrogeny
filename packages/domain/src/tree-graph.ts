@@ -43,6 +43,8 @@ export const treeGraphPersonSchema = z.object({
   otherNames: z.array(z.string()).optional(),
   birth: lifeEventSchema.optional(),
   death: lifeEventSchema.optional(),
+  /** The file of their main photo (ADR 0015). */
+  mainPhoto: recordIdSchema.optional(),
 })
 
 export const treeGraphFamilySchema = z.object({
@@ -175,6 +177,7 @@ function toGraphPerson(person: Person): TreeGraphPerson {
     name,
     ...(otherNames.length > 0 && { otherNames }),
     ...lifeEvents(person),
+    ...(person.mainPhoto && { mainPhoto: person.mainPhoto.fileId }),
   }
 }
 

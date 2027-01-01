@@ -112,6 +112,7 @@ export {
   type Media,
   type MediaFormat,
   type Name,
+  type MainPhoto,
   type Person,
   type PersonEvent,
   type Place,
@@ -284,6 +285,7 @@ export {
 export {
   restoreRequest,
   undoRequest,
+  withoutLostMainPhotos,
   type RestoreFrom,
   type Undo,
   type UndoRefusal,

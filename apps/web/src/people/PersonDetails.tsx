@@ -11,6 +11,7 @@ import { Link } from '@tanstack/react-router'
 import { useId, useMemo, type ReactNode } from 'react'
 import { Loading } from '../brand/Loading.tsx'
 import { AcornMark } from '../brand/Marks.tsx'
+import { WithMainPhoto } from '../photos/MainPhoto.tsx'
 import { PersonPhotos } from '../photos/PersonPhotos.tsx'
 import { LoadError } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
@@ -56,8 +57,10 @@ function Notes({ notes }: { notes: readonly string[] }) {
 function RelativeItem({ relative }: { relative: Relative }) {
   return (
     <li className="flex flex-col">
-      <span className="text-sm text-quiet">{relative.label}</span>
-      <PersonLink personId={relative.personId} />
+      <WithMainPhoto personId={relative.personId}>
+        <span className="text-sm text-quiet">{relative.label}</span>
+        <PersonLink personId={relative.personId} />
+      </WithMainPhoto>
     </li>
   )
 }
@@ -165,11 +168,13 @@ function FamilySection({
                   <li key={familyId} data-partner className="flex flex-col gap-2">
                     {partner ? (
                       <p className="flex flex-col">
-                        <span className="text-sm text-quiet">
-                          {partner.label}
-                          {year !== undefined && `, married ${year}`}
-                        </span>
-                        <PersonLink personId={partner.personId} />
+                        <WithMainPhoto personId={partner.personId}>
+                          <span className="text-sm text-quiet">
+                            {partner.label}
+                            {year !== undefined && `, married ${year}`}
+                          </span>
+                          <PersonLink personId={partner.personId} />
+                        </WithMainPhoto>
                       </p>
                     ) : (
                       <p className="text-quiet">Partner not recorded</p>
@@ -461,7 +466,11 @@ export function PersonDetails({ person }: { person: TreeGraphPerson }) {
       {details && record ? (
         <>
           <NamesSection record={record} shown={person.name} />
-          <PersonPhotos personId={person.id} mediaIds={record.media ?? []} />
+          <PersonPhotos
+            personId={person.id}
+            mediaIds={record.media ?? []}
+            hasMainPhoto={record.mainPhoto !== undefined}
+          />
           <TimelineSection items={details.timeline} />
           <FactsSection items={details.facts} />
         </>

@@ -302,12 +302,14 @@ function MediaActions({
   version: number | undefined
 }) {
   const { api } = useServices()
-  const { tree } = useTree()
+  const { tree, graph } = useTree()
   const links = useFileLinks()
   const alive = useAlive()
   const [download, setDownload] = useState<{ busy: boolean; failure?: string }>({ busy: false })
   const [deleting, setDeleting] = useState(false)
   const canEdit = hasAtLeastRole(tree.role, 'editor')
+  const isPhoto = media.format !== 'pdf'
+  const person = graph.people.find(({ id }) => id === from)
 
   const save = async () => {
     setDownload({ busy: true })
@@ -344,6 +346,17 @@ function MediaActions({
             className={PILL}
           >
             Edit
+          </Link>
+        )}
+        {canEdit && isPhoto && person && media.people?.includes(person.id) && (
+          <Link
+            to="/trees/$treeId/people/$personId/main-photo"
+            params={{ treeId: tree.treeId, personId: person.id }}
+            search={{ photo: media.id }}
+            aria-label={`Use as main photo of ${person.name || 'this person'}`}
+            className={PILL}
+          >
+            Use as main photo
           </Link>
         )}
         {canEdit && version !== undefined && (
@@ -405,6 +418,7 @@ function DeleteMedia({
   const isPhoto = media.format !== 'pdf'
   const kind = isPhoto ? 'photo' : 'document'
   const people = peopleIn(media, graph, from)
+  const mainPhotos = peopleIn({ ...media, people: media.mainPhotoOf }, graph, from)
 
   const remove = useMutation({
     mutationFn: () =>
@@ -468,6 +482,12 @@ function DeleteMedia({
         <p>
           It will no longer be on the {people.length === 1 ? 'page' : 'pages'} of{' '}
           {listOf(people.map(({ name }) => name))}.
+        </p>
+      )}
+      {mainPhotos.length > 0 && (
+        <p>
+          The main {mainPhotos.length === 1 ? 'photo' : 'photos'} of{' '}
+          {listOf(mainPhotos.map(({ name }) => name))} {mainPhotos.length === 1 ? 'stays' : 'stay'}.
         </p>
       )}
       <p>

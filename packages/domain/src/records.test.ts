@@ -365,3 +365,25 @@ describe('the media a record is linked to', () => {
     expect(schema.safeParse({ ...record, media: newIds(501) }).success).toBe(false)
   })
 })
+
+// A small square picture of its own, cropped from one of their photos (ADR 0015, #240).
+describe("a person's main photo", () => {
+  const mainPhoto = { fileId: FILE_ID, size: 30_000, mediaId: PHOTO_ID }
+  const allows = (value: unknown) =>
+    personSchema.safeParse({ ...minimalPerson, mainPhoto: value }).success
+
+  it('is a file, its size and the photo it came from', () => {
+    const person = { ...minimalPerson, mainPhoto }
+    expect(personSchema.parse(person)).toEqual(person)
+    expect(personSchema.parse(minimalPerson)).not.toHaveProperty('mainPhoto')
+    for (const missing of ['fileId', 'size', 'mediaId']) {
+      expect(allows({ ...mainPhoto, [missing]: undefined })).toBe(false)
+    }
+  })
+
+  it('is at most 500 KB, as every list and the tree show it', () => {
+    expect(allows({ ...mainPhoto, size: 500_000 })).toBe(true)
+    expect(allows({ ...mainPhoto, size: 500_001 })).toBe(false)
+    expect(allows({ ...mainPhoto, size: 0 })).toBe(false)
+  })
+})

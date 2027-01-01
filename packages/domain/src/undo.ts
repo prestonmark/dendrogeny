@@ -1,3 +1,4 @@
+import type { Conflict } from './api.ts'
 import { MAX_CHANGES, type Change, type ChangesRequest } from './changes.ts'
 import type { HistoryEntryDetail } from './history.ts'
 import type { Family, Media, Person, RecordType, Source } from './records.ts'
@@ -58,6 +59,30 @@ export function undoRequest(detail: HistoryEntryDetail): Undo {
     )
   }
   return { ok: true, request: { changes, about: { kind: 'undo', entryId: detail.entryId } } }
+}
+
+/**
+ * The same request without the main photos whose files have gone, which they do 30 days after
+ * they're replaced or removed (ADR 0015). Undefined unless that's all that stopped it.
+ */
+export function withoutLostMainPhotos(
+  request: ChangesRequest,
+  conflicts: readonly Conflict[],
+): ChangesRequest | undefined {
+  const lost = new Set(
+    conflicts.flatMap(({ type, id, reason }) =>
+      type === 'person' && reason === 'file_missing' ? [id] : [],
+    ),
+  )
+  if (lost.size === 0 || lost.size < conflicts.length) return undefined
+  const changes = request.changes.map((change): Change => {
+    if (change.action === 'delete' || change.type !== 'person') return change
+    if (!lost.has(change.record.id)) return change
+    const record = { ...change.record }
+    delete record.mainPhoto
+    return { ...change, record }
+  })
+  return { ...request, changes }
 }
 
 /** Makes a copy an entry holds the record's current version, whatever has changed since. */

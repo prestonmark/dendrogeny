@@ -89,3 +89,18 @@ describe('toMediaList', () => {
     expect(media.map((item) => item.id)).toEqual([PDF])
   })
 })
+
+it('says whose main photo came from a photo, still linked to it or not (#240)', () => {
+  const main = { fileId: id(50), size: 30_000, mediaId: PHOTO }
+  const list = toMediaList(1, [photo, pdf], {
+    people: [
+      { ...person(20, [PHOTO]), mainPhoto: main },
+      { ...person(21), mainPhoto: main },
+    ],
+    families: [],
+    sources: [],
+  })
+  expect(list.media[0]?.mainPhotoOf).toEqual([id(20), id(21)])
+  expect(list.media[1]).not.toHaveProperty('mainPhotoOf')
+  expect(mediaListSchema.parse(list)).toEqual(list)
+})

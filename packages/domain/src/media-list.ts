@@ -32,6 +32,8 @@ export const mediaSummarySchema = z.object({
   people: linksSchema,
   families: linksSchema,
   sources: linksSchema,
+  /** The people whose main photo was cropped from it. */
+  mainPhotoOf: linksSchema,
 })
 
 export const mediaListSchema = z.object({
@@ -65,6 +67,13 @@ function linksByMedia(
   return links
 }
 
+/** The IDs of the people whose main photo came from each photo, by its ID. */
+function mainPhotosByMedia(people: readonly Person[]): Map<string, string[]> {
+  return linksByMedia(
+    people.flatMap(({ id, mainPhoto }) => (mainPhoto ? [{ id, media: [mainPhoto.mediaId] }] : [])),
+  )
+}
+
 /** The compact list of a tree's media, at a tree version. */
 export function toMediaList(
   treeVersion: number,
@@ -74,12 +83,16 @@ export function toMediaList(
   const people = linksByMedia(holders.people)
   const families = linksByMedia(holders.families)
   const sources = linksByMedia(holders.sources)
+  const mainPhotos = mainPhotosByMedia(holders.people)
   return {
     treeVersion,
     media: media.map((item) => {
-      const [byPeople, byFamilies, bySources] = [people, families, sources].map((links) =>
-        links.get(item.id),
-      )
+      const [byPeople, byFamilies, bySources, mainPhotoOf] = [
+        people,
+        families,
+        sources,
+        mainPhotos,
+      ].map((links) => links.get(item.id))
       return {
         id: item.id,
         fileId: item.fileId,
@@ -93,6 +106,7 @@ export function toMediaList(
         ...(byPeople && { people: byPeople }),
         ...(byFamilies && { families: byFamilies }),
         ...(bySources && { sources: bySources }),
+        ...(mainPhotoOf && { mainPhotoOf }),
       }
     }),
   }

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api.ts'
 import { PARENT_A, PARENT_B, pending, TREE } from '../testing/fake-api.ts'
-import { ENTRY, FAIR, fileOf, LETTER, MILL, photosApi } from '../testing/photos.ts'
+import { ENTRY, FAIR, fileOf, LETTER, MILL, photosApi, withMainPhoto } from '../testing/photos.ts'
 import { renderApp, stubBrowser } from '../testing/render-app.tsx'
 
 // The page of one photo or document (#239), in the whole app. Made-up people and files.
@@ -211,6 +211,30 @@ describe('changing it', () => {
   })
 })
 
+describe('using it as a main photo (#240)', () => {
+  const offer = () => screen.queryByRole('link', { name: /^Use as main photo/ })
+
+  it('is offered to an editor, for the person it was opened from', async () => {
+    renderApp(page(MILL, PARENT_A), photosApi('editor'))
+    const link = await screen.findByRole('link', {
+      name: 'Use as main photo of Ivy Larkspur',
+    })
+    expect(link.getAttribute('href')).toBe(`${PERSON_PAGE}/main-photo?photo=${MILL}`)
+  })
+
+  it.each([
+    ['a viewer', page(MILL, PARENT_A), 'viewer'],
+    ['a document', page(LETTER, PARENT_A), 'editor'],
+    ['a photo opened from no one', page(MILL), 'editor'],
+    ['someone it is not of', page(FAIR, PARENT_B), 'editor'],
+  ] as const)("isn't offered for %s", async (_, address, role) => {
+    renderApp(address, photosApi(role))
+    await button('Download')
+    await screen.findByRole('list', { name: /^(In this photo|About)$/ })
+    expect(offer()).toBeNull()
+  })
+})
+
 describe('deleting it', () => {
   const ask = async () => {
     fireEvent.click(await button('Delete'))
@@ -225,6 +249,15 @@ describe('deleting it', () => {
     expect(dialog.getByText(/30 days/)).toBeDefined()
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
     expect(api.saveChanges).not.toHaveBeenCalled()
+  })
+
+  it('says first that a main photo cropped from it stays (#240)', async () => {
+    renderApp(page(MILL, PARENT_A), withMainPhoto('editor'))
+    expect((await ask()).getByText('The main photo of Ivy Larkspur stays.')).toBeDefined()
+    cleanup()
+
+    renderApp(page(FAIR, PARENT_A), withMainPhoto('editor'))
+    expect((await ask()).queryByText(/main photo/)).toBeNull()
   })
 
   it("goes back to the person, who says it's deleted and how to undo it", async () => {

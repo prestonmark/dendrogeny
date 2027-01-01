@@ -177,7 +177,7 @@ Done when owners and editors can add photos and PDFs to people, families and sou
 - [ ] Try preparing photos on a real Android phone (#250)
 - [x] Photos and documents on the person page (#238)
 - [x] A page for one photo or document (#239)
-- [ ] Choose a person's main photo (#240)
+- [x] Choose a person's main photo (#240)
 - [ ] Main photos in the tree, in print and in the saved image (#241)
 - [ ] All of a tree's photos, and photos of families and sources (#242)
 - [ ] Photos in the history: what changed, undo and restore (#243)

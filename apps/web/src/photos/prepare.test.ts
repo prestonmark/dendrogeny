@@ -13,7 +13,14 @@ import {
   phoneExif,
 } from '@dendrogeny/domain/made-up-files'
 import { describe, expect, it, vi } from 'vitest'
-import { FILE_ACCEPT, fitWithin, prepareFile, type OpenPicture, type Picture } from './prepare.ts'
+import {
+  FILE_ACCEPT,
+  fitWithin,
+  prepareCrop,
+  prepareFile,
+  type OpenPicture,
+  type Picture,
+} from './prepare.ts'
 
 // Getting a file ready before it leaves the device (ADR 0015, #237). jsdom draws no pictures, so
 // a fake stands in for the browser's here; e2e/photos.spec.ts uses a real browser's.
@@ -212,4 +219,40 @@ it('gives versions the API accepts', async () => {
   for (const version of [versions.original, versions.preview, versions.small]) {
     expect(checkFile((await bytesOf(version)) ?? new Uint8Array())).toMatchObject({ ok: true })
   }
+})
+
+// Cutting a main photo from one already in the tree (#240).
+describe('prepareCrop', () => {
+  const PHOTO = { width: 3000, height: 4000 }
+  const crop = { x: 600, y: 300, size: 900 }
+  const draw = () => vi.fn<Picture['draw']>(() => Promise.resolve(new Blob([JPEG_WITH_LOCATION])))
+
+  it('draws the square at most 400 pixels across, as one small picture for every version', async () => {
+    const { open, picture } = fakeBrowser({ draw: draw() })
+    const made = await prepareCrop(new Blob([JPEG]), crop, PHOTO, open)
+    if (!made) throw new Error('Nothing was made')
+    expect(picture.draw).toHaveBeenCalledExactlyOnceWith(400, expect.any(Number), crop)
+    // Without what a browser may write in it.
+    expect(await bytesOf(made.versions.original)).toEqual(JPEG)
+    expect(made.versions.preview).toBe(made.versions.original)
+    expect(made.versions.small).toBe(made.versions.original)
+    expect(made.format).toBe('jpeg')
+    expect(picture.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('finds the same square in a smaller version of the photo', async () => {
+    const { open, picture } = fakeBrowser({ width: 1500, height: 2000, draw: draw() })
+    await prepareCrop(new Blob([JPEG]), crop, PHOTO, open)
+    expect(picture.draw).toHaveBeenCalledWith(400, expect.any(Number), {
+      x: 300,
+      y: 150,
+      size: 450,
+    })
+  })
+
+  it('gives nothing when the browser cannot open or draw it', async () => {
+    expect(await prepareCrop(new Blob([JPEG]), crop, PHOTO, opensNothing)).toBeUndefined()
+    const { open } = fakeBrowser({ draw: () => Promise.resolve(undefined) })
+    expect(await prepareCrop(new Blob([JPEG]), crop, PHOTO, open)).toBeUndefined()
+  })
 })

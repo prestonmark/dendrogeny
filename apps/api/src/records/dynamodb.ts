@@ -429,7 +429,7 @@ export function createDynamoRecordRepository({
     }
     for (const file of files) {
       items.push(fileTransactItem(tableName, treeKey(treeId), file, now()))
-      roles.push({ kind: 'file', key: { type: 'media', id: file.mediaId } })
+      roles.push({ kind: 'file', key: file.usedBy })
     }
 
     const results: WriteResult['records'] = writes.map((write) =>

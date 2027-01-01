@@ -275,6 +275,21 @@ describe('a clone', () => {
     )
   })
 
+  it("has each person's main photo, with a file of its own (#240)", async () => {
+    const world = await seedWorld(table)
+    const face = newPhoto()
+    await storeFile(table, mediaFiles, world.tree.treeId, face)
+    const ada = {
+      ...newPerson(),
+      mainPhoto: { fileId: face.fileId, size: face.size, mediaId: face.id },
+    }
+    await change(world, { changes: [{ action: 'create', type: 'person', record: ada }] })
+    const copy = await clone(world)
+    expect((await records.get(copy, 'person', ada.id))?.mainPhoto).toEqual(ada.mainPhoto)
+    expect(stored(world, face, copy)).toEqual(ALL)
+    expect(await fileState(table, copy, face.fileId)).toEqual({ exists: true })
+  })
+
   it("leaves out files no photo uses, which its own history can't put back", async () => {
     const { world, photo } = await linkedPhoto()
     const deleted = await addPhoto(world)

@@ -10,7 +10,7 @@ const PEOPLE = 10_000
 
 const date = (text: string) => parseDate(text).date
 
-/** 10,000 made-up people with long names and full life events, in couples with children. */
+/** 10,000 made-up people with long names, full life events and main photos, in couples with children. */
 const people = Array.from({ length: PEOPLE }, (_, index): Person => ({
   id: randomUUID(),
   sex: index % 2 === 0 ? 'male' : 'female',
@@ -31,6 +31,7 @@ const people = Array.from({ length: PEOPLE }, (_, index): Person => ({
     { type: 'burial', date: date('17 SEP 1795') },
     { type: 'residence', date: date('1790') },
   ],
+  mainPhoto: { fileId: randomUUID(), size: 30_000, mediaId: randomUUID() },
   notes: ['A note the graph leaves out, however long it is.'.repeat(20)],
   version: 1,
 }))
@@ -52,12 +53,13 @@ const json = JSON.stringify(toTreeGraph(1, people, families))
 
 describe('the graph of a 10,000-person tree', () => {
   it('stays under the 6 MB a Lambda function can return, even uncompressed', () => {
-    // About 3.3 MB: under two-thirds of the limit, for a client that doesn't accept gzip.
-    expect(Buffer.byteLength(json)).toBeLessThan(4_000_000)
+    // About 4.4 MB: under three-quarters of the limit, for a client that doesn't accept gzip. It
+    // was 3.9 MB before everyone had a main photo (#240).
+    expect(Buffer.byteLength(json)).toBeLessThan(4_500_000)
   })
 
   it('compresses to a quarter of the limit, even sent as base64', () => {
-    // About 1 MB, which is what browsers receive.
+    // About 1.3 MB, which is what browsers receive.
     expect(gzipSync(json).toString('base64').length).toBeLessThan(1_500_000)
   })
 })

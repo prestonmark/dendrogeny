@@ -1,5 +1,6 @@
 import {
   parseDate,
+  type ChangesResponse,
   type GenealogicalDate,
   type HistoryEditEntry,
   type Me,
@@ -366,6 +367,27 @@ describe('restoring a version', () => {
       { kind: 'restore', entryId: entryId(1), type: 'person', id: PARENT_A },
     )
     expect(api.fetchGraph.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('leaves out a main photo whose file has gone since (#240)', async () => {
+    const gone = new ApiError(409, 'conflict', 'conflict', [
+      { type: 'person', id: PARENT_A, reason: 'file_missing' },
+    ])
+    const saved = { treeVersion: 9, entryId: entryId(9), records: [] }
+    const mainPhoto = { fileId: entryId(7), size: 30_000, mediaId: entryId(8) }
+    const added = { ...ADDED, after: ivy({ version: 1, mainPhoto }) }
+    const api = historyApi(
+      [{ changes: [EDITED, added] }],
+      asEditor({ saveChanges: inTurn<ChangesResponse>(gone, saved) }),
+    )
+    renderApp(pageOf(PARENT_A), api)
+    fireEvent.click(await screen.findByRole('button', RESTORE))
+    confirm()
+    expect(await screen.findByText('The earlier version is now the current one.')).toBeDefined()
+    expect(api.saveChanges.mock.calls[0]?.[2][0]).toMatchObject({ record: { mainPhoto } })
+    expect(api.saveChanges.mock.calls[1]?.[2]).toEqual([
+      { action: 'update', type: 'person', version: 2, record: content(ivy({ version: 1 })) },
+    ])
   })
 
   it('offers how they were before the first change kept, once every change is listed', async () => {

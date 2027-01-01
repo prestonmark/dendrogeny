@@ -9,6 +9,7 @@ import { useTree } from '../trees/tree-context.tsx'
 import { LINK } from '../ui.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { MissingRecords } from './MissingRecords.tsx'
+import { putBack } from './put-back.ts'
 
 /** A version of a person to restore, and the entry that holds it. */
 export interface PersonVersion {
@@ -44,10 +45,13 @@ export function RestoreDialog({
   const queryClient = useQueryClient()
 
   const restore = useMutation({
-    mutationFn: (current: RestoreFrom) => {
-      const { changes, about } = restoreRequest(version.entryId, 'person', version.copy, current)
-      return api.saveChanges(user.accessToken, treeId, changes, about)
-    },
+    mutationFn: (current: RestoreFrom) =>
+      putBack(
+        api,
+        user.accessToken,
+        treeId,
+        restoreRequest(version.entryId, 'person', version.copy, current),
+      ),
     onSuccess: async () => {
       await queryClient.refetchQueries({ queryKey: graphKey(treeId) })
       onRestored()
