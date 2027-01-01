@@ -1,16 +1,20 @@
 import {
+  MEDIA_ENDINGS,
   writeDate,
   type Attribute,
   type ChildRelationship,
   type Citation,
   type Family,
   type FamilyEvent,
+  type Media,
   type Name,
   type Person,
   type PersonEvent,
+  type Place,
   type RawGedcom,
   type Source,
 } from '@dendrogeny/domain'
+import { walk } from './import-report.ts'
 import {
   ATTRIBUTES,
   CUSTOM_ATTRIBUTES,
@@ -24,8 +28,9 @@ import { readUid, uidValue } from './uid.ts'
 /**
  * Writes a tree as GEDCOM 5.5.1 in UTF-8, for other genealogy programs and as a backup.
  * Records keep the GEDCOM IDs they were imported with where they can, raw GEDCOM goes back
- * where it came from, links are written from both sides, and each person, family and source
- * carries its own ID as `_UID` (#194).
+ * where it came from, links are written from both sides, and each person, family, source, photo
+ * and document carries its own ID as `_UID` (#194). Photos and documents are named, but their
+ * files aren't in the file (ADR 0015).
  */
 
 export interface TreeToWrite {
@@ -34,6 +39,8 @@ export interface TreeToWrite {
   sources: Source[]
   /** Records kept whole by the import, such as repositories, media and submitters. */
   otherRecords?: RawGedcom[]
+  /** The tree's own photos and documents (#244). */
+  media?: Media[]
 }
 
 /** One GEDCOM line before it is split to fit, and the lines under it. */
@@ -219,7 +226,7 @@ class Writer {
   private readonly madeRepositories = new Map<string, string>()
 
   constructor(tree: TreeToWrite) {
-    this.tree = { ...tree, otherRecords: tree.otherRecords ?? [] }
+    this.tree = { ...tree, otherRecords: tree.otherRecords ?? [], media: tree.media ?? [] }
     this.assignIds()
     for (const person of this.tree.people) this.sexes.set(person.id, person.sex)
     this.tree.otherRecords.forEach((record, index) => {
@@ -255,6 +262,7 @@ class Writer {
     for (const person of this.tree.people) yield this.person(person)
     yield* families
     for (const source of this.tree.sources) yield this.source(source)
+    for (const media of this.tree.media) yield this.media(media)
     for (const [index, record] of this.tree.otherRecords.entries()) {
       yield { ...this.raw(record), xref: this.otherIds[index] }
     }
@@ -280,6 +288,7 @@ class Writer {
         prefix: RECORD_PREFIXES[r.tag] ?? 'X',
         gedcomId: r.xref,
       })),
+      ...this.tree.media.map((r) => ({ key: r.id, prefix: 'M', gedcomId: undefined })),
     ]
     const kept = new Set<string>()
     for (const item of wanted) {
@@ -289,6 +298,9 @@ class Writer {
       this.taken.add(gedcomId)
       this.ids.set(item.key, gedcomId)
     }
+    // A link kept raw may lead to no record, and must not come to lead to one given a new ID.
+    const { people, families, sources, otherRecords } = this.tree
+    addPointers([people, families, sources, otherRecords], this.taken)
     for (const item of wanted) {
       if (this.ids.has(item.key)) continue
       if (item.key.startsWith('other ') && item.gedcomId === undefined) continue
@@ -395,22 +407,7 @@ class Writer {
   private details(event: EventLike): Structure[] {
     const details: Structure[] = []
     if (event.date) details.push({ tag: 'DATE', value: writeDate(event.date, '5.5.1').value })
-    if (event.place) {
-      const { name, latitude, longitude } = event.place
-      const map: Structure[] =
-        latitude !== undefined && longitude !== undefined
-          ? [
-              {
-                tag: 'MAP',
-                children: [
-                  { tag: 'LATI', value: coordinate(latitude, 'N', 'S') },
-                  { tag: 'LONG', value: coordinate(longitude, 'E', 'W') },
-                ],
-              },
-            ]
-          : []
-      details.push({ tag: 'PLAC', value: name, children: map })
-    }
+    if (event.place) details.push(place('PLAC', event.place))
     if (event.age) details.push({ tag: 'AGE', value: event.age })
     if (event.cause) details.push({ tag: 'CAUS', value: event.cause })
     return [...details, ...this.annotations(event)]
@@ -519,10 +516,48 @@ class Writer {
     return id
   }
 
+  // --- Photos and documents ---
+
+  /**
+   * A photo or document, naming its file as a later download with the files will. GEDCOM 5.5.1
+   * has nowhere for its date and place, so they get tags of their own.
+   */
+  private media(media: Media): Structure {
+    const ending = MEDIA_ENDINGS[media.format]
+    const file: Structure[] = [{ tag: 'FORM', value: ending }]
+    if (media.title) file.push({ tag: 'TITL', value: media.title })
+    const children: Structure[] = [
+      { tag: 'FILE', value: `media/${media.fileId}.${ending}`, children: file },
+    ]
+    if (media.date) children.push({ tag: '_DATE', value: writeDate(media.date, '5.5.1').value })
+    if (media.place) children.push(place('_PLAC', media.place))
+    children.push(...this.annotations(media), { tag: '_UID', value: uidValue(media.id) })
+    return { tag: 'OBJE', xref: this.ids.get(media.id), children }
+  }
+
+  /**
+   * Links to a record's photos and documents, in the order they show. The one a person's main
+   * photo was cropped from comes first, marked as some other programs mark theirs.
+   */
+  private mediaLinks(record: Person | Family | Source): Structure[] {
+    const main = 'mainPhoto' in record ? record.mainPhoto?.mediaId : undefined
+    const links = (record.media ?? []).flatMap((id) => {
+      const pointer = this.ids.get(id)
+      return pointer === undefined ? [] : [{ id, pointer }]
+    })
+    return [...links.filter(({ id }) => id === main), ...links.filter(({ id }) => id !== main)].map(
+      ({ id, pointer }) => ({
+        tag: 'OBJE',
+        pointer,
+        children: id === main ? [{ tag: '_PRIM', value: 'Y' }] : [],
+      }),
+    )
+  }
+
   // --- Notes, citations and raw GEDCOM ---
 
   /**
-   * A record's annotations and its own ID as `_UID`, so a downloaded file imported again gives
+   * A record's annotations, its photos and documents, and its own ID as `_UID`, so a downloaded file imported again gives
    * the record the same ID (#194). Import takes the first `_UID` it can use, so another
    * program's ID, kept raw, goes before it, and any it could take instead goes after: that of
    * someone merged into this person (#201).
@@ -532,7 +567,9 @@ class Writer {
       (tag === '_UID' || tag === 'UID') && readUid(value ?? '').kind === 'uuid'
     const raw = record.raw ?? []
     return [
-      ...this.annotations({ ...record, raw: raw.filter((node) => !isUsable(node)) }),
+      ...this.annotations({ ...record, raw: undefined }),
+      ...this.mediaLinks(record),
+      ...raw.filter((node) => !isUsable(node)).map((node) => this.raw(node)),
       { tag: '_UID', value: uidValue(record.id) },
       ...raw.filter(isUsable).map((node) => this.raw(node)),
     ]
@@ -584,6 +621,23 @@ class Writer {
       children: raw.children.map((child) => this.raw(child)),
     }
   }
+}
+
+/** Every link in a value's raw GEDCOM. */
+function addPointers(value: unknown, into: Set<string>): void {
+  walk(value, (key, part) => {
+    if (key === 'pointer' && typeof part === 'string') into.add(part)
+    return true
+  })
+}
+
+function place(tag: string, { name, latitude, longitude }: Place): Structure {
+  if (latitude === undefined || longitude === undefined) return { tag, value: name }
+  const map = [
+    { tag: 'LATI', value: coordinate(latitude, 'N', 'S') },
+    { tag: 'LONG', value: coordinate(longitude, 'E', 'W') },
+  ]
+  return { tag, value: name, children: [{ tag: 'MAP', children: map }] }
 }
 
 function coordinate(value: number, positive: string, negative: string): string {

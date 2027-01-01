@@ -3,6 +3,7 @@ import {
   type Citation,
   type Family,
   type GenealogicalDate,
+  type Media,
   type Person,
   type Source,
 } from '@dendrogeny/domain'
@@ -14,7 +15,7 @@ import { gedcomLines, writeGedcom, type TreeToWrite } from './write.ts'
 
 // --- Helpers ---
 
-/** People are uuid(1–99), families uuid(101–199) and sources uuid(201–299). */
+/** People are uuid(1–99), families uuid(101–199), sources uuid(201–299) and media uuid(301–399). */
 function personRecord(n: number, fields: Partial<Person> = {}): Person {
   return { id: uuid(n), sex: 'unknown', names: [], version: 1, ...fields }
 }
@@ -27,8 +28,22 @@ function sourceRecord(n: number, fields: Partial<Source> = {}): Source {
   return { id: uuid(200 + n), title: `Source ${n}`, version: 1, ...fields }
 }
 
+/** A photo whose file is uuid(400 + n). */
+function photoRecord(n: number, fields: Partial<Media> = {}): Media {
+  return {
+    id: uuid(300 + n),
+    fileId: uuid(400 + n),
+    format: 'jpeg',
+    size: 9,
+    width: 300,
+    height: 200,
+    version: 1,
+    ...fields,
+  }
+}
+
 function tree(parts: Partial<TreeToWrite>): TreeToWrite {
-  return { people: [], families: [], sources: [], otherRecords: [], ...parts }
+  return { people: [], families: [], sources: [], otherRecords: [], media: [], ...parts }
 }
 
 const date = (text: string): GenealogicalDate => parseDate(text).date
@@ -64,11 +79,11 @@ function recordWithUid(parts: Partial<TreeToWrite>, xref: string): string[] {
  * Writes a tree and imports it again. New IDs start at uuid(901), so they can't match the
  * first import's by chance: records keep their IDs only through `_UID` (#194).
  */
-function reimported(exported: TreeToWrite): ImportedTree {
+function reimported(exported: TreeToWrite, ownMedia?: ReadonlySet<string>): ImportedTree {
   const result = readGedcom(writeGedcom(exported))
   if (!result.ok) throw new Error(result.error)
   let next = 900
-  return importGedcom(result.file, { newId: () => uuid(++next) })
+  return importGedcom(result.file, { newId: () => uuid(++next), ...(ownMedia && { ownMedia }) })
 }
 
 const bytes = (line: string) => new TextEncoder().encode(line).length
@@ -715,6 +730,141 @@ describe('other records', () => {
   })
 })
 
+// --- Photos and documents (#244, ADR 0015) ---
+
+describe('photos and documents', () => {
+  const file = (n: number, ending = 'jpg') => `media/${uuid(400 + n)}.${ending}`
+
+  it('writes a record for each, with its file name, title, date, place, notes and ID', () => {
+    const media = [
+      photoRecord(1, {
+        title: 'Outside the mill',
+        date: date('ABT 1890'),
+        place: { name: 'Little Fenwick', latitude: 50.5, longitude: -1.25 },
+        notes: ['By the wheel.\nTaken in spring.', 'From an album.'],
+      }),
+    ]
+    expect(recordWithUid({ media }, 'M1')).toEqual([
+      '0 @M1@ OBJE',
+      `1 FILE ${file(1)}`,
+      '2 FORM jpg',
+      '2 TITL Outside the mill',
+      '1 _DATE ABT 1890',
+      '1 _PLAC Little Fenwick',
+      '2 MAP',
+      '3 LATI N50.5',
+      '3 LONG W1.25',
+      '1 NOTE By the wheel.',
+      '2 CONT Taken in spring.',
+      '1 NOTE From an album.',
+      '1 _UID 00000000000040008000000000000301',
+    ])
+  })
+
+  it.each([
+    ['jpeg', 'jpg'],
+    ['png', 'png'],
+    ['webp', 'webp'],
+    ['pdf', 'pdf'],
+  ] as const)(
+    'writes only what it knows of a %s, ending its file name in .%s',
+    (format, ending) => {
+      const media = [photoRecord(1, { format })]
+      expect(record({ media }, 'M1')).toEqual([
+        '0 @M1@ OBJE',
+        `1 FILE ${file(1, ending)}`,
+        `2 FORM ${ending}`,
+      ])
+    },
+  )
+
+  it('links them from their people, families and sources, in the order they show', () => {
+    const parts = {
+      people: [personRecord(1, { media: [uuid(302), uuid(301)], notes: ['A note'] })],
+      families: [familyRecord(1, { partners: [uuid(1)], media: [uuid(301)] })],
+      sources: [sourceRecord(1, { media: [uuid(302)] })],
+      media: [photoRecord(1), photoRecord(2)],
+    }
+    expect(record(parts, 'I1')).toEqual([
+      '0 @I1@ INDI',
+      '1 SEX U',
+      '1 FAMS @F1@',
+      '1 NOTE A note',
+      '1 OBJE @M2@',
+      '1 OBJE @M1@',
+    ])
+    expect(record(parts, 'F1')).toEqual(['0 @F1@ FAM', '1 HUSB @I1@', '1 OBJE @M1@'])
+    expect(record(parts, 'S1')).toEqual(['0 @S1@ SOUR', '1 TITL Source 1', '1 OBJE @M2@'])
+  })
+
+  const mainPhoto = (mediaId: string) => ({ fileId: uuid(450), size: 9, mediaId })
+  const links = (person: Partial<Person>, media = [photoRecord(1), photoRecord(2)]) =>
+    record({ people: [personRecord(1, person)], media }, 'I1').slice(2)
+
+  it("puts the photo a person's main photo came from first, and marks it", () => {
+    expect(links({ media: [uuid(301), uuid(302)], mainPhoto: mainPhoto(uuid(302)) })).toEqual([
+      '1 OBJE @M2@',
+      '2 _PRIM Y',
+      '1 OBJE @M1@',
+    ])
+  })
+
+  it('marks none when the main photo came from one deleted since, or taken off them', () => {
+    const both = [uuid(301), uuid(302)]
+    expect(links({ media: both, mainPhoto: mainPhoto(uuid(303)) })).toEqual([
+      '1 OBJE @M1@',
+      '1 OBJE @M2@',
+    ])
+    expect(links({ media: [uuid(301)], mainPhoto: mainPhoto(uuid(302)) })).toEqual(['1 OBJE @M1@'])
+  })
+
+  it('leaves out a link to one that is not in the tree', () => {
+    expect(links({ media: [uuid(309), uuid(301)] })).toEqual(['1 OBJE @M1@'])
+  })
+
+  it("keeps another program's media and links as they were, and gives ours other IDs", () => {
+    const parts = {
+      people: [
+        personRecord(1, {
+          media: [uuid(301)],
+          mainPhoto: mainPhoto(uuid(301)),
+          raw: [
+            {
+              tag: 'OBJE',
+              pointer: 'M1',
+              children: [{ tag: '_PRIM', value: 'Y', children: [] }],
+            },
+          ],
+        }),
+      ],
+      media: [photoRecord(1)],
+      otherRecords: [
+        {
+          tag: 'OBJE',
+          xref: 'M1',
+          children: [{ tag: 'FILE', value: 'portrait.jpg', children: [] }],
+        },
+      ],
+    }
+    expect(record(parts, 'I1').slice(2)).toEqual([
+      '1 OBJE @M2@',
+      '2 _PRIM Y',
+      '1 OBJE @M1@',
+      '2 _PRIM Y',
+    ])
+    expect(record(parts, 'M1')).toEqual(['0 @M1@ OBJE', '1 FILE portrait.jpg'])
+    expect(record(parts, 'M2')[1]).toBe(`1 FILE ${file(1)}`)
+  })
+
+  it("never lets another program's link to a missing record lead to one of ours", () => {
+    const people = [personRecord(1, { raw: [{ tag: 'OBJE', pointer: 'M1', children: [] }] })]
+    const written = lines({ people, media: [photoRecord(1)] })
+    expect(written).toContain('1 OBJE @M1@')
+    expect(written).toContain('0 @M2@ OBJE')
+    expect(written).not.toContain('0 @M1@ OBJE')
+  })
+})
+
 // --- Round trips ---
 
 describe('round trips', () => {
@@ -750,6 +900,54 @@ describe('round trips', () => {
     )
     expect(second.warnings).toEqual([])
     expect(second.report.problems).toEqual([])
+  })
+
+  /** The sample family, whose files have media links of their own, with photos added to it. */
+  function withPhotos() {
+    const first = fixture('sample-family-5.5.1.ged')
+    const own = [
+      photoRecord(1, { title: 'Outside the mill', date: date('1890'), notes: ['By the wheel.'] }),
+      photoRecord(2, { format: 'pdf', title: 'A letter' }),
+    ]
+    const media = own.map(({ id }) => id)
+    const add = <T extends object>(records: T[]) =>
+      records.map((each, index) => (index < 3 ? { ...each, media } : each))
+    const people = add(first.people).map((each, index) =>
+      index === 0
+        ? { ...each, mainPhoto: { fileId: uuid(450), size: 9, mediaId: uuid(301) } }
+        : each,
+    )
+    const families = add(first.families)
+    const sources = add(first.sources)
+    const exported = { people, families, sources, otherRecords: first.otherRecords, media: own }
+    return { first, exported, ids: new Set(media) }
+  }
+
+  it("gives back a tree without its own photos, which it has, and with other programs' (#244)", () => {
+    const { first, exported, ids } = withPhotos()
+    expect(text(exported)).toContain('2 TITL Outside the mill')
+    const second = reimported(exported, ids)
+    expect(comparable(second)).toEqual(comparable(first))
+    expect(second.warnings).toEqual([])
+    expect(second.report).toEqual(reimported(first).report)
+  })
+
+  it('keeps the photos raw in another tree, and writes them and their links back (#244)', () => {
+    const { first, exported } = withPhotos()
+    const second = reimported(exported)
+    const count = (from: ImportedTree) =>
+      from.otherRecords.filter((record) => record.tag === 'OBJE').length
+    expect(count(second)).toBe(count(first) + 2)
+    expect(second.people[0]?.raw?.filter((raw) => raw.tag === 'OBJE')).toEqual([
+      {
+        tag: 'OBJE',
+        pointer: expect.any(String) as string,
+        children: [{ tag: '_PRIM', value: 'Y', children: [] }],
+      },
+      { tag: 'OBJE', pointer: expect.any(String) as string, children: [] },
+    ])
+    expect(second.report.problems).toEqual([])
+    expect(comparable(reimported(second))).toEqual(comparable(second))
   })
 
   it('never writes a line longer than 255 bytes', () => {

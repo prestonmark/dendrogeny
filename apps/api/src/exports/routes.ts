@@ -24,7 +24,7 @@ export interface ExportRouteOptions {
 
 /**
  * `POST /trees/:treeId/exports`: the whole tree as GEDCOM 5.5.1, for any member, who can see
- * everything in it already (ADR 0009). The file goes through S3 because Lambda responses are
+ * everything in it already (ADR 0009). It names photos and documents, without their files (#244). The file goes through S3 because Lambda responses are
  * capped at 6 MB. It runs within the request: 10,000 people take a few seconds. Each download
  * is recorded in the tree's history (#209).
  */
@@ -40,13 +40,14 @@ export function exportRoutes(
     const tree = await trees.getTree(treeId)
     if (!tree) return c.json({ error: 'not_found' }, 404)
 
-    const [people, families, sources, rawRecords] = await Promise.all([
+    const [people, families, sources, rawRecords, media] = await Promise.all([
       records.list(treeId, 'person'),
       records.list(treeId, 'family'),
       records.list(treeId, 'source'),
       records.listRawRecords(treeId),
+      records.list(treeId, 'media'),
     ])
-    const bytes = writeGedcom(treeToWrite({ people, families, sources, rawRecords }))
+    const bytes = writeGedcom(treeToWrite({ people, families, sources, rawRecords, media }))
 
     // The key holds only IDs; the file's name travels in the object, not the link.
     const exportId = randomUUID()
@@ -71,6 +72,7 @@ export function exportRoutes(
           families: families.length,
           sources: sources.length,
           rawRecords: rawRecords.length,
+          media: media.length,
         },
         bytes: bytes.length,
         durationMs: Date.now() - started.getTime(),

@@ -40,9 +40,11 @@ export function PrivacyPolicy({
             add or import.
           </li>
           <li>
-            Photos and PDFs that members add. A photo&apos;s hidden details, including where it was
-            taken, are removed before it&apos;s sent. The date it was taken stays. A PDF is kept as
-            it is, with any hidden details it has, such as its author.
+            Photos and PDFs that members add, with their titles, dates, places and notes, smaller
+            copies of each photo, and the main photo chosen for a person. A photo&apos;s hidden
+            details, including where it was taken, are removed before it&apos;s sent. The date it
+            was taken stays. A PDF is kept as it is, with any hidden details it has, such as its
+            author.
           </li>
           <li>
             For each member: your email address, your name if you sign in with Google, the name you
@@ -53,7 +55,8 @@ export function PrivacyPolicy({
           <li>
             A history of each tree: who changed which records, when, and what they held before and
             after. It&apos;s kept as long as the tree is, even if it&apos;s cleared, and deleted
-            with it. An owner can remove what it holds about a person, family or source.
+            with it. An owner can remove what it holds about a person, family, source, photo or
+            document.
           </li>
         </ul>
       </Section>
@@ -69,11 +72,13 @@ export function PrivacyPolicy({
       <Section title="Who can see it">
         <p>
           Only invited members of the tree. Owners and editors can change it; viewers can only look.
-          Owners of a tree see the email address and role of each of its members. Any member can
-          download the whole tree as a GEDCOM file, for other genealogy programs or as a backup. A
-          member who owns a tree can also clone this one into a new tree of their own, which only
-          they and the people they invite can see. Every member of a tree can see its history, with
-          the name each member chose on Your account.
+          Every member can see and download the tree&apos;s photos and documents. Owners of a tree
+          see the email address and role of each of its members. Any member can download the whole
+          tree as a GEDCOM file, for other genealogy programs or as a backup. That file names the
+          photos and documents but doesn&apos;t hold them. A member who owns a tree can also clone
+          this one into a new tree of their own, which only they and the people they invite can see.
+          Every member of a tree can see its history, with the name each member chose on Your
+          account.
         </p>
         <p>
           The person who runs {siteName} can see every member&apos;s email address and which trees
@@ -109,6 +114,12 @@ export function PrivacyPolicy({
         <p>
           To delete your account, choose your initials at the top right, then Your account. You
           leave every tree, and any tree where you&apos;re the only member is deleted with it.
+        </p>
+        <p>
+          A photo or document that&apos;s deleted can be put back by an owner or editor for 30 days.
+          Then its file is deleted too, and stays in backups for up to 35 more days. To delete the
+          file sooner, an owner can remove the deleted photo&apos;s history, which deletes it at
+          once, except from backups. The files also go at once when a tree is cleared or deleted.
         </p>
         <p>
           To have your own details or a relative&apos;s corrected, or removed from the tree and its

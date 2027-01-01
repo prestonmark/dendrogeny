@@ -308,6 +308,14 @@ export const sourceSchema = z.object({
 
 export const MEDIA_FORMATS = ['jpeg', 'png', 'webp', 'pdf'] as const
 
+/** How the name of a file of each format ends, without the dot. */
+export const MEDIA_ENDINGS: Record<(typeof MEDIA_FORMATS)[number], string> = {
+  jpeg: 'jpg',
+  png: 'png',
+  webp: 'webp',
+  pdf: 'pdf',
+}
+
 /** The largest photo or PDF. */
 export const MAX_FILE_BYTES = 25_000_000
 

@@ -53,11 +53,19 @@ function logger(ids: { treeId: string; importId: string }) {
   }
 }
 
-/** The file's records under the same IDs each time, and the report on reading it. */
-function readRecords(bytes: Uint8Array, importId: string): ImportFile & { report: ImportReport } {
+/**
+ * The file's records under the same IDs each time, and the report on reading it. `ownMedia` are
+ * the tree's photos and documents, which its own download names (#244).
+ */
+function readRecords(
+  bytes: Uint8Array,
+  importId: string,
+  ownMedia: ReadonlySet<string> = new Set(),
+): ImportFile & { report: ImportReport } {
   const ids = fileIds(importId)
   const { people, families, sources, otherRecords, report } = importGedcom(readUpload(bytes), {
     newId: ids.newId,
+    ownMedia,
   })
   return { people, families, sources, raw: otherRecords, madeIds: ids.made, report }
 }
@@ -192,12 +200,14 @@ async function apply(
   const duration = () => now().getTime() - began.getTime()
   try {
     if (entryId === undefined) throw new Error('A merged import has no history entry')
-    const [fileBytes, acceptedBytes, tree] = await Promise.all([
+    const [fileBytes, acceptedBytes, tree, media] = await Promise.all([
       files.read(keys.file),
       files.read(keys.accepted),
       readTree(records, treeId),
+      records.list(treeId, 'media'),
     ])
-    const { report, ...file } = readRecords(gunzipSync(fileBytes), importId)
+    const ownMedia = new Set(media.map(({ id }) => id))
+    const { report, ...file } = readRecords(gunzipSync(fileBytes), importId, ownMedia)
     const { accept } = applyImportRequestSchema.parse(
       JSON.parse(gunzipSync(acceptedBytes).toString('utf8')),
     )
