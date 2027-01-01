@@ -80,6 +80,10 @@ export function HelpPage() {
           Generations above or Generations below. Whole family shows up to 4 generations each way,
           and the Hourglass up to 10.
         </p>
+        <p>
+          Someone with a main photo has it in their box. To see the tree without photos, choose
+          Options, then clear Show photos. This browser remembers your choice.
+        </p>
         <TapToCenterPicture />
         <p>
           With a keyboard, the arrow keys move between relatives, Space centers the tree on the
@@ -104,7 +108,9 @@ export function HelpPage() {
       <Section title="Printing and saving">
         <p>
           Choose Options above the tree, then Print or Save as image to keep a copy of the
-          generations shown, centered on the same person.
+          generations shown, centered on the same person. Both include main photos, unless you have
+          cleared Show photos. Print from here rather than from your browser&apos;s menu, which can
+          leave out photos that haven&apos;t loaded yet.
         </p>
         <OptionsPicture />
       </Section>

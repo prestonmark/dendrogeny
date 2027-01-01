@@ -352,21 +352,90 @@ export interface BoxLine {
   baseline: number
 }
 
-/** The lines of text in a box, centered on `y`: up to two of name and two of life years. */
-export function boxLines(name: string, years: string | undefined, y: number): BoxLine[] {
+/** A main photo's size in a box (#241), its space from the box's edge, and from the words. */
+export const PHOTO_SIZE = 52
+const PHOTO_MARGIN = 10
+const PHOTO_GAP = 9
+/** Characters that fit on a line beside a photo, of a name and of life years. */
+const NAME_BESIDE_PHOTO = 13
+const YEARS_BESIDE_PHOTO = 16
+/** A face drawn smaller than this, in pixels on screen, can't be told from another. */
+const SMALLEST_FACE = 16
+
+export interface BoxContents {
+  /** Where the main photo goes, at the left of the box. */
+  photo?: { x: number; y: number; width: number; height: number }
+  /** Where each line of text starts, or its middle. */
+  text: { x: number; anchor: 'start' | 'middle' }
+  lines: BoxLine[]
+}
+
+/**
+ * What goes in a box centered on a point. Without a photo, the words are centered in it: up to
+ * two lines of name and two of life years. Beside a photo there's less room for each line, so a
+ * name can have three when the years leave room.
+ */
+export function boxContents(
+  { x, y }: Point,
+  name: string,
+  years: string | undefined,
+  hasPhoto: boolean,
+): BoxContents {
+  const yearsLines =
+    years === undefined ? [] : wrapText(years, hasPhoto ? YEARS_BESIDE_PHOTO : YEARS_CHARACTERS, 2)
+  if (!hasPhoto) {
+    return {
+      text: { x, anchor: 'middle' },
+      lines: boxLines(name, NAME_CHARACTERS, 2, yearsLines, y),
+    }
+  }
+  const left = x - BOX_WIDTH / 2 + PHOTO_MARGIN
+  return {
+    photo: { x: left, y: y - PHOTO_SIZE / 2, width: PHOTO_SIZE, height: PHOTO_SIZE },
+    text: { x: left + PHOTO_SIZE + PHOTO_GAP, anchor: 'start' },
+    lines: boxLines(name, NAME_BESIDE_PHOTO, yearsLines.length > 1 ? 2 : 3, yearsLines, y),
+  }
+}
+
+/**
+ * The boxes whose photos should be loaded: those in view, and up to half a view beyond it on each
+ * side. None when zoomed out so far that a face would be a dot, as hundreds can then be in view.
+ */
+export function photosWanted<T extends { x: number; generation: number }>(
+  boxes: readonly T[],
+  view: ViewTransform,
+  size: { width: number; height: number },
+): T[] {
+  if (size.width === 0 || size.height === 0 || PHOTO_SIZE * view.k < SMALLEST_FACE) return []
+  const near = (middle: number, box: number, length: number) =>
+    middle + box / 2 > -length / 2 && middle - box / 2 < length * 1.5
+  return boxes.filter((box) => {
+    const { x, y } = boxCenter(box)
+    return (
+      near(view.x + view.k * x, BOX_WIDTH * view.k, size.width) &&
+      near(view.y + view.k * y, BOX_HEIGHT * view.k, size.height)
+    )
+  })
+}
+
+/** The lines of text in a box, centered on `y`. */
+function boxLines(
+  name: string,
+  characters: number,
+  nameLines: number,
+  years: readonly string[],
+  y: number,
+): BoxLine[] {
   const rows = [
     ...(name === ''
-      ? [{ text: fitName(''), line: NAME_LINE, kind: 'no-name' as const }]
-      : wrapText(name, NAME_CHARACTERS, 2).map((text) => ({
-          text,
-          line: NAME_LINE,
-          kind: 'name' as const,
-        }))),
-    ...(years === undefined ? [] : wrapText(years, YEARS_CHARACTERS, 2)).map((text) => ({
+      ? wrapText(fitName(''), characters, 2)
+      : wrapText(name, characters, nameLines)
+    ).map((text) => ({
       text,
-      line: YEARS_LINE,
-      kind: 'years' as const,
+      line: NAME_LINE,
+      kind: name === '' ? ('no-name' as const) : ('name' as const),
     })),
+    ...years.map((text) => ({ text, line: YEARS_LINE, kind: 'years' as const })),
   ]
   let top = y - rows.reduce((sum, row) => sum + row.line.height, 0) / 2
   return rows.map(({ text, line, kind }) => {
