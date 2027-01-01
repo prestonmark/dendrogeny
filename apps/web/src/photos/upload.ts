@@ -11,6 +11,8 @@ export async function uploadFile(
   accessToken: string,
   treeId: string,
   { format, versions: { original, preview, small } }: PreparedFile,
+  /** Told how much of all its versions has been sent, from 0 to 1. */
+  onProgress?: (fraction: number) => void,
 ): Promise<CheckedFileDetails> {
   const { fileId, uploads } = await api.startFileUpload(accessToken, treeId, {
     format,
@@ -20,8 +22,20 @@ export async function uploadFile(
       ...(small && { small: small.size }),
     },
   })
+  const total = original.size + (preview?.size ?? 0) + (small?.size ?? 0)
+  const sent = new Map<Blob, number>()
   const send = (upload: typeof uploads.preview, version: Blob | undefined) =>
-    upload && version ? api.uploadToStorage(upload, version) : undefined
+    upload && version
+      ? api.uploadToStorage(
+          upload,
+          version,
+          onProgress &&
+            ((bytes) => {
+              sent.set(version, bytes)
+              onProgress([...sent.values()].reduce((sum, each) => sum + each, 0) / total)
+            }),
+        )
+      : undefined
   await Promise.all([
     send(uploads.original, original),
     send(uploads.preview, preview),

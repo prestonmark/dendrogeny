@@ -210,6 +210,13 @@ const familyLinksRoute = createRoute({
   component: lazyRouteComponent(() => import('./people/FamilyLinksPage.tsx'), 'FamilyLinksPage'),
 })
 
+const addPhotosRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/$personId/photos/new',
+  // Only editors and owners use it, so it loads only when opened (ADR 0010).
+  component: lazyRouteComponent(() => import('./photos/AddPhotosPage.tsx'), 'AddPhotosPage'),
+})
+
 const mergeRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'people/$personId/merge',
@@ -315,6 +322,7 @@ const routeTree = rootRoute.addChildren([
       personRoute,
       editPersonRoute,
       familyLinksRoute,
+      addPhotosRoute,
       mergeRoute,
       duplicatesRoute,
       relationshipRoute,
@@ -354,6 +362,8 @@ declare module '@tanstack/react-router' {
     leftTreeName?: string
     /** The person just edited, for their page's notice (#90). */
     savedPersonId?: string
+    /** What was just added to a person, for their page's notice (#238). */
+    addedPhotos?: { personId: string; photos: number; documents: number }
     /** The person two were just merged into, for their page's notice (#201). */
     merged?: { personId: string; entryId?: string }
     /** The name of the person just deleted, for the tree page's notice (#90). */

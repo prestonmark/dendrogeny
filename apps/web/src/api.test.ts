@@ -947,6 +947,88 @@ describe('photos and documents', () => {
     expect(JSON.parse(init.body as string)).toEqual(request)
   })
 
+  it("gives the tree's photos and documents, asking whether a copy is still current", async () => {
+    const list = {
+      treeVersion: 4,
+      media: [{ id: JOB, fileId: FILE, format: 'pdf' as const, size: 9, people: [JOB] }],
+    }
+    const fetchFn = fakeFetch(Response.json(list))
+    expect(await createApi(fetchFn).fetchMedia('token-1', TREE)).toEqual(list)
+    expect(requestOf(fetchFn).url).toBe(`/api/trees/${TREE}/media`)
+
+    const unchanged = fakeFetch(new Response(null, { status: 304 }))
+    expect(await createApi(unchanged).fetchMedia('token-1', TREE, list)).toBe(list)
+    expect(requestOf(unchanged).init.headers).toMatchObject({ 'If-None-Match': 'W/"4"' })
+  })
+
+  it('asks for links to view files', async () => {
+    const files = [{ fileId: FILE, version: 'small' as const }]
+    const answer = {
+      links: [{ ...files[0], url: 'https://media.example.com/small' }],
+      expiresAt: '2026-12-31T10:15:00.000Z',
+    }
+    const fetchFn = fakeFetch(Response.json(answer))
+    expect(await createApi(fetchFn).fetchFileLinks('token-1', TREE, files)).toEqual(answer)
+    const { url, init } = requestOf(fetchFn)
+    expect(url).toBe(`/api/trees/${TREE}/file-links`)
+    expect(JSON.parse(init.body as string)).toEqual({ files })
+  })
+
+  describe('sending a file with its progress', () => {
+    /** Stands in for XMLHttpRequest, which alone says how much of a file has been sent. */
+    class FakeRequest extends EventTarget {
+      upload = new EventTarget()
+      status = 0
+      opened: string[] = []
+      form: FormData | undefined
+      open(...opened: string[]) {
+        this.opened = opened
+      }
+      send(form: FormData) {
+        this.form = form
+      }
+      progress(loaded: number) {
+        const lengthComputable = true
+        const event = new ProgressEvent('progress', { lengthComputable, loaded, total: 1009 })
+        this.upload.dispatchEvent(event)
+      }
+      finish(status: number) {
+        this.status = status
+        this.dispatchEvent(new Event('load'))
+      }
+    }
+
+    function sending() {
+      const request = new FakeRequest()
+      const onProgress = vi.fn<(sent: number) => void>()
+      const api = createApi(vi.fn(), () => request as unknown as XMLHttpRequest)
+      const done = api.uploadToStorage(link, new Blob(['123456789']), onProgress)
+      return { request, onProgress, done }
+    }
+
+    it('says how many of its bytes have been sent, without the access token', async () => {
+      const { request, onProgress, done } = sending()
+      expect(request.opened).toEqual(['POST', link.url])
+      expect([...(request.form?.keys() ?? [])]).toEqual(['key', 'file'])
+      // The form's own bytes come first, and aren't the file's.
+      request.progress(500)
+      request.progress(1009)
+      request.finish(204)
+      await done
+      expect(onProgress.mock.calls.flat().at(-1)).toBe(9)
+      expect(Math.max(...onProgress.mock.calls.flat())).toBe(9)
+    })
+
+    it('fails with the status, or 0 when the connection is lost', async () => {
+      const refused = sending()
+      refused.request.finish(403)
+      await expect(refused.done).rejects.toMatchObject({ status: 403 })
+      const lost = sending()
+      lost.request.dispatchEvent(new Event('error'))
+      await expect(lost.done).rejects.toMatchObject({ status: 0 })
+    })
+  })
+
   it('has an uploaded file checked, with why when it is refused', async () => {
     const file = { fileId: FILE, format: 'jpeg', size: 9 }
     const fetchFn = fakeFetch(Response.json(file))

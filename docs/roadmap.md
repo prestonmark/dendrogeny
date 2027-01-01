@@ -175,7 +175,7 @@ Done when owners and editors can add photos and PDFs to people, families and sou
 - [x] Clearing, deleting, cloning and merging handle files (#236)
 - [x] Prepare photos in the browser: remove location, make small versions (#237)
 - [ ] Try preparing photos on a real Android phone (#250)
-- [ ] Photos and documents on the person page (#238)
+- [x] Photos and documents on the person page (#238)
 - [ ] A page for one photo or document (#239)
 - [ ] Choose a person's main photo (#240)
 - [ ] Main photos in the tree, in print and in the saved image (#241)

@@ -48,9 +48,9 @@ describe('uploadFile', () => {
       sizes: { original: 9, preview: 5, small: 3 },
     })
     expect(api.uploadToStorage.mock.calls).toEqual([
-      [link('original'), PHOTO.versions.original],
-      [link('preview'), PHOTO.versions.preview],
-      [link('small'), PHOTO.versions.small],
+      [link('original'), PHOTO.versions.original, undefined],
+      [link('preview'), PHOTO.versions.preview, undefined],
+      [link('small'), PHOTO.versions.small, undefined],
     ])
     expect(api.checkFile.mock.calls).toEqual([[TOKEN, TREE, FILE]])
   })
@@ -64,6 +64,22 @@ describe('uploadFile', () => {
       sizes: { original: 5 },
     })
     expect(api.uploadToStorage).toHaveBeenCalledTimes(1)
+  })
+
+  it('says how much of all its versions has been sent', async () => {
+    const sent: number[] = []
+    const api = uploadApi({
+      uploadToStorage: (_link, file, onProgress) => {
+        onProgress?.(0)
+        onProgress?.(file.size)
+        return Promise.resolve()
+      },
+    })
+    await uploadFile(api, TOKEN, TREE, PHOTO, (fraction) => sent.push(fraction))
+    // 9, 5 and 3 bytes of 17.
+    expect(sent.at(-1)).toBe(1)
+    expect(sent).toEqual([...sent].sort((a, b) => a - b))
+    expect(sent.some((fraction) => fraction > 0 && fraction < 1)).toBe(true)
   })
 
   it("isn't checked when a version didn't arrive", async () => {

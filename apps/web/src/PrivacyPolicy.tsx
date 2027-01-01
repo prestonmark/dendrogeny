@@ -2,11 +2,11 @@ import type { ReactNode } from 'react'
 import { LINK } from './ui.tsx'
 
 /** When the policy text below last changed. Update it with every change to the text. */
-export const PRIVACY_POLICY_UPDATED = '30 December 2026'
+export const PRIVACY_POLICY_UPDATED = '31 December 2026'
 
 /**
  * The privacy policy, public so Google's consent screen can link to it (#17). Keep it true
- * as features are added: photo uploads, for example, will need a line.
+ * as features are added.
  */
 export function PrivacyPolicy({
   siteName,
@@ -38,6 +38,11 @@ export function PrivacyPolicy({
           <li>
             The family tree: the names, dates, places, relationships, notes and sources that members
             add or import.
+          </li>
+          <li>
+            Photos and PDFs that members add. A photo&apos;s hidden details, including where it was
+            taken, are removed before it&apos;s sent. The date it was taken stays. A PDF is kept as
+            it is, with any hidden details it has, such as its author.
           </li>
           <li>
             For each member: your email address, your name if you sign in with Google, the name you

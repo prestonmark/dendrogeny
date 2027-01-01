@@ -11,10 +11,11 @@ import { Link } from '@tanstack/react-router'
 import { useId, useMemo, type ReactNode } from 'react'
 import { Loading } from '../brand/Loading.tsx'
 import { AcornMark } from '../brand/Marks.tsx'
+import { PersonPhotos } from '../photos/PersonPhotos.tsx'
 import { LoadError } from '../shell/page.tsx'
 import { useServices, useSession } from '../shell/services.tsx'
 import { useTree } from '../trees/tree-context.tsx'
-import { CARD, LINK } from '../ui.tsx'
+import { LINK } from '../ui.tsx'
 import { familyLinks, type Relative } from './family-links.ts'
 import { lifeYears } from './life-years.ts'
 import {
@@ -27,6 +28,7 @@ import {
   type CitedSource,
   type TimelineItem,
 } from './person-details.ts'
+import { Section } from './Section.tsx'
 
 /*
  * The person page's sections (#86). Family links come from the graph, so they show at once;
@@ -34,18 +36,6 @@ import {
  * marriages and divorces) and the sources they cite. Each is cached under the tree's version,
  * so a change to the tree fetches them again.
  */
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className={CARD}>
-      <h2 id={id} className="text-lg font-semibold text-ink">
-        {title}
-      </h2>
-      {children}
-    </section>
-  )
-}
 
 function SubHeading({ id, children }: { id?: string; children: ReactNode }) {
   return (
@@ -488,6 +478,7 @@ export function PersonDetails({ person }: { person: TreeGraphPerson }) {
       {details && record ? (
         <>
           <NamesSection record={record} shown={person.name} />
+          <PersonPhotos personId={person.id} mediaIds={record.media ?? []} />
           <TimelineSection items={details.timeline} />
           <FactsSection items={details.facts} />
         </>
