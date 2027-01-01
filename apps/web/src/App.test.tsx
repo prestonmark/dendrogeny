@@ -206,6 +206,15 @@ describe('the privacy policy', () => {
     expect(screen.getByText(/no ads, no analytics and no tracking cookies/)).toBeDefined()
   })
 
+  it('covers photos and documents (#238)', async () => {
+    renderApp({ path: '/privacy', auth: fakeAuth() })
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' })
+    expect(screen.getByText(/^Photos and PDFs that members add/)).toBeDefined()
+    expect(
+      screen.getByText(/including where it was taken, are removed before it's sent/),
+    ).toBeDefined()
+  })
+
   it('says who sees members’ email addresses, and what the person who runs the site can see (#116)', async () => {
     renderApp({ path: '/privacy', auth: fakeAuth() })
     await screen.findByRole('heading', { level: 1, name: 'Privacy' })

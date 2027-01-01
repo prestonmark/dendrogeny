@@ -15,9 +15,11 @@ import {
   importJobSchema,
   importProposalSchema,
   familySchema,
+  fileLinksResponseSchema,
   historyEntryDetailSchema,
   historyPageSchema,
   recordHistoryPageSchema,
+  mediaListSchema,
   memberListSchema,
   memberSchema,
   displayNameSchema,
@@ -53,6 +55,8 @@ import {
   type CurrentImportResponse,
   type ExportResponse,
   type Family,
+  type FileLinksRequest,
+  type FileLinksResponse,
   type HistoryEntryDetail,
   type HistoryPage,
   type RecordHistoryPage,
@@ -64,6 +68,7 @@ import {
   type DisplayName,
   type DuplicatesResponse,
   type Me,
+  type MediaList,
   type Member,
   type Person,
   type PersonLink,
@@ -112,7 +117,12 @@ export interface Api {
     options?: { merge: true },
   ): Promise<StartImportResponse>
   /** Uploads a file straight to storage with the link startImport or startFileUpload gave. */
-  uploadToStorage(upload: ImportUpload, file: Blob): Promise<void>
+  uploadToStorage(
+    upload: ImportUpload,
+    file: Blob,
+    /** Told how many of the file's bytes have been sent, from time to time. */
+    onProgress?: (sent: number) => void,
+  ): Promise<void>
   /** Starts a photo's or PDF's upload, for a link for each version of it (ADR 0015). */
   startFileUpload(
     accessToken: string,
@@ -121,6 +131,14 @@ export interface Api {
   ): Promise<StartFileUploadResponse>
   /** Has what was uploaded checked, and kept if it may be. */
   checkFile(accessToken: string, treeId: string, fileId: string): Promise<CheckedFileDetails>
+  /** Every photo and document in the tree. As fetchGraph, asks whether a copy is still current. */
+  fetchMedia(accessToken: string, treeId: string, known?: MediaList): Promise<MediaList>
+  /** Links to view up to 100 files, for 15 minutes. Leaves out any the tree doesn't have. */
+  fetchFileLinks(
+    accessToken: string,
+    treeId: string,
+    files: FileLinksRequest['files'],
+  ): Promise<FileLinksResponse>
   fetchImport(accessToken: string, treeId: string, importId: string): Promise<ImportJob>
   /** The merged import under way in the tree, if there is one. */
   fetchCurrentImport(accessToken: string, treeId: string): Promise<CurrentImportResponse>
@@ -311,7 +329,35 @@ function pagePath(path: string, cursor: string | undefined) {
 const adminUserPath = (userId: string, rest = '') =>
   `/api/admin/users/${encodeURIComponent(userId)}${rest}`
 
-export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): Api {
+/** Sends a form, saying how much of it has gone, which fetch can't. */
+function sendForm(
+  request: XMLHttpRequest,
+  url: string,
+  form: FormData,
+  onProgress: (sent: number, total: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    request.upload.addEventListener('progress', ({ lengthComputable, loaded, total }) => {
+      if (lengthComputable) onProgress(loaded, total)
+    })
+    request.addEventListener('load', () => {
+      if (request.status >= 200 && request.status < 300) resolve()
+      else reject(new ApiError(request.status, `Upload: ${String(request.status)}`))
+    })
+    for (const lost of ['error', 'abort', 'timeout']) {
+      request.addEventListener(lost, () => {
+        reject(new ApiError(0, 'Upload: connection lost'))
+      })
+    }
+    request.open('POST', url)
+    request.send(form)
+  })
+}
+
+export function createApi(
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+  createRequest: () => XMLHttpRequest = () => new XMLHttpRequest(),
+): Api {
   /** Calls the API and checks the answer against the schema. Never logs bodies. */
   async function call<T>(
     path: string,
@@ -368,11 +414,19 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         body: { size, ...options },
       }),
 
-    async uploadToStorage(upload, file) {
+    async uploadToStorage(upload, file, onProgress) {
       // A presigned POST: the policy's fields first, the file last. Never the access token.
       const form = new FormData()
       for (const [name, value] of Object.entries(upload.fields)) form.append(name, value)
       form.append('file', file)
+      if (onProgress) {
+        await sendForm(createRequest(), upload.url, form, (sent, total) => {
+          // The file is the end of the form, after the fields.
+          onProgress(Math.max(0, file.size - (total - sent)))
+        })
+        onProgress(file.size)
+        return
+      }
       const response = await fetchFn(upload.url, { method: 'POST', body: form })
       if (!response.ok) {
         throw new ApiError(response.status, `Upload: ${String(response.status)}`)
@@ -392,6 +446,18 @@ export function createApi(fetchFn: typeof fetch = (...args) => fetch(...args)): 
         checkedFileSchema,
         { method: 'POST' },
       ),
+
+    fetchMedia: (accessToken, treeId, known) =>
+      call(treePath(treeId, 'media'), accessToken, mediaListSchema, {
+        // As the graph's, its ETag is the tree version.
+        ...(known && { ifNoneMatch: `W/"${String(known.treeVersion)}"`, known }),
+      }),
+
+    fetchFileLinks: (accessToken, treeId, files) =>
+      call(treePath(treeId, 'file-links'), accessToken, fileLinksResponseSchema, {
+        method: 'POST',
+        body: { files },
+      }),
 
     fetchImport: (accessToken, treeId, importId) =>
       call(

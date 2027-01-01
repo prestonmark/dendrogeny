@@ -43,7 +43,7 @@ describe('confirming', () => {
     setUp()
     expect(
       screen.getByText(
-        `Clearing deletes every person, family and source in ${NAME}, so you can import again. Its members stay. This can't be undone.`,
+        `Clearing deletes every person, family, source, photo and document in ${NAME}, so you can import again. Its members stay. This can't be undone.`,
       ),
     ).toBeDefined()
   })

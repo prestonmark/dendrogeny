@@ -1,4 +1,5 @@
 import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
+import { addedWords } from '../photos/words.ts'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { LINK, Status } from '../ui.tsx'
 import { useTree } from '../trees/tree-context.tsx'
@@ -18,6 +19,7 @@ export function PersonPage() {
   const person = graph.people.find((candidate) => candidate.id === personId)
   usePageTitle(person ? 'Person' : 'Person not found')
   const saved = useLocation({ select: (location) => location.state.savedPersonId })
+  const added = useLocation({ select: (location) => location.state.addedPhotos })
   const merged = useLocation({ select: (location) => location.state.merged })
 
   if (!person) {
@@ -44,6 +46,7 @@ export function PersonPage() {
         {years !== undefined && <p className="text-lg text-quiet">{years}</p>}
       </div>
       {saved === person.id && <Status>Your changes are saved.</Status>}
+      {added?.personId === person.id && <Status>{addedWords(added)}</Status>}
       {merged?.personId === person.id && (
         <MergedNotice treeId={tree.treeId} entryId={merged.entryId} />
       )}

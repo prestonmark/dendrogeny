@@ -2,6 +2,7 @@ import { NAME_TYPES, PERSON_EVENT_TYPES, type Person } from '@dendrogeny/domain'
 import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, FIELD, LABEL } from '../ui.tsx'
 import { eventTypeTitle, SEX_LABELS } from './person-details.ts'
+import { DateReadBack, ERROR_TEXT, FIELDSET, HINT, LEGEND, SMALL_BUTTON } from './form-parts.tsx'
 import {
   emptyPersonForm,
   FORM_EVENTS,
@@ -52,15 +53,6 @@ const EVENT_LABELS: Record<FormEvent, string> = { birth: 'Birth', death: 'Death'
 
 /** The kinds of event offered for other events, a custom one last. */
 const OTHER_EVENT_TYPES = PERSON_EVENT_TYPES.filter((type) => type !== 'custom')
-
-/** A secondary button, such as Add or Remove. */
-const SMALL_BUTTON =
-  'min-h-11 self-start rounded-full border border-quiet bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-highlight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
-
-const FIELDSET = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5'
-const LEGEND = 'px-1 text-lg font-semibold text-ink'
-const HINT = 'text-sm text-quiet'
-const ERROR_TEXT = 'text-sm font-semibold text-danger'
 
 /** Every field key, in the order the form shows them, for the error summary. */
 function fieldOrder(form: PersonFormState): string[] {
@@ -580,19 +572,4 @@ export function PersonForm({
       </div>
     </form>
   )
-}
-
-function DateReadBack({ read }: { read: ReturnType<typeof readBack> }) {
-  switch (read.kind) {
-    case 'date':
-      return <p className="text-sm text-ink">Reads as: {read.text}</p>
-    case 'as-written':
-      return (
-        <p className={HINT}>We can&apos;t read this as a date, so it will be kept as written.</p>
-      )
-    case 'impossible':
-      return <p className={ERROR_TEXT}>{IMPOSSIBLE_DATE}</p>
-    case 'none':
-      return null
-  }
 }

@@ -65,7 +65,7 @@ The browser does this, so a location never leaves the device and no function has
 - **Tried on a real iPhone (#237):** HEIC and JPEG photos kept their dates, up to 24 megapixels. A photo taken from the page itself came without one, so none is offered: the file's own date can't stand in, as it can be the day a photo was copied.
 - **PDFs are uploaded as they are.** One can hold hidden details too, such as its author, and the help page says so.
 - **File names aren't sent**, as they can say who is in a photo.
-- **Until the upload form (#238)**, `pnpm photos:try` serves a page for trying this on a real phone, where nothing leaves the phone. Only the end-to-end build has it.
+- **`pnpm photos:try`** serves a page for trying this on a real phone, where nothing leaves the phone. Only the end-to-end build has it.
 
 ### Uploading (#235)
 
@@ -81,13 +81,20 @@ The API checks photos as well as the browser, because a request needn't come fro
 
 The 5 GB limit adds up the tree's file items when an upload starts, counting smaller versions, and deleted files until they go. Several uploads at once can pass it by a few files.
 
+### Adding from a page (#238)
+
+- **Nothing is sent until the member presses Add.** They choose up to 20 files, which are made ready one at a time, as an open photo can take hundreds of megabytes of memory. Each then has its own title, date, place, note and people.
+- **Each file is its own change**, with its links, so each has its own history entry and one that fails doesn't stop the others. Three are sent at once, but they're saved one at a time, because each changes the same person's record, and in the order they were chosen, which is the order they show in.
+- **If someone else changes a person meanwhile**, the photo is added to their latest version, up to three times. The record's ID stays the same however often saving is tried, so a save whose answer was lost isn't made twice.
+- **Progress** comes from `XMLHttpRequest`, as `fetch` can't say how much it has sent.
+
 ### Viewing (#235)
 
 - **`POST /file-links`** gives presigned links for up to 100 of a tree's files, for any member. Each lasts 15 minutes. The key is built from the tree in the address, whose membership was checked, so a link can't reach another tree. Files the tree doesn't have, or that have gone, are left out of the answer.
 - **Someone removed from a tree** can use the links they already have for up to 15 minutes.
 - **Nothing is kept in the browser's cache:** links ask S3 to send `no-store`, as every API answer does. The app keeps what it has loaded in memory while it's open.
 - **PDFs open in a new tab** from the bucket's address, so a script in one can't reach the app.
-- **Lists and the tree** ask for links only for pictures near what's on screen.
+- **Lists and the tree** ask for links only for pictures near what's on screen, together, and use each until a minute before it stops working (#238). A picture that fails to load gets one fresh link.
 
 CloudFront with signed cookies was considered. It would cache files closer to people, but needs a private key to look after and a second way to check who may see what. A family's use doesn't need it.
 

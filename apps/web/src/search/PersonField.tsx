@@ -14,17 +14,20 @@ export function PersonField({
   label,
   personId,
   onPick,
+  afterPick = 'name',
 }: {
   graph: TreeGraph
   label: string
   personId: string | undefined
   onPick: (personId: string) => void
+  /** Shows the name chosen, or empties the box to choose another. */
+  afterPick?: 'name' | 'clear'
 }) {
   const inputId = useId()
   const { people } = peopleIndex(graph)
   const chosen = personId === undefined ? '' : people.get(personId)?.name || 'No name recorded'
   const [focused, setFocused] = useState(false)
-  const combobox = usePersonCombobox({ graph, onPick, initialQuery: chosen, afterPick: 'name' })
+  const combobox = usePersonCombobox({ graph, onPick, initialQuery: chosen, afterPick })
   const editing = combobox.query !== chosen
 
   return (

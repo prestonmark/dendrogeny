@@ -96,8 +96,8 @@ export function ClearSection({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-quiet">
-        Clearing deletes every person, family and source in {treeName}, so you can import again. Its
-        members stay. This can&apos;t be undone.
+        Clearing deletes every person, family, source, photo and document in {treeName}, so you can
+        import again. Its members stay. This can&apos;t be undone.
       </p>
       {state.kind === 'clearing' ? (
         <LongWait>Clearing… A large tree can take a minute or two.</LongWait>
