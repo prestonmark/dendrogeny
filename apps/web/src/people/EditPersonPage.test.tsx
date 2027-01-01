@@ -71,6 +71,8 @@ const HAZEL_CONTENT: Omit<Person, 'version'> = {
     { type: 'residence', place: { name: 'Mossbury' } },
   ],
   notes: ['Kept the village records.'],
+  // Chosen on a page of its own (#240), so editing must leave it alone.
+  mainPhoto: { fileId: id(301), size: 30_000, mediaId: id(302) },
   raw: [{ tag: '_UID', value: 'RAW-VALUE', children: [] }],
 }
 

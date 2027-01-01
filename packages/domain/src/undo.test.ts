@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_CHANGES, parseChangesRequest } from './changes.ts'
+import type { Conflict } from './api.ts'
+import { MAX_CHANGES, parseChangesRequest, type ChangesRequest } from './changes.ts'
 import type { HistoryCopy, HistoryEntryDetail, HistoryRecord } from './history.ts'
 import {
   MAX_LINKS_PER_MEDIA,
@@ -8,7 +9,7 @@ import {
   type Person,
   type Source,
 } from './records.ts'
-import { restoreRequest, undoRequest } from './undo.ts'
+import { restoreRequest, undoRequest, withoutLostMainPhotos } from './undo.ts'
 
 // Building the changes that undo an entry or restore a version (ADR 0014, #198), from the copies
 // the history kept. Made-up people only.
@@ -235,5 +236,54 @@ describe('undoRequest: a deleted photo', () => {
     })
     expect(undo.request.changes[1]).toMatchObject({ record: { media: [photo.id] } })
     expect(parseChangesRequest(undo.request).success).toBe(true)
+  })
+})
+
+// A replaced or removed main photo's file goes after 30 days (#240). That mustn't stop an older
+// change from being undone, so the person comes back without it.
+describe('withoutLostMainPhotos', () => {
+  const mainPhoto = { fileId: id(301), size: 30_000, mediaId: id(302) }
+  const withPhoto = (personId: string) => ({
+    ...content(person(personId, 'Ada', 1)),
+    mainPhoto,
+  })
+  const request: ChangesRequest = {
+    changes: [
+      { action: 'create', type: 'person', deletedVersion: 3, record: withPhoto(ADA) },
+      { action: 'update', type: 'person', version: 2, record: withPhoto(BEA) },
+      { action: 'delete', type: 'person', id: CAL, version: 1 },
+    ],
+    about: { kind: 'undo', entryId: ENTRY },
+  }
+  const lost = (personId: string): Conflict => ({
+    type: 'person',
+    id: personId,
+    reason: 'file_missing',
+  })
+
+  it('leaves out only those whose files have gone', () => {
+    const next = withoutLostMainPhotos(request, [lost(ADA)])
+    expect(next).toEqual({
+      ...request,
+      changes: [
+        {
+          action: 'create',
+          type: 'person',
+          deletedVersion: 3,
+          record: content(person(ADA, 'Ada', 1)),
+        },
+        ...request.changes.slice(1),
+      ],
+    })
+    // What it was given is as it was.
+    expect(request.changes[0]).toMatchObject({ record: { mainPhoto } })
+  })
+
+  it('has nothing to offer when anything else is wrong too, such as a lost photo', () => {
+    const changed: Conflict = { type: 'person', id: BEA, reason: 'changed', currentVersion: 4 }
+    const photo: Conflict = { type: 'media', id: id(302), reason: 'file_missing' }
+    expect(withoutLostMainPhotos(request, [lost(ADA), changed])).toBeUndefined()
+    expect(withoutLostMainPhotos(request, [photo])).toBeUndefined()
+    expect(withoutLostMainPhotos(request, [])).toBeUndefined()
   })
 })

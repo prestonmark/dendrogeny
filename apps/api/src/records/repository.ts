@@ -56,8 +56,8 @@ export interface RecordKey {
  * lets it go after 30 days, so the record can be put back until then.
  */
 export type FileChange =
-  | { action: 'use'; mediaId: string; fileId: string; format: MediaFormat; size: number }
-  | { action: 'release'; mediaId: string; fileId: string }
+  | { action: 'use'; usedBy: RecordKey; fileId: string; format: MediaFormat; size: number }
+  | { action: 'release'; usedBy: RecordKey; fileId: string }
 
 export interface WriteOptions {
   /** Records that must exist when the write commits, such as a family's partners. */
@@ -201,7 +201,8 @@ export interface Conflict extends RecordKey {
   /**
    * changed: the stored version differs from the one given. deleted: the record to update or
    * delete has gone. exists: a record to create already exists. missing: a required record
-   * doesn't exist. file_missing: a media record to create has no checked file it can use.
+   * doesn't exist. file_missing: a media record to create, or a person's new main photo, has no
+   * checked file it can use.
    */
   reason: 'changed' | 'deleted' | 'exists' | 'missing' | 'file_missing'
   /** The stored version, when there is a stored record. */

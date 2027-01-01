@@ -306,6 +306,7 @@ export function joinPeople(kept: Person, merged: Person, choices: MergeChoices =
     ...(events.length > 0 && { events }),
     ...(attributes.length > 0 && { attributes }),
     ...mediaOf(kept, merged),
+    ...(!kept.mainPhoto && merged.mainPhoto && { mainPhoto: merged.mainPhoto }),
     ...annotationsOf(kept, merged),
   }
 }

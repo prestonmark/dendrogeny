@@ -534,7 +534,7 @@ describe("a clone's photos and documents", () => {
     for (const record of photos) {
       const { fileId, format, size } = record
       await records.write(treeId, [{ action: 'create', type: 'media', record }], {
-        files: [{ action: 'use', mediaId: record.id, fileId, format, size }],
+        files: [{ action: 'use', usedBy: { type: 'media', id: record.id }, fileId, format, size }],
       })
     }
     return { world, photos }

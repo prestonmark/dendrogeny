@@ -1,4 +1,5 @@
 import { getRouteApi, Link, useLocation } from '@tanstack/react-router'
+import { MainPhoto } from '../photos/MainPhoto.tsx'
 import { addedWords } from '../photos/words.ts'
 import { PageHeading, usePageTitle } from '../shell/page.tsx'
 import { LINK, Status } from '../ui.tsx'
@@ -21,6 +22,7 @@ export function PersonPage() {
   const saved = useLocation({ select: (location) => location.state.savedPersonId })
   const added = useLocation({ select: (location) => location.state.addedPhotos })
   const deletedMedia = useLocation({ select: (location) => location.state.deletedMedia })
+  const mainPhoto = useLocation({ select: (location) => location.state.mainPhoto })
   const merged = useLocation({ select: (location) => location.state.merged })
 
   if (!person) {
@@ -42,12 +44,23 @@ export function PersonPage() {
   const years = lifeYears(person)
   return (
     <>
-      <div className="flex flex-col gap-1">
-        <PageHeading>{person.name || 'No name recorded'}</PageHeading>
-        {years !== undefined && <p className="text-lg text-quiet">{years}</p>}
+      <div className="flex items-center gap-4">
+        {person.mainPhoto !== undefined && (
+          <MainPhoto
+            key={person.mainPhoto}
+            fileId={person.mainPhoto}
+            description={`Main photo of ${person.name || 'this person'}`}
+            className="size-24 sm:size-32"
+          />
+        )}
+        <div className="flex min-w-0 flex-col gap-1">
+          <PageHeading>{person.name || 'No name recorded'}</PageHeading>
+          {years !== undefined && <p className="text-lg text-quiet">{years}</p>}
+        </div>
       </div>
       {saved === person.id && <Status>Your changes are saved.</Status>}
       {added?.personId === person.id && <Status>{addedWords(added)}</Status>}
+      {mainPhoto?.personId === person.id && <Status>The main photo is {mainPhoto.change}.</Status>}
       {deletedMedia?.personId === person.id && (
         <div role="status" className="flex flex-col gap-1 text-ink">
           <p>The {deletedMedia.isPhoto ? 'photo' : 'document'} is deleted.</p>

@@ -587,3 +587,21 @@ describe('mergeRequest', () => {
     ).toEqual({ ok: false, reason: 'too_many' })
   })
 })
+
+describe('the main photo of two people (#240)', () => {
+  const main = (mediaId: string) => ({ fileId: `${mediaId.slice(0, -1)}9`, size: 9, mediaId })
+
+  it('is the kept person’s, whatever the other has', () => {
+    const both = merge(
+      kept({}, { mainPhoto: main(MILL) }),
+      merged({}, { mainPhoto: main(WEDDING) }),
+    )
+    expect(both.mainPhoto).toEqual(main(MILL))
+    expect(merge(kept({}, { mainPhoto: main(MILL) }), merged()).mainPhoto).toEqual(main(MILL))
+  })
+
+  it('is the other’s when the kept person has none', () => {
+    expect(merge(kept(), merged({}, { mainPhoto: main(WEDDING) })).mainPhoto).toEqual(main(WEDDING))
+    expect(merge(kept(), merged())).not.toHaveProperty('mainPhoto')
+  })
+})

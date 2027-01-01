@@ -56,6 +56,9 @@ export const mergeSearchSchema = z.object({ with: personParam })
 /** One photo or document (#239): the person it was opened from, to go on to their next. */
 export const mediaSearchSchema = z.object({ person: personParam })
 
+/** A person's main photo (#240): the photo to crop it from, once chosen. */
+export const mainPhotoSearchSchema = z.object({ photo: personParam })
+
 function PrivacyPage() {
   const { siteName, contactEmail } = useServices()
   usePageTitle('Privacy')
@@ -220,6 +223,13 @@ const addPhotosRoute = createRoute({
   component: lazyRouteComponent(() => import('./photos/AddPhotosPage.tsx'), 'AddPhotosPage'),
 })
 
+const mainPhotoRoute = createRoute({
+  getParentRoute: () => treeRoute,
+  path: 'people/$personId/main-photo',
+  validateSearch: mainPhotoSearchSchema,
+  component: lazyRouteComponent(() => import('./photos/MainPhotoPage.tsx'), 'MainPhotoPage'),
+})
+
 const photoRoute = createRoute({
   getParentRoute: () => treeRoute,
   path: 'media/$mediaId',
@@ -341,6 +351,7 @@ const routeTree = rootRoute.addChildren([
       editPersonRoute,
       familyLinksRoute,
       addPhotosRoute,
+      mainPhotoRoute,
       photoRoute,
       editPhotoRoute,
       mergeRoute,
@@ -384,6 +395,8 @@ declare module '@tanstack/react-router' {
     savedPersonId?: string
     /** What was just added to a person, for their page's notice (#238). */
     addedPhotos?: { personId: string; photos: number; documents: number }
+    /** What was just done to a person's main photo, for their page's notice (#240). */
+    mainPhoto?: { personId: string; change: 'saved' | 'removed' }
     /** The photo or document just edited, for its page's notice (#239). */
     savedMediaId?: string
     /** What was just deleted from a person's photos, for their page's notice (#239). */

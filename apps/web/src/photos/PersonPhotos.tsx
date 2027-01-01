@@ -24,9 +24,11 @@ import { sizeWords } from './words.ts'
 export function PersonPhotos({
   personId,
   mediaIds,
+  hasMainPhoto,
 }: {
   personId: string
   mediaIds: readonly string[]
+  hasMainPhoto: boolean
 }) {
   const { tree } = useTree()
   const photosId = useId()
@@ -86,6 +88,15 @@ export function PersonPhotos({
         >
           <AcornMark size={18} className="shrink-0" />
           Add photos or documents
+        </Link>
+      )}
+      {canAdd && (hasMainPhoto || photos.length > 0) && (
+        <Link
+          to="/trees/$treeId/people/$personId/main-photo"
+          params={{ treeId: tree.treeId, personId }}
+          className={`inline-flex min-h-11 items-center self-start ${LINK}`}
+        >
+          {hasMainPhoto ? 'Change or remove the main photo' : 'Choose a main photo'}
         </Link>
       )}
     </Section>

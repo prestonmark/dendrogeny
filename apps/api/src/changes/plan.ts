@@ -3,6 +3,7 @@ import {
   type Change,
   type Citation,
   type Family,
+  type MainPhoto,
   type Media,
   type Person,
   type RecordType,
@@ -66,19 +67,29 @@ function deletedIds(changes: readonly Change[], type: RecordType): Set<string> {
 /** The media a record is linked to. */
 const mediaOf = (record: { media?: string[] | undefined }): string[] => record.media ?? []
 
+/** Whether a plan is only right if the stored copy is at the version the request names. */
+function isCompared(change: Change): boolean {
+  if (change.action === 'create') return false
+  if (change.type === 'media') return true
+  return change.action === 'update' && mediaOf(change.record).length > 0
+}
+
+const keyOf = (change: Change): RecordKey => ({
+  type: change.type,
+  id: change.action === 'delete' ? change.id : change.record.id,
+})
+
 /**
- * The stored copies a plan compares the request with: media changed, for their files, and other
- * records updated that list media, for which links are new.
+ * The stored copies a plan compares the request with: media changed, for their files, people
+ * updated or deleted, for their main photos, and other records updated that list media, for which
+ * links are new.
  */
 export function recordsToRead(changes: readonly Change[]): RecordKey[] {
-  return changes.flatMap((change): RecordKey[] => {
-    if (change.action === 'create') return []
-    if (change.type === 'media') {
-      return [{ type: 'media', id: change.action === 'delete' ? change.id : change.record.id }]
-    }
-    if (change.action === 'delete' || mediaOf(change.record).length === 0) return []
-    return [{ type: change.type, id: change.record.id }]
-  })
+  return changes
+    .filter(
+      (change) => isCompared(change) || (change.action !== 'create' && change.type === 'person'),
+    )
+    .map(keyOf)
 }
 
 interface MediaLink {
@@ -233,7 +244,10 @@ function unversioned<T extends { version: number }>(record: T): Unversioned<T> {
   return content as Unversioned<T>
 }
 
-/** The records `recordsToRead` names that have gone, or aren't at the version the request says. */
+/**
+ * The records compared that have gone, or aren't at the version the request says. Someone read
+ * only for their main photo isn't among them: the write itself refuses to change another version.
+ */
 function staleRecords(
   changes: readonly Change[],
   current: ReadonlyMap<string, TypedRecord>,
@@ -250,12 +264,15 @@ function staleRecords(
           ],
     ),
   )
-  return recordsToRead(changes).flatMap((key): Conflict[] => {
-    const stored = current.get(keyText(key.type, key.id))?.record
-    if (!stored) return [{ ...key, reason: 'deleted' }]
-    if (stored.version === expected.get(keyText(key.type, key.id))) return []
-    return [{ ...key, reason: 'changed', currentVersion: stored.version }]
-  })
+  return changes
+    .filter(isCompared)
+    .map(keyOf)
+    .flatMap((key): Conflict[] => {
+      const stored = current.get(keyText(key.type, key.id))?.record
+      if (!stored) return [{ ...key, reason: 'deleted' }]
+      if (stored.version === expected.get(keyText(key.type, key.id))) return []
+      return [{ ...key, reason: 'changed', currentVersion: stored.version }]
+    })
 }
 
 /** What a media record says of its file, which never changes. */
@@ -272,18 +289,18 @@ function fileChanges(
     if (change.type !== 'media') return
     const path: Path = ['changes', index, 'record']
     if (change.action === 'create') {
-      const { id: mediaId, fileId, format, size } = change.record
+      const { id, fileId, format, size } = change.record
       if (files.some((file) => file.fileId === fileId)) {
         issues.push({ path: [...path, 'fileId'], code: 'invalid_reference' })
       }
-      files.push({ action: 'use', mediaId, fileId, format, size })
+      files.push({ action: 'use', usedBy: { type: 'media', id }, fileId, format, size })
       return
     }
     const id = change.action === 'delete' ? change.id : change.record.id
     const stored = current.get(keyText('media', id))
     if (stored?.type !== 'media') return
     if (change.action === 'delete') {
-      files.push({ action: 'release', mediaId: id, fileId: stored.record.fileId })
+      files.push({ action: 'release', usedBy: { type: 'media', id }, fileId: stored.record.fileId })
       return
     }
     for (const field of FILE_FIELDS) {
@@ -292,6 +309,50 @@ function fileChanges(
       }
     }
   })
+  return [...files, ...mainPhotoChanges(changes, current, files, issues)]
+}
+
+/**
+ * The files of main photos the request starts and stops using. One that moves between two people,
+ * as when they're merged or that's undone, is in use before and after, so nothing happens to it.
+ */
+function mainPhotoChanges(
+  changes: readonly Change[],
+  current: ReadonlyMap<string, TypedRecord>,
+  mediaFiles: readonly FileChange[],
+  issues: ValidationIssue[],
+): FileChange[] {
+  const before = new Map<string, { usedBy: RecordKey; photo: MainPhoto }>()
+  for (const change of changes) {
+    if (change.type !== 'person' || change.action === 'create') continue
+    const usedBy = keyOf(change)
+    const stored = current.get(keyText('person', usedBy.id))
+    if (stored?.type !== 'person' || !stored.record.mainPhoto) continue
+    before.set(stored.record.mainPhoto.fileId, { usedBy, photo: stored.record.mainPhoto })
+  }
+
+  const taken = new Set(mediaFiles.map(({ fileId }) => fileId))
+  const after = new Set<string>()
+  const files: FileChange[] = []
+  changes.forEach((change, index) => {
+    if (change.type !== 'person' || change.action === 'delete') return
+    const { mainPhoto } = change.record
+    if (!mainPhoto) return
+    const { fileId, size } = mainPhoto
+    const path: Path = ['changes', index, 'record', 'mainPhoto']
+    if (taken.has(fileId) || after.has(fileId)) {
+      issues.push({ path: [...path, 'fileId'], code: 'invalid_reference' })
+    }
+    after.add(fileId)
+    const had = before.get(fileId)
+    if (!had) files.push({ action: 'use', usedBy: keyOf(change), fileId, format: 'jpeg', size })
+    else if (had.photo.size !== size) {
+      issues.push({ path: [...path, 'size'], code: 'file_changed' })
+    }
+  })
+  for (const [fileId, { usedBy }] of before) {
+    if (!after.has(fileId)) files.push({ action: 'release', usedBy, fileId })
+  }
   return files
 }
 

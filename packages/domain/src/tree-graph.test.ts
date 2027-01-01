@@ -314,3 +314,12 @@ describe('toTreeGraph', () => {
     ])
   })
 })
+
+it("gives the file of a person's main photo, and nothing for someone without one (#240)", () => {
+  const [fileId, mediaId] = [randomUUID(), randomUUID()]
+  const ada = person({ mainPhoto: { fileId, size: 30_000, mediaId }, media: [mediaId] })
+  const graph = toTreeGraph(1, [ada, person()], [])
+  expect(graph.people[0]).toEqual({ id: ada.id, sex: 'female', name: '', mainPhoto: fileId })
+  expect(graph.people[1]).not.toHaveProperty('mainPhoto')
+  expect(treeGraphSchema.parse(graph)).toEqual(graph)
+})

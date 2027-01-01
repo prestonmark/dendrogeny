@@ -1,5 +1,6 @@
 import {
   parseDate,
+  type ChangesResponse,
   type GenealogicalDate,
   type HistoryEntryDetail,
   type Me,
@@ -376,6 +377,40 @@ describe('undoing a change', () => {
     )
     // The tree is read again, so names and links are right.
     expect(api.fetchGraph.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('puts them back without a main photo whose file has gone since (#240)', async () => {
+    const mainPhoto = { fileId: ENTRY, size: 30_000, mediaId: ENTRY }
+    const api = entryApi(
+      edit(
+        [{ type: 'person', id: PARENT_A, action: 'update', version: 4 }],
+        [
+          {
+            type: 'person',
+            id: PARENT_A,
+            before: { ...before, mainPhoto },
+            after: ivy({ version: 4 }),
+          },
+        ],
+      ),
+      {
+        fetchMe: inTurn(EDITOR),
+        saveChanges: inTurn<ChangesResponse>(
+          new ApiError(409, 'conflict', 'conflict', [
+            { type: 'person', id: PARENT_A, reason: 'file_missing' },
+          ]),
+          { treeVersion: 9, entryId: UNDONE, records: [] },
+        ),
+      },
+    )
+    const { history } = await undo(api)
+    await waitFor(() => {
+      expect(history.location.pathname).toBe(`/trees/${TREE}/history/${UNDONE}`)
+    })
+    const sent = api.saveChanges.mock.calls.map(([, , changes]) => changes[0])
+    expect(sent[0]).toMatchObject({ record: { mainPhoto } })
+    expect(sent[1]).toMatchObject({ record: { names: before.names } })
+    expect(sent[1]).not.toHaveProperty('record.mainPhoto')
   })
 
   it('changes nothing when cancelled', async () => {

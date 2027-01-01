@@ -18,6 +18,7 @@ import { useTree } from '../trees/tree-context.tsx'
 import { Button } from '../ui.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { MissingRecords } from './MissingRecords.tsx'
+import { putBack } from './put-back.ts'
 
 const TOO_LARGE = "This change can't be undone, because it's too large."
 
@@ -90,7 +91,7 @@ function UndoDialog({
   )
 
   const undo = useMutation({
-    mutationFn: () => api.saveChanges(user.accessToken, treeId, request.changes, request.about),
+    mutationFn: () => putBack(api, user.accessToken, treeId, request),
     onSuccess: async ({ entryId }) => {
       // The API removed the links to anyone deleted.
       for (const link of ['homePersonId', 'personId'] as const) {
